@@ -29,7 +29,8 @@ export function unknownNamedIn(story: Story, text: string): Person[] {
   const unknown = Object.values(story.world.people).filter((p) => p.unknown);
   if (!unknown.length) return [];
   const hay = norm(text);
-  return unknown.filter((p) => mentioned(hay, p.name));
+  // By any name they go by, as findMentions reads them: narration often says only "Sable" or "the Warden".
+  return unknown.filter((p) => [p.name, p.short, ...(p.aliases ?? [])].some((n) => !!n && mentioned(hay, n)));
 }
 
 const STOP = new Set(['what', 'when', 'where', 'that', 'this', 'with', 'about', 'from', 'have', 'said', 'were', 'they', 'them', 'your', 'does', 'did', 'the', 'and', 'for', 'was', 'who', 'how', 'why', 'you', 'she', 'her', 'his', 'him']);

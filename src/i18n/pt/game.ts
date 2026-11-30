@@ -132,6 +132,10 @@ export default {
   'Restores 5 hit points.': 'Recupera 5 pontos de vida.',
   'someone of {world}': 'alguém de {world}',
   'Chapter One': 'Capítulo Um',
+  'Arrival': 'Chegada',
+  'Neutral': 'Neutro',
+  'Watchful': 'Atento',
+  'unknown to them': 'desconhecido para eles',
 
   // ----- Building a world: why a step did not go through, and what the cleaners changed -----
   'The map came back with fewer than three places.': 'O mapa veio com menos de três lugares.',

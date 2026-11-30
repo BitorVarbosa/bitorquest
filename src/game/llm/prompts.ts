@@ -144,7 +144,7 @@ export function worldCore(story: Story): string {
   // In a world of gifts, the powers that are taught (or awaken) here: anyone in the world may have one.
   const disciplines = w.rules.powers === 'gift' ? (w.disciplines ?? []).map((d) => `${d.name}${d.taught ? '' : ' (cannot be taught: it awakens, if ever)'}: ${d.text}${d.limit ? ` Limit: ${d.limit}` : ''}`) : [];
   return `THE WORLD: ${w.name}
-${w.core}${w.names ? `\nNAMES ${w.names}` : ''}
+${w.core}${w.earlierHero ? `\nSome texts of this world were written about an earlier hero, ${w.earlierHero}: ${story.protagonist.name} is not them, and is a stranger to everyone here.` : ''}${w.names ? `\nNAMES ${w.names}` : ''}
 ${factions ? `How ${story.protagonist.name} stands with the powers here. ${factions}.` : ''}
 ${disciplines.length ? `DISCIPLINES, powers that many people here share and practise. ${disciplines.join(' · ')}` : ''}
 ${w.legends?.length ? `REMEMBERED HERE, from stories before this one: ${w.legends.join(' ')}` : ''}`.trim();

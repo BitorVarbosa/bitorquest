@@ -47,6 +47,8 @@ export interface MockHints {
   picture?: { who: string; note: string };
   /** The epilogue of a story that has ended is being written. */
   epilogue?: boolean;
+  /** Texts of a world that spoke of its first hero are being rewritten for a stranger (stranger.ts). */
+  rewrite?: { key: string; text: string }[];
   /** Another take of a turn: how many tellings it has had. The demo narrator writes something else for each. */
   take?: number;
   /** What is under way that takes several efforts, by its label, or null. */

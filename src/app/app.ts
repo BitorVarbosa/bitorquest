@@ -5,6 +5,7 @@ import { clockLabel } from '../engine';
 import { storyBook } from '../game/book';
 import { BudgetReached, WorldBuilder, newDraft, type BuildInput, type WorldDraft } from '../game/builder';
 import { proposeCharacter, startSeed, type CharacterProposal, type Described } from '../game/creation';
+import { firstHeroName, legendsFrom, plainStranger, prepareStranger, rewriteEstimate, strangerPlan } from '../game/stranger';
 import { APPEARANCE_MAX, LOOK_MAX } from '../game/cards';
 import type { Details } from '../game/details';
 import type { DocState } from '../game/ingest';
@@ -25,7 +26,7 @@ import { modelsOf } from './services';
 import { SAVE_VERSION, SaveError, fromFile, toFile, upgrade } from '../game/save';
 import { Session, type Budget, type SceneStore } from '../game/session';
 import { currentScene, newStory } from '../game/story';
-import type { SceneArchive, Story, StorySettings, UsageEntry, WorldTemplate } from '../game/types';
+import type { SceneArchive, Story, StorySettings, UsageEntry, World, WorldTemplate } from '../game/types';
 import { worldFromFile, worldToFile } from '../game/worldFile';
 import { glassRoadSeed, lanternCoast, lanternCoastTemplate } from '../packs/lanternCoast';
 import { hasWords, lang, setLang, t, type Lang } from '../i18n';
@@ -883,6 +884,45 @@ class App {
     return this.stories.filter((s) => s.data.world.id === worldId);
   }
 
+  /** The hero a world was built for, by name, when it is known: the one given when it was built, else the protagonist of the first story begun in it. */
+  firstHero(worldId: string): string | null {
+    const template = this.template(worldId);
+    return template ? firstHeroName(template, this.storiesIn(worldId).map((s) => s.data)) : null;
+  }
+
+  /** What a stranger's start in a world costs before it begins, about: its texts that still speak of the first hero, rewritten on the scribe's model. 0 when there are none. */
+  strangerCost(worldId: string): number {
+    const template = this.template(worldId);
+    if (!template) return 0;
+    return rewriteEstimate(strangerPlan(template, this.storiesIn(worldId).map((s) => s.data)).texts, this.models().scribe);
+  }
+
+  /**
+   * The world for a stranger's start (decision 108): a clean copy of the world, with what spoke of its first
+   * hero rewritten in one request when there is any. Throws BudgetReached, or an error to show the player.
+   */
+  async prepareStranger(worldId: string): Promise<World> {
+    const template = this.template(worldId);
+    if (!template) throw new Error(t('That world is not in the library.'));
+    const { world } = await prepareStranger(template, this.storiesIn(worldId).map((s) => s.data), {
+      transport: { get simulated() { return app.transport().simulated; }, send: (req, o) => app.transport().send(req, o) },
+      models: () => this.models(), budget: this.budget, now: () => Date.now(),
+    }, `world:${worldId}`);
+    this.bump();
+    return world;
+  }
+
+  /** A stranger's world without the rewrite, when it cannot be had: the narrator is told the texts may speak of an earlier hero (stranger.ts). */
+  plainStranger(worldId: string): World | null {
+    const template = this.template(worldId);
+    return template ? plainStranger(template, this.storiesIn(worldId).map((s) => s.data)) : null;
+  }
+
+  /** The legends of heroes whose stories in a world have ended: a new hero there hears them (decision 94). Kept with those stories, so a reload loses none. */
+  legendsIn(worldId: string): string[] {
+    return legendsFrom(this.storiesIn(worldId).map((s) => s.data), worldId);
+  }
+
   /** Ask for a character that fits the premise (one small request). Throws when it cannot be asked for. */
   async proposeCharacter(worldId: string, who: { premise: string; name: string }): Promise<CharacterProposal> {
     const template = this.template(worldId);
@@ -900,13 +940,13 @@ class App {
    * the session, or the reason the story could not be started (a story never starts without the
    * protagonist's age: see startSeed).
    */
-  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string } = {}): Session | { problem: string } {
+  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string; start?: 'first' | 'stranger'; world?: World } = {}): Session | { problem: string } {
     const template = this.template(worldId);
     if (!template) return { problem: t('That world is not in the library.') };
     try {
-      const title = (opts.title ?? template.opening.title).trim() || template.world.name;
+      const title = (opts.title ?? (opts.start === 'stranger' ? template.world.name : template.opening.title)).trim() || template.world.name;
       const stem = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'story';
-      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}), ...(opts.premise?.trim() ? { premise: opts.premise } : {}) });
+      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}), ...(opts.premise?.trim() ? { premise: opts.premise } : {}), ...(opts.start ? { start: opts.start } : {}), ...(opts.world ? { world: opts.world } : {}) });
       const story = newStory(seed, Date.now());
       this.saveStory(story);
       const session = this.attach(story);
@@ -1103,9 +1143,6 @@ class App {
     if (res.refusal || !words.appearance) throw new Error(t('Nothing came back for that picture.'));
     return words;
   }
-
-  /** The legend of a hero whose story ended, waiting to be remembered in the next story begun in the same world. */
-  nextLegend: { worldId: string; text: string } | null = null;
 
   /** A story as the text of a file, complete in itself. The API key is not part of a story and is never written to an export. */
   async exportStory(id: string): Promise<string | null> {

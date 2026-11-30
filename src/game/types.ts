@@ -134,6 +134,8 @@ export interface Person {
   placeId: string;
   inParty: boolean;
   pinned: boolean;
+  /** Where a companion the builder placed at the first hero's side lives or works: a stranger finds them there (stranger.ts). */
+  home?: string;
   /** The protagonist has met them (otherwise only heard of). */
   met: boolean;
   /**
@@ -304,6 +306,11 @@ export interface World {
   money?: Currency[];
   /** How heroes of earlier stories in this world are remembered in it, one line each (three at most). */
   legends?: string[];
+  /**
+   * Set in a stranger's copy of a world whose texts could not be rewritten: the hero they were written for. The
+   * narrator is told that the new hero is not them (worldCore).
+   */
+  earlierHero?: string;
 }
 
 /** What becomes of one person when something comes to pass without the protagonist: written when the world is built, applied by rule. */
@@ -783,6 +790,8 @@ export interface Story {
   openingUrgent?: boolean;
   /** Who the player said they would play, in their own words, as they wrote it when the story began. Read by later requests that write for this hero. */
   premise?: string;
+  /** How the story began in its world (decision 108): as the world was built, or as a stranger. Absent in a story kept before this. */
+  start?: 'first' | 'stranger';
   /**
    * What was changed between turns since the last one (experience spent, an ability learned, an item
    * used), written backwards, oldest first. A turn's own record puts this list back when the turn is

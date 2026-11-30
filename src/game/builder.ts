@@ -450,6 +450,8 @@ export function assemble(draft: WorldDraft): World {
       // How they look (a draft kept by an earlier build says nothing of it).
       ...(p.look?.trim() ? { look: p.look.trim() } : {}), ...(p.appearance?.trim() ? { appearance: p.appearance.trim() } : {}),
       placeId: p.travels_with_you ? st.start_place : p.place, inParty: p.travels_with_you, pinned: false, met: p.travels_with_you,
+      // Where a companion lives or works when not at the first hero's side: a later hero who comes as a stranger finds them there.
+      ...(p.travels_with_you && p.place && p.place !== st.start_place ? { home: p.place } : {}),
       // Someone who starts at the protagonist's side is already trusted: that is the stage at which people travel together.
       kind: p.bond, bond: p.travels_with_you ? COMPANION_BOND : 0, attitude: p.attitude, ...(p.why ? { attitudeWhy: p.why } : {}),
       ...(p.wish ? { wish: p.wish } : {}),

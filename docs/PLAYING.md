@@ -77,7 +77,11 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    **Who travels with you** lets you say how they look, their age, height, build and temperament, and
    who they are, in your own words or from a picture (a screenshot will do: it is put into words once
    and not kept). You can do the same later on their profile, with the pencil. The story then opens
-   with a few lines on who you are, where you are and why, before anything happens.
+   with a few lines on who you are, where you are and why, before anything happens. In a world you have
+   played before, you choose how a new story begins: as the world was built, with its first hero's
+   opening, companions and ties, or as a stranger arriving where the world began, with nobody knowing you
+   and nothing begun. Anything in the world that still speaks of the first hero is rewritten first, usually
+   for under a cent.
 
 ## Playing a turn
 

@@ -12,6 +12,7 @@ import { ABOUT_MAX, APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
 import { BudgetReached } from './builder';
 import { HERO_KEY, ageEditProblem, ageOf, cleanAge, cleanBuild, isMinor, loveToFriendship, parseHeight, setDetails, type Details } from './details';
 import { STARTING_MONEY, currenciesOf, startingIn } from './money';
+import { strangerWorld } from './stranger';
 import { characterRequest, type CharacterOut } from './llm/architect';
 import { costOf } from './llm/models';
 import type { ModelChoice } from './llm/requests';
@@ -130,6 +131,13 @@ export interface StartOptions {
   legends?: string[];
   /** Who the player said they would play, in their own words: kept with the story for later requests. */
   premise?: string;
+  /**
+   * How the story begins in its world (decision 108): as the world was built, its first hero's start, with its
+   * opening, companions and ties; or as a stranger, where the world began, with nobody known and nothing begun.
+   */
+  start?: 'first' | 'stranger';
+  /** For a stranger's start: the world as they find it (stranger.ts), with what spoke of the first hero rewritten. The clean copy alone when absent. */
+  world?: World;
 }
 
 /**
@@ -204,7 +212,9 @@ export function startSeed(
   // What is written into the story is in the story's language.
   const l = settings.language;
   // The story plays in its own copy of the world, with the table style chosen for this story.
-  const world = structuredClone(template.world);
+  // A stranger finds the world as a newcomer does (stranger.ts); anyone else, as it was built for its first hero.
+  const stranger = opts.start === 'stranger';
+  const world = structuredClone(stranger ? opts.world ?? strangerWorld(template.world, settings.language) : template.world);
   world.rules.style = settings.style;
   world.rules.destinyPerChapter = DESTINY_BY_STYLE[settings.style];
   // Nobody more than the table allows starts at the protagonist's side.
@@ -248,17 +258,20 @@ export function startSeed(
     ...(character.appearance?.trim() ? { appearance: clip(character.appearance, APPEARANCE_MAX) } : {}),
     ...(character.about?.trim() ? { about: clip(character.about, ABOUT_MAX) } : {}),
   };
+  // What a stranger could take up where they arrive: a situation planted there, or in a place inside it.
+  const hereNow = stranger ? (world.seeds ?? []).find((s) => !s.over && (s.placeId === world.startPlace || world.places[s.placeId]?.parent === world.startPlace))?.title ?? null : null;
   // Their age as a birth day, counted from the story's first day; their height and build.
   setDetails(protagonist, { age, height: character.height ?? null, build: character.build ?? null }, FIRST_DAY, HERO_KEY);
   return {
     id: opts.id,
-    title: (opts.title ?? template.opening.title).trim() || template.world.name,
+    title: (opts.title ?? (stranger ? template.world.name : template.opening.title)).trim() || template.world.name,
     world,
     protagonist,
     clock: { day: FIRST_DAY, minute: hour * 60 },
-    chapter: { n: 1, title: template.opening.chapter.trim() || tl(l, 'Chapter One'), fromDay: FIRST_DAY },
+    chapter: { n: 1, title: (stranger ? '' : template.opening.chapter.trim()) || tl(l, stranger ? 'Arrival' : 'Chapter One'), fromDay: FIRST_DAY },
     chapters: [],
-    threads: template.opening.thread.trim() ? [{ id: 'main', title: template.opening.thread.trim(), kind: 'main', status: 'open', next: null, clues: [], since: FIRST_DAY }] : [],
+    // A stranger has no task given them: the world offers, and the player leads.
+    threads: !stranger && template.opening.thread.trim() ? [{ id: 'main', title: template.opening.thread.trim(), kind: 'main', status: 'open', next: null, clues: [], since: FIRST_DAY }] : [],
     commitments: [],
     events: [],
     summary: '',
@@ -266,8 +279,11 @@ export function startSeed(
     sceneNumber: 1,
     turnsBefore: 0,
     seed: opts.seed,
-    ...(template.opening.line.trim() ? { opening: template.opening.line.trim() } : {}),
-    ...(template.opening.line.trim() && typeof template.opening.urgent === 'boolean' ? { openingUrgent: template.opening.urgent } : {}),
+    ...(stranger
+      ? { opening: `${protagonist.name} has just arrived at ${world.places[world.startPlace]?.name ?? world.name}, a stranger here: nobody knows them yet, and nobody has asked anything of them.${hereNow ? ` Here, something is going on that they could take up: ${hereNow}.` : ''}`, openingUrgent: false }
+      : template.opening.line.trim() ? { opening: template.opening.line.trim() } : {}),
+    ...(!stranger && template.opening.line.trim() && typeof template.opening.urgent === 'boolean' ? { openingUrgent: template.opening.urgent } : {}),
     ...(opts.premise?.trim() ? { premise: clip(opts.premise, PREMISE_MAX) } : {}),
+    ...(opts.start ? { start: opts.start } : {}),
   };
 }

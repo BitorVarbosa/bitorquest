@@ -38,6 +38,8 @@ export interface StorySeed {
   openingUrgent?: boolean;
   /** Who the player said they would play, in their own words. */
   premise?: string;
+  /** How the story begins in its world: as it was built, or as a stranger. */
+  start?: 'first' | 'stranger';
 }
 
 /** A world is a template: a story works on its own copy, so playing never changes the template. */
@@ -66,6 +68,7 @@ export function newStory(seed: StorySeed, now: number): Story {
     ...(seed.opening?.trim() ? { opening: seed.opening.trim() } : {}),
     ...(seed.opening?.trim() && typeof seed.openingUrgent === 'boolean' ? { openingUrgent: seed.openingUrgent } : {}),
     ...(seed.premise?.trim() ? { premise: seed.premise.trim() } : {}),
+    ...(seed.start ? { start: seed.start } : {}),
     version: 3,
   };
   // The threads a story begins with are in play from its first day (cards.threadInPlay).

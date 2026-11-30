@@ -84,7 +84,11 @@ seu custa alguns centavos, uma vez só.
    lado, **Quem viaja com você** permite dizer como é, a idade, a altura, o físico e o temperamento,
    e quem é, com as suas palavras ou a partir de uma imagem (uma captura de tela serve: ela é
    descrita uma vez e não fica guardada). Dá para fazer o mesmo depois, no perfil, com o lápis. A
-   história então abre com algumas linhas sobre quem você é, onde está e por quê, antes de tudo.
+   história então abre com algumas linhas sobre quem você é, onde está e por quê, antes de tudo. Num
+   mundo em que você já jogou, você escolhe como a nova história começa: como o mundo foi construído,
+   com a abertura, os companheiros e os laços do primeiro herói, ou como um estranho que chega onde o
+   mundo começou, sem ninguém conhecer você e nada começado. O que no mundo ainda fala do primeiro herói é
+   reescrito antes, em geral por menos de um centavo.
 
 ## Um turno
 

@@ -410,6 +410,11 @@ export function mockTransport(options: MockOptions = {}): Transport & { options:
       } else if (req.role === 'scribe' && h.picture) {
         // A picture put into words: the demo cannot see it, so it says so and keeps to the caption.
         text = `${h.picture.note.trim() || 'travel-worn, a wide hat, quick eyes'}\n(The demo cannot see pictures.) With your own key, this would say how ${h.picture.who} looks in the picture: build, face, hair, clothes, what they carry and the impression they give.${h.picture.note.trim() ? ` You added: ${h.picture.note.trim()}.` : ''}`;
+      } else if (req.role === 'scribe' && h.rewrite) {
+        // Texts that spoke of a world's first hero, made to speak of nobody: the demo only changes "your" and "the protagonist",
+        // and leaves any other text as it was, as a model is told to.
+        parsed = { texts: h.rewrite.map((x) => ({ key: x.key, text: x.text.replace(/\byour\b/g, 'their').replace(/\bYour\b/g, 'Their').replace(/\bthe protagonist\b/gi, 'a traveller') })) };
+        text = JSON.stringify(parsed);
       } else if (req.role === 'scribe') {
         const last = req.params.messages[req.params.messages.length - 1];
         const body = last && typeof last.content !== 'string' ? last.content.map((b) => (b.type === 'text' ? b.text : '')).join('') : '';

@@ -248,10 +248,8 @@ export function EndCard({ session }: { session: Session }) {
   const worldId = story.world.id;
   const canBegin = !!a.template(worldId);
   const book = async () => { setSaving(true); await downloadBook(story.id, story.title); setSaving(false); };
-  const newHero = () => {
-    if (ep?.legend) a.nextLegend = { worldId, text: ep.legend };
-    go(`character-new/${worldId}`);
-  };
+  // The legend is kept with this story: a new hero in the world hears it (App.legendsIn).
+  const newHero = () => go(`character-new/${worldId}`);
   return (
     <section className="card end-card" aria-label={t('The end of the story')} style={{ '--i': 0 } as CSSProperties}>
       <header className="end-h">
