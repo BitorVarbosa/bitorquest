@@ -234,6 +234,30 @@ describe('three hundred turns', () => {
     }
   }, 120_000);
 
+  it('a scene left by a journey before any turn was played in it is passed over, and the points before it stay offered', async () => {
+    // The narrator ends a scene, so the next one opens with no turns, and the player leaves that one at once
+    // by the map. It is put away holding no turn, so it has no start of its own to go back to; the scenes
+    // before it still have theirs.
+    const h = harness();
+    const s = h.session;
+    h.narrator.push('The day ends.\n===\ntime: 400\nend: scene');
+    await s.submit('I rest.');
+    const before = s.rewindPoints();
+    expect(before.length).toBeGreaterThan(0);
+    await s.travel('guild_house');
+    expect(s.blocker).toBeNull();
+    const [empty, arrived] = s.story.scenes.slice(-2);
+    expect(empty!.stored?.turns).toBe(0); // the scene the journey left held no turn
+    expect(arrived!.openedBy).toBe(s.story.totals.turns); // and the journey opened the scene after it
+    // The same points as before the journey, each taking back one turn more.
+    expect(s.rewindPoints()).toEqual(before.map((p) => ({ ...p, drops: p.drops + 1 })));
+    // And going back past the empty scene works.
+    const far = s.rewindPoints().slice(-1)[0]!;
+    expect(await s.rewindTo(far.keep)).toBe(true);
+    expect(s.story.totals.turns).toBe(far.keep);
+    expect(s.scene.id).toBe(far.sceneId);
+  }, 60_000);
+
   it('rewinding is refused where it cannot be done, and leaves the story alone', async () => {
     const h = harness();
     const s = h.session;

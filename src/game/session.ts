@@ -2906,9 +2906,16 @@ export class Session {
     if (!this.canRewind) return out;
     for (let i = story.scenes.length - 1; i >= 0; i--) {
       const sc = story.scenes[i]!;
+      // Put away, a scene keeps its turns' numbers only in `stored`.
+      const away = sc.stored && sc.turns.length === 0 ? sc.stored : null;
+      // A scene in which no turn was played has no start of its own to go back to: it is the one being played,
+      // with nothing to take back yet, or it was left at once (the narrator ended the scene before it, then a
+      // journey left this one). It is passed over. Put away, it records its first turn as 0, which must not
+      // read as a point before the story began: that would hide every scene before it.
+      if ((away ? away.turns : sc.turns.length) === 0) continue;
       // The turn that brought the protagonist here is the scene's first and is kept: going back to the
       // start of a scene means standing in it, not standing where one was before setting out.
-      const first = sc.stored && sc.turns.length === 0 ? sc.stored.from : sc.turns[0]?.n ?? story.totals.turns + 1;
+      const first = away ? away.from : sc.turns[0]!.n;
       const keep = sc.openedBy ?? first - 1;
       if (keep < story.rewindFloor) break;
       if (keep < story.totals.turns) out.push({ sceneId: sc.id, keep, drops: story.totals.turns - keep });
