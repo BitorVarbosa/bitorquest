@@ -17,6 +17,7 @@ import { useApp } from '../app';
 import { BodyFields, BodyLine } from '../components/Companions';
 import { ageProblem, heightProblem, heroDescribed, heroForm, heroProblem, loweringNote, typedAge, waitProblem, type HeroForm } from '../describing';
 import { GiftCard, GiftFields, MoveCard, fightLine, toggleKind } from '../components/Gift';
+import { SCALE_LABEL } from '../components/Scales';
 import type { IconName } from '../icons';
 import { href } from '../router';
 import { StoryPage } from '../Shell';
@@ -213,6 +214,8 @@ function SheetTab({ session }: { session: Session }) {
               <Sum label={m('Initiative')} parts={quick ? [[m('Skill'), s.skill], [m('Reflexes'), 1]] : [[m('Skill'), s.skill]]} />
             </div>
             <p className="help">{t('Damage is the attack total minus the defence total. A 6 on the die doubles Strength when you attack and Armor when you defend.')}{s.firepower > 0 ? ` ${t('You attack at range when Firepower is higher than Strength, and the 6 then doubles Firepower.')}` : ''}</p>
+            {/* The hero's power scale (decision 112), in a world with scales: chosen as the story began, shown here after. */}
+            {story.world.rules.scales && <p className="help"><b>{t('Your power scale: {scale}.', { scale: t(SCALE_LABEL[story.protagonist.scale ?? 'ordinary']) })}</b> {t('Against someone a scale below, your blows do ten times the harm, and theirs do you a tenth; against someone a scale above, the other way round.')}</p>}
           </div>
         </section>
 
@@ -269,7 +272,7 @@ function WorkedCard({ session, index, worked, many }: { session: Session; index:
   const [name, setName] = useState('');
   const [text, setText] = useState(worked.text);
   const [tier, setTier] = useState(top);
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   const blocked = canKeep(me.sheet, worked, name, tier, me.xp, XP_TO_LEARN);
   const effect = gift && worked.fight && gift.kinds.includes(worked.fight) ? fightEffect(worked.fight, tier) : undefined;
   const id = `chr-worked-${index}`;
@@ -327,8 +330,8 @@ function WorkedCard({ session, index, worked, many }: { session: Session; index:
 /** Writing a power for someone who has none: what it is, its limit, and what it can do in a fight. */
 function AwakenDialog({ session, onClose }: { session: Session; onClose: () => void }) {
   const me = session.story.protagonist;
-  const [gift, setGift] = useState<{ name: string; text: string; limit: string; kinds: GiftKind[] }>({ name: '', text: '', limit: '', kinds: [] });
-  const locked = session.busy || !!session.combat;
+  const [gift, setGift] = useState<{ name: string; text: string; limit: string; kinds: GiftKind[]; through?: string }>({ name: '', text: '', limit: '', kinds: [] });
+  const locked = !session.canChange || !!session.combat;
   const ready = !!gift.name.trim() && !!gift.text.trim() && me.xp >= XP_TO_AWAKEN && !locked;
   const awaken = () => { if (session.awaken(gift)) onClose(); };
   return (
@@ -338,7 +341,7 @@ function AwakenDialog({ session, onClose }: { session: Session; onClose: () => v
     >
       <p className="t-2">{t('Say what it is, in your own words. It starts at rank 1, a small trick at arm’s length, with no moves: try things with it in the story, and keep what works.')}</p>
       <div className="stack">
-        <GiftFields gift={gift} prefix="chr-awaken" onChange={(patch) => setGift((g) => ({ ...g, ...patch }))} onToggleKind={(k) => setGift((g) => { const next = { ...g, kinds: [...g.kinds] }; toggleKind(next, k); return next; })} />
+        <GiftFields gift={gift} prefix="chr-awaken" onChange={(patch) => setGift((g) => ({ ...g, ...patch }))} onToggleKind={(k) => setGift((g) => { const next = { ...g, kinds: [...g.kinds] }; toggleKind(next, k); return next; })} disciplines={session.story.world.disciplines ?? []} />
       </div>
     </Modal>
   );
@@ -357,7 +360,7 @@ function AwakenDialog({ session, onClose }: { session: Session; onClose: () => v
 function Disciplines({ session }: { session: Session }) {
   const story = session.story;
   const me = story.protagonist;
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   const shown = (story.world.disciplines ?? []).filter((d) => d.taught && (me.found ?? []).some((f) => f.id === d.id) && !holdsDiscipline(me.sheet, d.id));
   const latent = (story.world.disciplines ?? []).filter((d) => !d.taught && !holdsDiscipline(me.sheet, d.id));
   if (!shown.length && !latent.length) return null;
@@ -424,7 +427,7 @@ function GiftTab({ session }: { session: Session }) {
   const me = story.protagonist;
   const s = me.sheet;
   const powers = powersOf(s);
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   const [awakening, setAwakening] = useState(false);
   /** The move whose Forget was pressed once: a second press does it. */
   const [forgetting, setForgetting] = useState<string | null>(null);
@@ -636,7 +639,7 @@ function AbilitiesTab({ session }: { session: Session }) {
                     <p className="chr-learn-r" role="status"><Die face={last.die ?? 1} small /><span><T text="You rolled <b>{die}</b>, needing {target} or less. Not this time: the experience is spent, and you can try again." vars={{ die: last.die ?? '', target: last.target }} /></span></p>
                   )}
                   <div className="chr-learn">
-                    <button type="button" className="btn btn-soft btn-fit" disabled={!!blocked || session.busy || !!session.combat} onClick={() => learn(ab.id)}>{t('Learn · {n} experience', { n: XP_TO_LEARN })}</button>
+                    <button type="button" className="btn btn-soft btn-fit" disabled={!!blocked || !session.canChange || !!session.combat} onClick={() => learn(ab.id)}>{t('Learn · {n} experience', { n: XP_TO_LEARN })}</button>
                     <span className="t-sm t-2">
                       {blocked === 'focus' ? t('Needs {path} {tier}; you have {path} {have}. Raise the path first.', { path: t(PATH_INFO[ab.path].name), tier: ab.tier, have: s.paths[ab.path] ?? 0 })
                         : blocked === 'xp' ? t('No experience to spend yet.')
@@ -690,7 +693,7 @@ function ItemRow({ item, action }: { item: Item; action?: ReactNode }) {
 function RelicAction({ session, item }: { session: Session; item: Item }) {
   const story = session.story;
   const relic = relicOf(story, item);
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   if (!relic) return null;
   if (relic.use === 'eaten') {
     const stop = canEat(story, item.id);
@@ -715,7 +718,7 @@ function InventoryTab({ session, onUse }: { session: Session; onUse: (id: string
   const story = session.story;
   const me = story.protagonist;
   const purse = purseOf(story);
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   const group = (g: (typeof ITEM_GROUPS)[number]) => {
     const items = me.items.filter((i) => i.kind === g.kind && i.qty > 0);
     if (items.length === 0) return null;
@@ -781,7 +784,7 @@ function UseDialog({ session, item, onClose }: { session: Session; item: Item; o
   const heal = item.heal ?? 0;
   const after = Math.min(max, s.hp + heal);
   const gain = after - s.hp;
-  const locked = session.busy || !!session.combat;
+  const locked = !session.canChange || !!session.combat;
   const use = () => { session.useItem(item.id); onClose(); };
   return (
     <Modal
@@ -829,7 +832,7 @@ function SpendDialog({ session, onClose }: { session: Session; onClose: () => vo
   const s = me.sheet;
   const rules = story.world.rules;
   const [done, setDone] = useState<string | null>(null);
-  const locked = session.combat ? t('Experience cannot be spent during a fight.') : session.busy ? t('Wait for the turn to finish.') : null;
+  const locked = session.combat ? t('Experience cannot be spent during a fight.') : waitProblem(session);
   // The order is fixed when the dialog opens, so a row never moves under the finger after a raise.
   const [paths] = useState(() => pathsInOrder(s));
   const showPaths = rules.powers === 'focus' || rules.powers === 'extreme' || paths.some((k) => (s.paths[k] ?? 0) > 0);

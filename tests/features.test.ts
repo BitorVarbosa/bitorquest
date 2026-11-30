@@ -287,7 +287,7 @@ describe('another take', () => {
     expect(s.story.world.people.mira!.bond).toBe(first.world.people.mira!.bond - 1);
   });
 
-  it('is not offered once something changed between turns, and only once a scene under Brutal', async () => {
+  it('is not offered once something changed between turns, and is offered as often as asked under Brutal too', async () => {
     const h = harness();
     const s = h.session;
     await s.submit('I look around.');
@@ -296,7 +296,12 @@ describe('another take', () => {
     await s.submit('I wait.');
     s.story.settings.style = 'brutal';
     await s.anotherTake();
-    expect(s.retakeBlock).toBe('brutal');
+    expect(s.retakeBlock).toBeNull();
+    await s.anotherTake();
+    expect(s.lastTurn!.takes).toHaveLength(3);
+    await s.submit('I wait again.');
+    expect(s.retakeBlock).toBeNull(); // and in the next turn of the same scene
+    await s.useTake(0);
   });
 
   it('gives the old telling back when the new one fails and is given up', async () => {

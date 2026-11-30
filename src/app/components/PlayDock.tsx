@@ -82,10 +82,10 @@ function Composer({ session, present, to, setTo }: { session: Session; present: 
   const input = useRef<HTMLInputElement>(null);
   const out = to === NARRATOR;
   const asking = session.asking;
-  // Text handed back after Stop or a declined turn returns to the box.
+  // Text handed back after Stop, a declined turn or going back returns to the box; an empty one empties it.
   useEffect(() => {
     const back = session.takeReturned();
-    if (back) { setText(back); input.current?.focus(); }
+    if (back !== null) { setText(back); if (back) input.current?.focus(); }
   });
   const send = (value: string) => {
     const line = value.trim();

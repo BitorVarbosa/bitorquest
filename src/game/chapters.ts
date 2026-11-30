@@ -32,7 +32,8 @@ export function chapterScenes(story: Story): Scene[] {
 /** Whether the chapter ends with the scene that has just been closed. */
 export function chapterEnds(story: Story): boolean {
   if (story.over) return false;
-  const scenes = chapterScenes(story).length;
+  // A scene the player cut and the one that goes on with it count as one (Scene.cut).
+  const scenes = chapterScenes(story).filter((sc) => !sc.cut).length;
   if (scenes < CHAPTER_RULE.minScenes) return false;
   const turns = story.totals.turns - story.chapter.turnsBefore;
   return !!story.chapter.mainDone || scenes >= CHAPTER_RULE.maxScenes || turns >= CHAPTER_RULE.maxTurns;

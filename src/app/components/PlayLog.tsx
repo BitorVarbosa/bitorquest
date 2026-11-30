@@ -66,7 +66,8 @@ export function CheckCard({ result, opposedBy, table = STILL }: { result: TestRe
       </header>
       <p className="check-t"><b>{result.skill ? t(result.skill) : attributeName(result.attribute)}</b> {result.label && <span>({result.label})</span>} <span className="tag">{t(DIFFICULTY_NAME[result.difficulty] ?? cap(result.difficulty))}</span></p>
       {result.die === null ? (
-        <p className="check-f">{result.auto === 'success' ? t('No roll needed: an easy task for someone with the skill.') : t('No roll: with these odds it was out of reach.')}</p>
+        <p className="check-f">{result.scaled ? (result.scaled > 0 ? t('No roll: you are of a higher power scale.') : t('No roll: they are of a higher power scale.'))
+          : result.auto === 'success' ? t('No roll needed: an easy task for someone with the skill.') : t('No roll: with these odds it was out of reach.')}</p>
       ) : (
         <div className="roll">
           <DieFace

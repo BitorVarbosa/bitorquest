@@ -13,7 +13,7 @@ import {
   ABILITIES, GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel,
   GIFT_IN_PLAY, XP_TO_AWAKEN, canKeep, canRaiseGift, cleanGift, forgetMove, keepMove, raiseGift,
   OWN_POWER, hasPower, isTakingKind, movePower, powerById, powersOf, splitMoveKey, withPower, type HeldPower, type TakingKind,
-  hazardDamage, testTarget, type Hazard,
+  hazardDamage, scaleTest, testTarget, type Hazard,
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
   isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
   canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
@@ -37,12 +37,14 @@ import { fold, isProtagonistLine, resolveSpeaker, speechNames } from './speakers
 import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, replayed, scribeRequest, toldNext, transcriptChars, type ModelChoice } from './llm/requests';
 import type { EpilogueOut, RefereeOut, ScribeOut } from './llm/schemas';
 import { LlmError, type LlmErrorDetail, type LlmResponse, type MockHints, type Role, type Transport } from './llm/transport';
-import { applyUndo, undoOf } from './patch';
+import { applyUndo, undoOf, type Undo } from './patch';
 import { findMentions, recall, recallLine, threadsNamed, unknownNamedIn } from './search';
 import { currentScene, fallbackSummary, nextId, putAwayScenes, routeBetween, sceneTitle, startScene } from './story';
 import { HAGGLE, SELLING, addMoney, amountLabel, amountOf, currencyFor, exchanged, friendRate, hasMoney, isPrice, moneyOf, pay, payable, priceIn, type Price } from './money';
 import { fightStats, powerEffect } from './world';
-import { heroFighter } from './standing';
+import { heroFighter, heroWard } from './standing';
+import { SCALE_FLOOR, SCALE_STEP, stepOf } from './scales';
+import { LAWS, cleanLaws, lawsOf } from './laws';
 import type { Beat, GameEvent, Item, Note, Person, Scene, SceneArchive, Story, StorySettings, Turn, UsageEntry } from './types';
 
 export interface Budget {
@@ -73,6 +75,8 @@ export interface SessionDeps {
   paging: () => boolean;
   /** When given, finished scenes are put away here and only the last two stay in memory. Without it everything stays in memory. */
   scenes?: SceneStore;
+  /** When given, what going back let go of is kept here as well (null: let go), so that "Undo going back" outlives a reload. */
+  keepBack?: (storyId: string, back: GoneBack | null) => void;
 }
 
 /** A point the story can be taken back to: the start of a scene. */
@@ -82,6 +86,20 @@ export interface RewindPoint {
   keep: number;
   /** How many turns that takes away. */
   drops: number;
+}
+
+/**
+ * What going back let go of, kept until the next turn or question is answered, so that "Undo going back" can put
+ * it back (decision 109). One slot: going back again before then keeps the story as it stood the first time.
+ */
+export interface GoneBack {
+  /** The story as it stood before going back. */
+  story: string;
+  /** Transcripts in storage that going back dropped, to be put back with it. */
+  scenes: SceneArchive[];
+  /** The turns played when the story was taken back, and the turn it was taken back to. */
+  turns: number;
+  keep: number;
 }
 
 
@@ -190,7 +208,7 @@ function openingLine(story: Story): string {
   // The scene's place is named: a world builder's opening may set the scene somewhere else (seen with an
   // open model), and the people the game knows to be present are the ones at this place.
   const place = story.world.places[story.scenes[story.scenes.length - 1]?.placeId ?? '']?.name;
-  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: ${story.start === 'stranger' ? `who ${you} is (from YOU) and what brings a newcomer here` : `who ${you} is and the life they lead here (from YOU)`}; where they are right now${place ? ` (${place}: the scene is set there)` : ''}; why they are there today;${company} then ${story.openingUrgent === true ? `what has just happened, which ${you} must answer now` : story.openingUrgent === false ? 'what is going on around them that they could take up' : 'what has just happened'}, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
+  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: ${story.start === 'stranger' ? `who ${you} is (from YOU) and what brings a newcomer here` : story.start === 'own' ? `who ${you} is (from YOU) and what brings them here` : `who ${you} is and the life they lead here (from YOU)`}; where they are right now${place ? ` (${place}: the scene is set there)` : ''}; why they are there today;${company} then ${story.openingUrgent === true ? `what has just happened, which ${you} must answer now` : story.openingUrgent === false ? 'what is going on around them that they could take up' : 'what has just happened'}, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
 }
 /**
  * What is said of someone now, as the parts the player can describe: their words, and their age (today,
@@ -283,7 +301,7 @@ export class Session {
   notice: string | null = null;
   /** The game asked what the player meant by their last text, and is waiting for the answer. Nothing has happened in the story yet. */
   asking: Asking | null = null;
-  /** Text handed back to the input box after Stop or a declined turn. */
+  /** Text handed back to the input box after Stop, a declined turn or going back; an empty string empties the box ("Undo going back"). */
   returned: string | null = null;
   /** Passage groups of the latest turn that are on screen. */
   shown = Infinity;
@@ -303,7 +321,11 @@ export class Session {
   /** The story as the engine left it before the telling of the turn being told (see `keep`). */
   private told: string | null = null;
   /** Another take under way: the turn's earlier tellings and what they cost, and the story to go back to if it is given up. */
-  private retaking: { takes: string[]; usage: UsageEntry[]; restore: string } | null = null;
+  private retaking: { takes: string[]; usage: UsageEntry[]; restore: string; typed: boolean } | null = null;
+  /** What the last going back let go of, until the next turn or question is answered ("Undo going back"). */
+  private back: GoneBack | null = null;
+  /** "Tell it again with this": the correction kept once the new telling is (see `retellWith`). */
+  private correcting: { about: string; text: string } | null = null;
 
   constructor(story: Story, deps: SessionDeps) {
     this.story = story;
@@ -317,7 +339,9 @@ export class Session {
 
   get scene(): Scene { return currentScene(this.story); }
   get combat(): Combat | null { const c = this.scene.combat; return c && !c.over ? c : null; }
-  get busy(): boolean { return this.phase !== 'idle'; }
+  get busy(): boolean { return this.phase !== 'idle' || this.rewinding; }
+  /** The story is being taken back (rewindTo): transcripts are read from storage, and nothing may be sent meanwhile. */
+  private rewinding = false;
   /**
    * The story is held where it stands, though nothing is being sent: a failed or declined turn (or
    * question to the narrator) waits to be tried again or taken back, and taking it back, or trying a
@@ -328,6 +352,12 @@ export class Session {
   get held(): boolean {
     return (!this.busy && (this.snapshot !== null || this.retaking !== null)) || this.blocker?.kind === 'elsewhere';
   }
+  /**
+   * Whether laws, settings and the like can be changed now: not while a turn is under way, nor while a failed one
+   * is held, since taking that turn back puts the whole story back as it was before it, and a change made
+   * meanwhile would be lost without a word.
+   */
+  get canChange(): boolean { return !this.busy && !this.held; }
   get lastTurn(): Turn | null { const t = this.scene.turns; return t[t.length - 1] ?? null; }
   /** Passages of the latest turn not shown yet. While there are some, the input is replaced by Continue. */
   get unread(): number { const t = this.lastTurn; return t ? Math.max(0, t.groups.length - this.shown) : 0; }
@@ -714,7 +744,7 @@ export class Session {
   useItem(itemId: string): void {
     const p = this.story.protagonist;
     const item = p.items.find((i) => i.id === itemId);
-    if (!item || !item.heal || item.qty < 1 || this.combat) return;
+    if (!item || !item.heal || item.qty < 1 || this.combat || !this.canChange) return;
     this.between(() => {
       p.sheet.hp = Math.min(maxHp(p.sheet), p.sheet.hp + item.heal!);
       item.qty -= 1;
@@ -749,7 +779,7 @@ export class Session {
     const found = p.found ?? [];
     const ability = ABILITIES[id];
     const entry = found.find((f) => f.id === id);
-    if (this.busy || this.combat || story.over || !ability || !entry || canLearn(p.sheet, found, id, p.xp, XP_TO_LEARN)) return null;
+    if (!this.canChange || this.combat || story.over || !ability || !entry || canLearn(p.sheet, found, id, p.xp, XP_TO_LEARN)) return null;
     return this.between(() => {
       p.xp -= XP_TO_LEARN;
       // A plain roll: no table style softens it, because nothing in the story hangs on it.
@@ -766,7 +796,7 @@ export class Session {
   /** Spend 10 experience to raise an attribute by one (to 5 at most). Returns false when it cannot be done. */
   raiseAttribute(attribute: Attribute): boolean {
     const p = this.story.protagonist;
-    if (this.busy || this.combat || canRaiseAttribute(p.sheet, attribute, p.xp)) return false;
+    if (!this.canChange || this.combat || canRaiseAttribute(p.sheet, attribute, p.xp)) return false;
     this.between(() => {
       p.sheet = raiseAttribute(p.sheet, attribute);
       p.xp -= XP_PER_LEVEL;
@@ -776,7 +806,7 @@ export class Session {
   /** Spend 10 experience to raise a path by one, up to the story's cap. */
   raisePath(path: Path): boolean {
     const p = this.story.protagonist;
-    if (this.busy || this.combat || canRaisePath(p.sheet, path, p.xp, this.story.world.rules.pathCap)) return false;
+    if (!this.canChange || this.combat || canRaisePath(p.sheet, path, p.xp, this.story.world.rules.pathCap)) return false;
     this.between(() => {
       p.sheet = raisePath(p.sheet, path);
       p.xp -= XP_PER_LEVEL;
@@ -787,7 +817,7 @@ export class Session {
 
   /** Whether a change to the protagonist's own power can be made now: only in a world of gifts, and never in the middle of a turn or a fight. */
   private get giftOpen(): boolean {
-    return this.story.world.rules.powers === 'gift' && !this.busy && !this.combat && !this.story.over;
+    return this.story.world.rules.powers === 'gift' && this.canChange && !this.combat && !this.story.over;
   }
 
   /**
@@ -856,7 +886,7 @@ export class Session {
    * It starts at rank 1 with no moves; those are worked out in play. No model is asked: the words are
    * the player's, and the rules hold them to length. Returns false when it cannot be done.
    */
-  awaken(written: { name: string; text: string; limit: string; kinds: GiftKind[] }): boolean {
+  awaken(written: { name: string; text: string; limit: string; kinds: GiftKind[]; through?: string }): boolean {
     const p = this.story.protagonist;
     if (!this.giftOpen || p.sheet.gift || hasNatureHeld(this.story) || p.xp < XP_TO_AWAKEN) return false;
     const gift = cleanGift({ ...written, rank: 1, moves: [] }, GIFT_IN_PLAY);
@@ -937,13 +967,77 @@ export class Session {
   /**
    * Change a setting of this story. Settings that are part of the narrator's instructions apply from the
    * next turn. Romance stays off while the protagonist is known to be under 18, whatever the screen asks.
+   * Not while a turn is under way or held (`canChange`): returns false, and nothing changes.
    */
-  updateSettings(patch: Partial<StorySettings>): void {
-    if (patch.romance && isMinor(ageOf(this.story.protagonist, this.story))) patch = { ...patch, romance: false };
+  updateSettings(patch: Partial<StorySettings>): boolean {
+    if (!this.canChange) return false;
     Object.assign(this.story.settings, patch);
-    // A story that no longer builds to an ending has no final chapter.
-    if (patch.ending === 'endless') this.story.chapter.final = false;
+    settingsFollow(this.story);
     this.persist();
+    return true;
+  }
+
+  // ---------- Laws of the world (decision 109) ----------
+
+  /** The story's laws: its own copy of its world's, which changes to the world never reach. */
+  get laws(): string[] { return lawsOf(this.story.world); }
+
+  /**
+   * Replace the story's laws. Like settings, not a story event: written outside the turn records, so going back
+   * never takes one back. The narrator has them from the next turn (its world block changes, so that block is
+   * written to the cache again, once). Returns why not, or null.
+   */
+  setLaws(laws: string[]): string | null {
+    if (!this.canChange) return this.waitWhy();
+    const clean = cleanLaws(laws);
+    const story = this.story;
+    if (clean.length) story.world.laws = clean; else delete story.world.laws;
+    // A correction waiting to tell that the telling broke a law goes with the law (that line is a story event).
+    const kept = new Set(clean.map((x) => x.toLowerCase()));
+    const stale = (line: string) => line.startsWith(LAW_LINE) && !kept.has(line.slice(LAW_LINE.length, line.length - LAW_LINE_END.length).toLowerCase());
+    if ((story.tellNext ?? []).some(stale)) {
+      this.between(() => {
+        const queued = (story.tellNext ?? []).filter((l) => !stale(l));
+        if (queued.length) story.tellNext = queued; else delete story.tellNext;
+      });
+    } else this.persist();
+    return null;
+  }
+
+  /**
+   * One law more, from "That's wrong" or "Keep this". `wrong`: the telling broke it, and the narrator is told so
+   * once at the next turn, like any correction (that line is a story event, which going back takes back; the law
+   * is not). A law already there is not added twice. Returns why not, or null.
+   */
+  addLaw(text: string, wrong = false): string | null {
+    const law = clip(text.trim(), LAWS.chars);
+    const why = this.lawProblem(law);
+    if (why) return why;
+    const laws = this.laws;
+    if (!laws.some((x) => x.toLowerCase() === law.toLowerCase())) this.story.world.laws = [...laws, law];
+    if (!wrong) { this.persist(); return null; }
+    const story = this.story;
+    this.between(() => {
+      story.tellNext = [...(story.tellNext ?? []), `${LAW_LINE}${law}${LAW_LINE_END}`];
+    });
+    return null;
+  }
+
+  /** Why this law cannot be added now, or null (one already there is no problem: it is not added twice). */
+  private lawProblem(law: string): string | null {
+    const l = this.lang;
+    if (!this.canChange) return this.waitWhy();
+    if (!law) return tl(l, 'Write the law first.');
+    const laws = this.laws;
+    if (laws.length >= LAWS.max && !laws.some((x) => x.toLowerCase() === law.toLowerCase())) return tl(l, 'This story has {n} laws already: let one go first, in its settings.', { n: LAWS.max });
+    return null;
+  }
+
+  /** Why the story cannot be changed right now (see `canChange`). */
+  private waitWhy(): string {
+    const l = this.lang;
+    if (this.blocker?.kind === 'elsewhere') return tl(l, 'This story is open in another window.');
+    return this.busy ? tl(l, 'Wait for the turn to finish.') : tl(l, 'The last turn did not go through. Sort that out in the story first.');
   }
   private persist(): void { this.deps.save(this.story); this.emit(); }
 
@@ -1000,6 +1094,8 @@ export class Session {
     if (this.retaking) this.story = JSON.parse(this.retaking.restore) as Story;
     else if (this.snapshot) this.story = JSON.parse(this.snapshot) as Story;
     this.retaking = null;
+    // A take given up keeps nothing of "Tell it again with this".
+    this.correcting = null;
     this.told = null;
     this.snapshot = null;
     this.prepared = null;
@@ -1281,10 +1377,15 @@ export class Session {
   /**
    * Start a fight and take the protagonist's first action in it. Returns true when the action was
    * taken. False when no fight began, when the protagonist was brought down before they could act, or
-   * when the action was refused (`notice` then says why).
+   * when the action was refused (`notice` then says why). 'beyond' when the fight is not fought because the
+   * other side is far beyond the protagonist in power (decision 112): the attempt is then told as hopeless, and
+   * whatever it was meant to use is not used.
    */
-  private strikeFirst(scene: Scene, foes: Person[], action: () => CombatAction | null, beats: Beat[], lines: string[], hints: MockHints): boolean {
-    this.startFight(scene, foes.map((f) => f.id));
+  private strikeFirst(scene: Scene, foes: Person[], action: () => CombatAction | null, beats: Beat[], lines: string[], hints: MockHints): boolean | 'beyond' {
+    if (this.startFight(scene, foes.map((f) => f.id)) === 'beyond') {
+      this.refuseBeyond(foes.map((f) => f.id), lines);
+      return 'beyond';
+    }
     const c = scene.combat;
     if (!c || c.awaiting !== 'action') return false;
     const first = action();
@@ -1448,7 +1549,7 @@ export class Session {
     // and, as with every question the game asks, an answer is never questioned again.
     const c0 = r.check;
     if (c0?.hazard && !input.clarifies && r.kind !== 'ability' && r.kind !== 'trade' && !r.contest && r.toward_contest !== true
-      && testTarget(p.sheet, { attribute: c0.attribute, skill: c0.skill, difficulty: c0.difficulty }).auto === 'impossible') {
+      && (testTarget(p.sheet, { attribute: c0.attribute, skill: c0.skill, difficulty: c0.difficulty }).auto === 'impossible' || this.scaleGap(c0) < 0)) {
       const l = this.lang;
       this.asking = {
         original: input.text, to: input.to,
@@ -1481,7 +1582,9 @@ export class Session {
       if (can.ok) {
         // Turned on someone who can fight, a power that does damage starts the fight and is the first thing done in it.
         const opens = known.combat?.type === 'damage' ? this.foesFor(scene, r.targets) : null;
-        if (opens && this.strikeFirst(scene, opens.foes, () => ({ type: 'ability', ability: known.id, target: opens.struck.id }), beats, lines, hints)) return null;
+        const struck = opens ? this.strikeFirst(scene, opens.foes, () => ({ type: 'ability', ability: known.id, target: opens.struck.id }), beats, lines, hints) : false;
+        // Taken; or turned on someone far beyond them, and told as hopeless with nothing spent.
+        if (struck) return null;
         // (A fight that began with the character brought down before they could act: the power was never used.)
         if (!scene.combat) {
           p.sheet.energy -= can.cost;
@@ -1546,10 +1649,12 @@ export class Session {
       if (!can.ok) { this.notice = this.cannotImprovise(can.reason, path); return 'answered'; }
       // A damaging effect turned on someone who can fight starts the fight, and is the first thing done in it.
       const opens = kind === 'damage' ? this.foesFor(scene, r.targets) : null;
-      if (opens && this.strikeFirst(scene, opens.foes, () => {
+      const struck = opens ? this.strikeFirst(scene, opens.foes, () => {
         const made = this.inventedAction(r, input.text, scene.combat!, scene.combat!.fighters[opens.struck.id], scene, beats);
         return made === 'plain' ? null : made;
-      }, beats, lines, hints)) return null;
+      }, beats, lines, hints) : false;
+      // Taken; or turned on someone far beyond them, and told as hopeless with nothing spent and nothing rolled.
+      if (struck) return null;
       if (scene.combat) return this.notice ? 'answered' : null;
       p.sheet.energy -= can.cost;
       lines.push(gift
@@ -1711,7 +1816,8 @@ export class Session {
       const named = new Set(r.targets);
       const foes = here.filter((x) => named.has(x.id) || /hostile/i.test(x.attitude));
       if (foes.length) {
-        this.startFight(scene, foes.map((f) => f.id));
+        // A fight the protagonist cannot win against a higher power scale is not fought: the attempt is told as hopeless, and nobody is hurt.
+        if (this.startFight(scene, foes.map((f) => f.id)) === 'beyond') this.refuseBeyond(foes.map((f) => f.id), lines);
         const c = scene.combat;
         if (c && c.awaiting === 'action') {
           const target = Object.values(c.fighters).find((f) => f.side === 'foe' && isUp(f));
@@ -1772,14 +1878,20 @@ export class Session {
    */
   private rollCheck(check: Omit<Check, 'hazard'> & { hazard?: Check['hazard'] }, scene: Scene, beats: Beat[], lines: string[], hints: MockHints, shown: string = check.label): ReturnType<typeof runTest> {
     const story = this.story;
-    const result = runTest(story.protagonist.sheet, { attribute: check.attribute, skill: check.skill, difficulty: check.difficulty, label: shown }, story.settings.style, this.rng);
     const opposed = check.opposed_by && this.person(check.opposed_by) ? check.opposed_by : null;
+    // A contest of force against someone of another power scale needs no roll: the higher side wins (decision 112), and a
+    // loss is softened by the table style as any test no roll could pass is.
+    const gap = this.scaleGap(check);
+    const spec = { attribute: check.attribute, skill: check.skill, difficulty: check.difficulty, label: shown };
+    const result: ReturnType<typeof runTest> = gap !== 0
+      ? scaleTest(story.protagonist.sheet, spec, gap, story.settings.style)
+      : runTest(story.protagonist.sheet, spec, story.settings.style, this.rng);
     beats.push({ type: 'check', result, opposedBy: opposed });
     story.rolls.push({ n: story.totals.turns + 1, clock: { ...story.clock }, placeId: scene.placeId, result, label: shown, who: '', byYou: true });
     if (result.passed) scene.stats.testsPassed += 1;
     if (check.difficulty === 'hard' || opposed || check.hazard) scene.stats.inDanger = true;
     const word = { success: 'SUCCESS', cost: 'SUCCESS AT A COST', forward: 'FAILURE WITH A WAY FORWARD', fail: 'FAILURE' }[result.outcome];
-    lines.push(`check: ${check.label} (${check.skill ?? check.attribute}, ${check.difficulty}${opposed ? `, against ${this.name(opposed)}` : ''}) -> ${word}${result.passed ? `, quality ${result.quality} of 5` : ''}.`);
+    lines.push(`check: ${check.label} (${check.skill ?? check.attribute}, ${check.difficulty}${opposed ? `, against ${this.name(opposed)}` : ''}) -> ${word}${result.passed ? `, quality ${result.quality} of 5` : ''}.${gap !== 0 ? ` No roll: ${gap > 0 ? story.protagonist.name : this.name(opposed!)} is of a higher power scale.` : ''}`);
     hints.outcome = result.outcome;
     hints.checkLabel = check.label;
     // A test against a hazard that did not go the protagonist's way hurts, by the rule (decision 107).
@@ -2000,7 +2112,7 @@ export class Session {
   giveUpContest(): boolean {
     const story = this.story;
     const c = story.contest;
-    if (!c || this.busy || this.combat || story.over) return false;
+    if (!c || !this.canChange || this.combat || story.over) return false;
     this.between(() => {
       story.contest = null;
       story.tellNext = [...(story.tellNext ?? []), `contest given up: ${story.protagonist.name} has given up on ${c.label} since the last turn. It is lost.`];
@@ -2017,10 +2129,19 @@ export class Session {
    * next turn. Kept between turns, so a rewind takes it back. Returns null when it was kept, else why not.
    */
   keepFact(about: string, text: string, fixed = false): string | null {
+    const words = clip(text.trim(), FACTS_MAX.chars);
+    // Not while a turn is held either: taking it back would put the story back without the fact.
+    if (!this.canChange) return this.waitWhy();
+    const why = this.factProblem(about, words);
+    if (why) return why;
+    this.between(() => this.pushFact(about, words, fixed));
+    return null;
+  }
+
+  /** Why a fact cannot be kept about this, or null. */
+  private factProblem(about: string, words: string): string | null {
     const story = this.story;
     const l = this.lang;
-    const words = clip(text.trim(), FACTS_MAX.chars);
-    if (this.busy) return tl(l, 'Wait for the turn to finish.');
     if (!words) return tl(l, 'Write what is true first.');
     const person = about ? this.person(about) : undefined;
     const place = about ? story.world.places[about] : undefined;
@@ -2030,18 +2151,28 @@ export class Session {
       const what = person?.name ?? place?.name ?? tl(l, 'the story');
       return tl(l, '{n} things are kept as true about {what} already: let one go first.', { n: max, what });
     }
-    this.between(() => {
-      const facts = (story.facts ??= []);
-      let id = `f${facts.length + 1}`;
-      for (let i = 2; facts.some((f) => f.id === id); i++) id = `f${facts.length + i}`;
-      facts.push({ id, about, text: words, sceneId: this.scene.id, day: story.clock.day, ...(fixed ? { fixed: true } : {}) });
-      const whom = person ? ` (about ${person.name})` : place ? ` (about ${place.name})` : '';
-      // The line carries the fact's id (toldNext takes it off), so that letting the fact go before the next turn drops it too.
-      story.tellNext = [...(story.tellNext ?? []), `fact:${id}: ${fixed
-        ? `correction${whom}: the player says the telling got something wrong. From now on this is true: ${words} Go on from it without mentioning the mistake.`
-        : `kept${whom}: the player keeps this as true from now on: ${words}`}`];
-    });
     return null;
+  }
+
+  /** "(about Mira)", for what the narrator is told of a fact. */
+  private factWhom(about: string): string {
+    const name = about ? this.person(about)?.name ?? this.story.world.places[about]?.name : undefined;
+    return name ? ` (about ${name})` : '';
+  }
+
+  /** Keep a fact, inside a change between turns. `quiet`: the narrator has it already, so nothing waits to be told. */
+  private pushFact(about: string, words: string, fixed: boolean, quiet = false): void {
+    const story = this.story;
+    const facts = (story.facts ??= []);
+    let id = `f${facts.length + 1}`;
+    for (let i = 2; facts.some((f) => f.id === id); i++) id = `f${facts.length + i}`;
+    facts.push({ id, about, text: words, sceneId: this.scene.id, day: story.clock.day, ...(fixed ? { fixed: true } : {}) });
+    if (quiet) return;
+    const whom = this.factWhom(about);
+    // The line carries the fact's id (toldNext takes it off), so that letting the fact go before the next turn drops it too.
+    story.tellNext = [...(story.tellNext ?? []), `fact:${id}: ${fixed
+      ? `correction${whom}: the player says the telling got something wrong. From now on this is true: ${words} Go on from it without mentioning the mistake.`
+      : `kept${whom}: the player keeps this as true from now on: ${words}`}`];
   }
 
   /**
@@ -2121,7 +2252,7 @@ export class Session {
 
   /** Let go of something the player kept as true. */
   dropFact(id: string): void {
-    if (this.busy || !(this.story.facts ?? []).some((f) => f.id === id)) return;
+    if (!this.canChange || !(this.story.facts ?? []).some((f) => f.id === id)) return;
     this.between(() => {
       const story = this.story;
       story.facts = (story.facts ?? []).filter((f) => f.id !== id);
@@ -2176,7 +2307,7 @@ export class Session {
    */
   newSeason(): boolean {
     const story = this.story;
-    if (story.over !== 'ended' || this.busy) return false;
+    if (story.over !== 'ended' || !this.canChange) return false;
     this.between(() => {
       delete story.over;
       story.season = (story.season ?? 1) + 1;
@@ -2273,6 +2404,7 @@ export class Session {
     scene: Scene, usage: UsageEntry[], ending: string | null = null,
     /** The protagonist leaves the place (rather than the story pausing there). */ leaving = true,
     /** The scene is only cut because its transcript grew long: the people made for it are still here. */ keepMade = false,
+    /** Cut by the player, "Correct and start a new scene here": not the scene's real end (see Scene.cut). */ cut = false,
   ): Promise<Note[]> {
     const notes: Note[] = [];
     if (scene.ended) return notes;
@@ -2285,7 +2417,8 @@ export class Session {
     const lent = (story.protagonist.sheet.arts ?? []).find((a) => a.id === BORROWED);
     const owner = giveBack(story);
     if (lent) notes.push({ kind: 'info', text: owner ? tl(this.lang, '{power} goes back to {name}.', { power: lent.power.name, name: owner.name }) : tl(this.lang, '{power} has left you.', { power: lent.power.name }) });
-    const xp = sceneExperience(scene.stats);
+    // A scene the player cut is counted at the real end: the next scene carries its count on.
+    const xp = cut ? 0 : sceneExperience(scene.stats);
     if (xp > 0) {
       story.protagonist.xp += xp;
       story.protagonist.xpEarned += xp;
@@ -2293,7 +2426,7 @@ export class Session {
     }
     if (scene.turns.length === 0) { scene.summary = null; this.sendVisitorsHome(scene, leaving); return notes; }
     // Does the chapter end here? Decided by rule, before the scribe is asked, so that the one call can write the chapter up too.
-    const lastOfChapter = chapterEnds(story);
+    const lastOfChapter = !cut && chapterEnds(story);
     const earlier = lastOfChapter ? chapterScenes(story).filter((sc) => sc !== scene).map((sc) => sc.summary ?? '').filter(Boolean) : null;
     const before = this.phase;
     this.phase = 'recording';
@@ -2308,7 +2441,7 @@ export class Session {
     }
     scene.summary = clip(out?.summary || fallbackSummary(story, scene), 340);
     // The world moves on, before the chapter (if it ends here) is closed: a front moves once a chapter.
-    this.moveWorld(scene, out, lastOfChapter);
+    this.moveWorld(scene, out, lastOfChapter, cut);
     if (lastOfChapter) {
       // The chapter is written up once, here, and never again. The next one begins with destiny restored.
       const wasFinal = !!story.chapter.final && story.settings.ending === 'ending';
@@ -2394,20 +2527,22 @@ export class Session {
    * A stage that people would see or hear of becomes news, which spreads by the hearsay rule. The
    * player is told nothing here: they hear of it in the story, when word reaches where they are.
    */
-  private moveWorld(scene: Scene, out: ScribeOut | null, chapterEnds: boolean): void {
+  private moveWorld(scene: Scene, out: ScribeOut | null, chapterEnds: boolean, /** A scene the player cut: only what was done in it counts now. */ cut = false): void {
     const story = this.story;
     // The world's own dice, apart from the player's: seeded once, kept with the story.
     const dice = (story.worldDice ??= { state: (story.rng.state ^ 0x51ed270b) >>> 0 });
-    // A situation the protagonist walked away from comes to pass by itself, and what people say of it is news where it happened.
-    for (const { seed } of lapseSeeds(story, scene.placeId)) {
-      if (!seed.news?.trim()) continue;
-      story.events.push({
-        id: nextId('e', story), sceneId: scene.id, clock: { ...story.clock }, placeId: seed.placeId, text: clip(seed.news, 220),
-        importance: 2, reach: 'local', actors: [], witnesses: [], told: [], front: seed.id,
-      });
+    if (!cut) {
+      // A situation the protagonist walked away from comes to pass by itself, and what people say of it is news where it happened.
+      for (const { seed } of lapseSeeds(story, scene.placeId)) {
+        if (!seed.news?.trim()) continue;
+        story.events.push({
+          id: nextId('e', story), sceneId: scene.id, clock: { ...story.clock }, placeId: seed.placeId, text: clip(seed.news, 220),
+          importance: 2, reach: 'local', actors: [], witnesses: [], told: [], front: seed.id,
+        });
+      }
+      // People talk: what was kept secret is passed on by those who are no friends of the protagonist.
+      tell(story, dice);
     }
-    // People talk: what was kept secret is passed on by those who are no friends of the protagonist.
-    tell(story, dice);
     if (!story.world.fronts?.length) return;
     // Only something that shows where the scene was played can have been hindered in it.
     const here = frontsAt(story, scene.placeId);
@@ -2416,6 +2551,8 @@ export class Session {
       if (!f || !frontOpen(f)) continue;
       if (c.change === 'stopped') stopFront(f); else setBack(story, f);
     }
+    // A scene the player cut goes on in the next one, at the same place: the world moves at its real end.
+    if (cut) return;
     for (const m of advanceFronts(story, dice, chapterEnds)) {
       // What the stage does to people, as the world's builder wrote it.
       for (const fate of m.front.fates ?? []) if (fate.stage === m.stage) applyFate(story, fate);
@@ -2479,16 +2616,23 @@ export class Session {
       strength: f.strength, skill: f.skill, armor: f.armor, firepower: f.firepower, ranged: f.ranged, hp: f.hp, count: p.count,
       // A power of their own, in a world of gifts: used with their attack on some of their turns.
       ...(p.power && p.count === 1 && this.story.world.rules.powers === 'gift' && powerFree(p, this.scene.id) ? { power: { name: p.power.name, effect: powerEffect(p.power) } } : {}),
+      // Their power scale (decision 112), and the discipline they practise: a way through a ward.
+      ...(p.scale ? { scale: SCALE_STEP[p.scale] } : {}),
+      ...(p.trains ? { trains: [p.trains] } : {}),
     };
   }
 
-  private startFight(scene: Scene, foeIds: string[]): void {
+  /**
+   * Start a fight, tuned to the table style. Returns 'none' when nobody here can fight, and 'beyond' when the protagonist's
+   * side cannot win because the other is of a higher power scale (decision 112): that fight is not fought.
+   */
+  private startFight(scene: Scene, foeIds: string[]): 'started' | 'none' | 'beyond' {
     const story = this.story;
     // The protagonist as they stand now: the same fighter STANDING is worked out from, at full health.
     const hero: NewCombatant = heroFighter(story);
     const allies = Object.values(story.world.people).filter((x) => x.inParty).map((x) => this.fighterOf(x)).filter((x): x is NewCombatant => !!x);
     const foes = foeIds.map((id) => this.person(id)).filter((x): x is Person => !!x).map((x) => this.fighterOf(x)).filter((x): x is NewCombatant => !!x);
-    if (foes.length === 0) return;
+    if (foes.length === 0) return 'none';
     // Tune the fight to the table style before anyone describes it: play it a few hundred times in
     // code (no tokens), and if the player's side wins too rarely, thin the opposition.
     const band = ODDS_BAND[story.settings.style];
@@ -2510,11 +2654,76 @@ export class Session {
       else { const tough = [...made].sort((a, b) => b.hp - a.hp)[0]!; tough.hp = Math.max(1, tough.hp - 2); }
       odds = winChance([hero, ...allies, ...foes], probe, 160);
     }
+    // Thinning cannot bridge a power scale: a fight lost before it begins because the other side is of a higher scale is
+    // not fought (decision 112). The caller says so: the player is told, or the narrator lets the protagonist off. It is
+    // judged with the protagonist at full health, so that being hurt never lets them off a fight a healthy one would face.
+    if (odds < SCALE_FLOOR && foes.some((f) => (f.scale ?? 0) > (hero.scale ?? 0))
+      && winChance([heroFighter(story, true), ...allies, ...foes], { state: (probe.state ^ 0x85ebca6b) >>> 0 }, 240) < SCALE_FLOOR) return 'beyond';
     const { combat, events } = startCombat([hero, ...allies, ...foes].map(makeCombatant), this.rng);
     scene.combat = combat;
     scene.fightLead = events;
     scene.odds = odds;
     scene.stats.inDanger = true;
+    return 'started';
+  }
+
+  /**
+   * A fight the protagonist started and cannot win, because the other side is of a higher power scale, is not fought
+   * (decision 112): the narrator tells the attempt as hopeless, nobody is hurt, and the player is told why.
+   */
+  private refuseBeyond(foeIds: string[], lines: string[]): void {
+    const name = this.story.protagonist.name;
+    const who = this.beyond(foeIds);
+    lines.push(`fight: none. Far beyond ${name} in power (a higher scale): ${who}. No blow of ${name}'s would tell: tell the attempt as hopeless, with nobody hurt.`);
+    this.notice = tl(this.lang, 'Far beyond you in power: {names}. This fight cannot be won: find another way.', { names: who });
+  }
+
+  /**
+   * How many power scales the protagonist stands above (positive) or below (negative) the one a check opposes them to,
+   * when it is a contest of force (Strength or Resistance) that the scales decide (decision 112). 0 when they do not.
+   */
+  private scaleGap(check: Pick<NonNullable<RefereeOut['check']>, 'attribute' | 'opposed_by'>): number {
+    const opposed = check.opposed_by ? this.person(check.opposed_by) : undefined;
+    if (!opposed || (check.attribute !== 'strength' && check.attribute !== 'resistance')) return 0;
+    return stepOf(this.story.protagonist) - stepOf(opposed);
+  }
+
+  /**
+   * An attack the narrator began by someone far beyond the protagonist in power (decision 112; the owner's choice of
+   * 2026-11-30). No fight is fought, since it could not be won, but a higher scale does not leave them untouched either:
+   * one blow lands and they get away, hurt as by a serious hazard, on the story's own dice: three dice, with no Armor
+   * against such a blow, halved under the Story style, never the last hit point. A ward turns the blow aside, or halves it,
+   * as in a fight, unless one of the attackers practises its way through. The narrator tells it at the next turn.
+   */
+  private struckFromBeyond(foeIds: string[], notes: Note[]): void {
+    const story = this.story;
+    const p = story.protagonist;
+    const l = this.lang;
+    const who = this.beyond(foeIds);
+    const { raw } = hazardDamage('serious', { outcome: story.settings.style === 'story' ? 'cost' : 'fail', attribute: 'resistance' }, p.sheet, this.rng);
+    const ward = heroWard(story);
+    const through = !!ward?.through && foeIds.some((id) => this.person(id)?.trains === ward.through);
+    const landed = ward && !through ? (ward.through ? 0 : Math.floor(raw / 2)) : raw;
+    const dealt = Math.max(0, Math.min(landed, p.sheet.hp - 1));
+    p.sheet = { ...p.sheet, hp: p.sheet.hp - dealt };
+    const hp = p.sheet.hp;
+    const max = maxHp(p.sheet);
+    const struck = `no fight: far beyond ${p.name} in power (a higher scale): ${who}. One blow lands, and ${p.name} gets away.`;
+    if (landed === 0) {
+      story.tellNext = [...(story.tellNext ?? []), `${struck} hurt: none. ${p.name}'s ward turns the blow aside. Tell the blow and the escape.`];
+      notes.push({ kind: 'info', text: tl(l, 'Far beyond you in power: {names}. No fight: one blow lands, your ward turns it aside, and you get away.', { names: who }) });
+      return;
+    }
+    const how = dealt < landed && hp <= 1 ? 'is left barely standing' : dealt * 2 >= max ? 'takes a bad wound' : dealt * 4 >= max ? 'takes a wound' : 'takes a light wound';
+    story.tellNext = [...(story.tellNext ?? []), `${struck} hurt: ${p.name} ${how} (hit points ${hp}/${max}). Tell the blow and the escape.`];
+    notes.push({ kind: 'info', tone: 'warn', text: dealt > 0
+      ? tln(l, dealt, 'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit point.', 'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit points.', { names: who })
+      : tl(l, 'Far beyond you in power: {names}. No fight: one blow lands and you get away, at the end of your strength: rest before anything like this again.', { names: who }) });
+  }
+
+  /** Who is far beyond the protagonist, in words, for a fight not fought (decision 112). */
+  private beyond(foeIds: string[]): string {
+    return listOf(foeIds.map((id) => this.person(id)).filter((x): x is Person => !!x).filter((x) => stepOf(x) > stepOf(this.story.protagonist)).map((x) => x.name), this.lang);
   }
 
   /** The player's action when a fight button chose it: shown as what they did, and read by the narrator as what they said. In the story's language. */
@@ -2844,6 +3053,8 @@ export class Session {
         usage, cost: usage.reduce((sum, u) => sum + u.cost, 0), suggestions: parsed.flags.suggestions,
         prep: { engine: prepared.beats.length, opening: prepared.opening, moved: prepared.moved, ...(prepared.wait ? { wait: prepared.wait } : {}), ...(prepared.left.length ? { left: prepared.left } : {}) },
         ...(again ? { takes: again.takes.includes(reply) ? again.takes : [...again.takes, reply] } : {}),
+        // Words the player typed go back in the box when the story is taken back to before this turn (another take keeps the mark).
+        ...((again ? again.typed : typedByPlayer(prepared.input)) ? { typed: true as const } : {}),
       };
       scene.turns.push(turn);
       if (this.live) this.live.kept = true;
@@ -2899,25 +3110,95 @@ export class Session {
       turn.flagsUndo = undoOf(JSON.parse(this.told ?? told), story);
       this.putAway();
       this.settle();
+      this.letGoBack();
+      // "Tell it again with this": the correction is kept now that the telling that has it is, and not told again,
+      // unless that telling ended the scene: the new scene's packet was written without it, so it is told there (review 9).
+      const fix = this.correcting;
+      this.correcting = null;
+      if (fix) this.between(() => this.pushFact(fix.about, fix.text, true, this.scene === scene));
     }
+  }
+
+  // ---------- A new scene at the same place ----------
+
+  /** Why the scene cannot be written up and begun again here now, or null. */
+  cutProblem(): string | null {
+    const l = this.lang;
+    if (!this.canChange || this.blocker) return this.blocker && this.blocker.kind !== 'elsewhere' ? tl(l, 'The last turn did not go through. Sort that out in the story first.') : this.waitWhy();
+    if (this.combat) return tl(l, 'Not in the middle of a fight.');
+    if (this.story.over || this.scene.turns.length === 0) return tl(l, 'There is nothing in this scene to write up yet.');
+    const { budget } = this.deps;
+    if (budget.spentToday() >= budget.cap()) return tl(l, 'Today’s spending limit is reached, so nothing was sent.');
+    return null;
+  }
+
+  /**
+   * "That's wrong", then "Correct and start a new scene here" (decision 109), for an older turn of the scene. The
+   * scribe writes the scene up as it stands, with the corrections the player kept (it is told them, decision 91),
+   * and a new scene opens at the same place with a packet written now, which carries them: the wrong passage
+   * leaves what the narrator reads, and nothing is undone. One request, on the cheap model. Not the scene's real
+   * end (Scene.cut): the new scene carries on its count of what earns experience, so cutting never earns it twice;
+   * the world does not move, and the chapter does not count it. A change between turns, which going back takes
+   * back. Returns why not, or null.
+   */
+  async cutScene(): Promise<string | null> {
+    const why = this.cutProblem();
+    if (why) return why;
+    const story = this.story;
+    const scene = this.scene;
+    const before = JSON.parse(JSON.stringify(story)) as Story;
+    const usage: UsageEntry[] = [];
+    let notes: Note[] = [];
+    this.phase = 'recording';
+    this.emit();
+    try {
+      notes = await this.closeScene(scene, usage, null, false, true, true);
+    } finally {
+      this.phase = 'idle';
+    }
+    scene.cut = true;
+    // What the write-up cost, and anything it brought (a companion who goes no further), stay with the scene's last turn.
+    const last = scene.turns[scene.turns.length - 1]!;
+    if (notes.length) {
+      const tail = last.beats[last.beats.length - 1];
+      if (tail?.type === 'notes') tail.notes.push(...notes); else last.beats.push({ type: 'notes', notes });
+    }
+    last.usage.push(...usage);
+    last.cost += usage.reduce((sum, u) => sum + u.cost, 0);
+    const next = startScene(story, scene.placeId);
+    next.stats = { ...scene.stats };
+    // Whoever came in and is still here is in the new scene too, the people made for this one included, as when a scene is cut for length.
+    if (scene.visitors) {
+      const stay = Object.entries(scene.visitors).filter(([id, v]) => { const p = this.person(id); return !!p && (!!v.made || (p.placeId === scene.placeId && !isAway(p))); });
+      if (stay.length) next.visitors = Object.fromEntries(stay.map(([id, v]) => [id, { from: v.from, carried: true as const, ...(v.made ? { made: true as const } : {}) }]));
+    }
+    // What waited to be told of facts, powers, how someone looks and a law broken is in the new scene's packet, written just
+    // now, or no longer applies (the passage that broke the law is out of what the narrator reads); anything else still waits.
+    const waiting = (story.tellNext ?? []).filter((l) => !/^(fact:|power:|described \(|correction:)/.test(l));
+    if (waiting.length) story.tellNext = waiting; else delete story.tellNext;
+    story.lastPlayed = this.deps.now();
+    const undo = undoOf(before, story);
+    if (undo) (story.pendingUndo ??= []).push(undo);
+    this.shown = Infinity;
+    this.persist();
+    this.letGoBack();
+    return null;
   }
 
   // ---------- Another take ----------
 
   /**
    * Why the newest turn cannot be told again right now, or null when it can. Only the newest turn of the
-   * scene being played, while nothing has changed since it (between turns), and never under the Brutal
-   * style more than once a scene.
+   * scene being played, while nothing has changed since it (between turns). In every table style, Brutal
+   * included: a telling changes no result, and the player competes against nobody (decision 90, as changed).
    */
-  get retakeBlock(): 'busy' | 'none' | 'old' | 'changed' | 'brutal' | null {
+  get retakeBlock(): 'busy' | 'none' | 'old' | 'changed' | null {
     const story = this.story;
     if (this.busy || this.blocker || story.over) return 'busy';
     const turn = this.lastTurn;
     if (!turn) return 'none';
     if (!turn.prep || turn.flagsUndo === undefined || !turn.undo || turn.n !== story.totals.turns) return 'old';
     if (story.pendingUndo?.length) return 'changed';
-    if (story.settings.style === 'brutal' && this.scene.turns.some((t) => t !== turn && (t.takes?.length ?? 0) > 1)) return 'brutal';
-    if (story.settings.style === 'brutal' && (turn.takes?.length ?? 0) > 1) return 'brutal';
     return null;
   }
 
@@ -2932,8 +3213,11 @@ export class Session {
     }
   }
 
-  /** What another take of a turn needs: the same action, the same results, the same telling instructions. */
-  private preparedFrom(turn: Turn, note: string): Prepared {
+  /**
+   * What another take of a turn needs: the same action, the same results, the same telling instructions.
+   * `correction`: what the player said the telling got wrong, as the whole note (see `retellWith`).
+   */
+  private preparedFrom(turn: Turn, note: string, correction = ''): Prepared {
     const input: Input = { text: turn.input, to: turn.to };
     const prep = turn.prep!;
     const beats = turn.beats.slice(0, prep.engine);
@@ -2942,7 +3226,7 @@ export class Session {
     if (check) { hints.outcome = check.result.outcome; hints.checkLabel = check.result.label; }
     return {
       input, userText: turn.userText, beats, lines: turn.engineNote.split('\n').slice(1), opening: prep.opening, hints, usage: [], moved: prep.moved, left: prep.left ?? [], after: [], ...(prep.wait ? { wait: prep.wait } : {}),
-      ...(note.trim() ? { note: `retake: the player asked for this turn to be told again. Their note on the telling, about how it is told and never about what succeeds: "${clip(note.trim(), 200)}"` } : { note: 'retake: the player asked for this turn to be told again, differently: the same results, told afresh.' }),
+      ...(correction ? { note: correction } : note.trim() ? { note: `retake: the player asked for this turn to be told again. Their note on the telling, about how it is told and never about what succeeds: "${clip(note.trim(), 200)}"` } : { note: 'retake: the player asked for this turn to be told again, differently: the same results, told afresh.' }),
     };
   }
 
@@ -2950,24 +3234,58 @@ export class Session {
    * Tell the newest turn again: the same action, the same dice, the same results, a new telling. One
    * request to the narrator, which reads the scene from the cache as the turn did. Every telling is kept
    * on the turn, and the player may go back to one with `useTake`. `note` is the player's word on how it
-   * should be told ("shorter", "Mira wouldn't laugh here"); it is sent once and not kept.
+   * should be told ("shorter", "Mira wouldn't laugh here"); it is sent once and not kept. Returns false when
+   * nothing was asked for.
    */
-  async anotherTake(note = ''): Promise<void> {
-    if (this.retakeBlock) return;
+  async anotherTake(note = '', correction = ''): Promise<boolean> {
+    if (this.retakeBlock) return false;
     const { budget } = this.deps;
     if (budget.spentToday() >= budget.cap()) {
       this.blocker = { kind: 'budget', spent: budget.spentToday(), cap: budget.cap() };
       this.emit();
-      return;
+      return false;
     }
     const turn = this.lastTurn!;
     const states = this.beforeTelling(turn);
-    if (!states) return;
+    if (!states) return false;
     this.startTake(turn, states);
-    const prepared = this.preparedFrom(turn, note);
+    const prepared = this.preparedFrom(turn, note, correction);
     this.prepared = prepared;
     this.failed = prepared.input;
     await this.narrate(prepared);
+    return true;
+  }
+
+  /**
+   * "That's wrong", then "Tell it again with this" (decision 109): another take of the newest turn, told with the
+   * correction, which is kept once the new telling is (a fact about `about`, or with `about` null a law of this
+   * world) and is not told again at the next turn, since the telling has it. In that order decision 90 holds
+   * with no exception: nothing changed between turns before the take. A law is added first, because laws are
+   * not story events, so that the take is told with it in the world block. Returns why not, or null.
+   */
+  async retellWith(about: string | null, text: string): Promise<string | null> {
+    const problem = this.retellProblem(about, text);
+    if (problem) return problem;
+    if (about === null) {
+      const law = clip(text.trim(), LAWS.chars);
+      const why = this.addLaw(law);
+      if (why) return why;
+      await this.anotherTake('', `retake: the player says the telling broke a law of this world: ${law} Tell the turn again within it: the same results, told afresh, without mentioning the mistake.`);
+      return null;
+    }
+    const words = clip(text.trim(), FACTS_MAX.chars);
+    this.correcting = { about, text: words };
+    const asked = await this.anotherTake('', `retake: the player says the telling got something wrong. True instead${this.factWhom(about)}: ${words} Tell the turn again with this true: the same results, told afresh, without mentioning the mistake.`);
+    if (!asked) this.correcting = null;
+    return null;
+  }
+
+  /** Why "Tell it again with this" cannot be done now, or null: checked before the sheet closes and the take is told. */
+  retellProblem(about: string | null, text: string): string | null {
+    if (this.retakeBlock) return tl(this.lang, 'This turn cannot be told again now.');
+    const { budget } = this.deps;
+    if (budget.spentToday() >= budget.cap()) return tl(this.lang, 'Today’s spending limit is reached, so nothing was sent.');
+    return about === null ? this.lawProblem(clip(text.trim(), LAWS.chars)) : this.factProblem(about, clip(text.trim(), FACTS_MAX.chars));
   }
 
   /** Go back to another telling of the newest turn that was already received: nothing is asked of the narrator. */
@@ -2975,7 +3293,7 @@ export class Session {
     const turn = this.lastTurn;
     const reply = turn?.takes?.[index];
     if (!turn || reply === undefined || reply === turn.reply) return;
-    if (this.retakeBlock && this.retakeBlock !== 'brutal') return;
+    if (this.retakeBlock) return;
     const states = this.beforeTelling(turn);
     if (!states) return;
     this.startTake(turn, states);
@@ -2991,7 +3309,7 @@ export class Session {
 
   /** The story goes back to how the engine left it before the telling; the turn's tellings and costs wait to be kept with the new one. */
   private startTake(turn: Turn, states: { before: Story; told: Story }): void {
-    this.retaking = { takes: turn.takes ?? [turn.reply], usage: turn.usage, restore: JSON.stringify(this.story) };
+    this.retaking = { takes: turn.takes ?? [turn.reply], usage: turn.usage, restore: JSON.stringify(this.story), typed: !!turn.typed };
     this.story = states.told;
     this.snapshot = JSON.stringify(states.before);
     this.told = null;
@@ -3016,14 +3334,14 @@ export class Session {
     if (store) putAwayScenes(this.story, (scene) => store.put(this.story.id, scene));
   }
 
-  /** Rewinding is offered in the Story and Adventure styles. Under Brutal, what happened stays. */
-  get canRewind(): boolean { return this.story.settings.style !== 'brutal'; }
-
-  /** The points the story can be taken back to: the start of each scene, newest first. */
+  /**
+   * The points the story can be taken back to: the start of each scene, newest first. In every table style,
+   * Brutal included (decision 109): the player competes against nobody, and a cheat they choose not to use is
+   * better than a story they did not like. The same dice come back (decision 27), so going back never fishes for a roll.
+   */
   rewindPoints(): RewindPoint[] {
     const story = this.story;
     const out: RewindPoint[] = [];
-    if (!this.canRewind) return out;
     for (let i = story.scenes.length - 1; i >= 0; i--) {
       const sc = story.scenes[i]!;
       // Put away, a scene keeps its turns' numbers only in `stored`.
@@ -3043,19 +3361,41 @@ export class Session {
     return out;
   }
 
+  /** Whether the story can be taken back to before turn `n` ("Go back to before this"): any turn after the rewind floor. */
+  canGoBackBefore(n: number): boolean {
+    return !this.busy && !this.blocker && n - 1 >= this.story.rewindFloor && n <= this.story.totals.turns;
+  }
+
+  /** What "Undo going back" would put back: how many turns. Null when there is nothing to put back. */
+  get wentBack(): { turns: number } | null {
+    return this.back ? { turns: this.back.turns - this.back.keep } : null;
+  }
+
   /**
-   * Take the story back to just after turn `keep`: bonds, hit points, the clock, what is carried, what
-   * people know and the dice are all as they were then, and the turns after it are gone. The caller is
-   * expected to have kept a copy of the story first (the app does), so nothing is lost. Costs nothing:
-   * no request is made. Returns false, leaving the story untouched, when it cannot be done.
+   * Take the story back to just before turn `keep` + 1 was sent: bonds, hit points, the clock, what is carried,
+   * what people know and the dice are all as they were then, and the turns from it on are gone. What was changed
+   * between turns before that turn (a fact kept, experience spent, a scene cut and begun again) stays; what was
+   * changed after it goes with it. What going back let go of is kept until the next turn or question is answered,
+   * and `undoGoingBack` puts it back. `putBack`: the words of the first turn taken back wait in the box again,
+   * when the player typed them. Costs nothing: no request is made. Nothing can be sent meanwhile. Returns false,
+   * leaving the story untouched, when it cannot be done.
    */
-  async rewindTo(keep: number): Promise<boolean> {
-    if (this.busy || this.blocker || !this.canRewind) return false;
+  async rewindTo(keep: number, putBack = false): Promise<boolean> {
+    if (this.busy || this.blocker) return false;
     if (keep < this.story.rewindFloor || keep >= this.story.totals.turns) return false;
+    // Transcripts are read back from storage meanwhile: a turn sent now would be overwritten by the story put in place.
+    this.rewinding = true;
+    try {
+      return await this.takeBack(keep, putBack);
+    } finally {
+      this.rewinding = false;
+      this.emit();
+    }
+  }
+
+  private async takeBack(keep: number, putBack: boolean): Promise<boolean> {
     const story = structuredClone(this.story);
     const gone: string[] = [];
-    // A turn's record can reach into its own scene and into the one before it (which it may have closed),
-    // so both must have their transcripts back before it is applied.
     const load = async (sc: Scene | undefined): Promise<boolean> => {
       if (!sc || !sc.stored || sc.turns.length > 0 || sc.stored.turns === 0) return true;
       const kept = await this.deps.scenes?.get(story.id, sc.id);
@@ -3065,45 +3405,69 @@ export class Session {
       sc.packet = kept.packet;
       return true;
     };
-    // What was changed between turns since the newest turn is taken back first, newest change first;
-    // and again after each turn is undone, since undoing a turn brings back the changes made before it.
+    // A record reaches into the newest scene and the one before it: a turn's, into the scene it was told in and the one it
+    // may have closed; a scene cut between turns (cutScene), into the scene it closed, whose last turn it wrote to. Both
+    // must have their transcripts back before any record is applied.
+    const loadLast = async (): Promise<boolean> => {
+      const n = story.scenes.length;
+      return (await load(story.scenes[n - 1])) && (await load(story.scenes[n - 2]));
+    };
+    const apply = (undo: Undo) => {
+      const before = story.scenes.map((s) => s.id);
+      applyUndo(story, undo);
+      // A scene a record removed is gone from storage too, whether a turn's record or a change between turns removed it.
+      const after = new Set(story.scenes.map((s) => s.id));
+      gone.push(...before.filter((id) => !after.has(id)));
+      // A scene a record opened again is being played, not "in storage": its transcript is the one in memory now,
+      // and must not be read back over it.
+      for (const sc of story.scenes) if (!sc.ended) delete sc.stored;
+    };
+    // What was changed between turns after the newest turn is taken back first, newest change first. Undoing a turn
+    // brings back the list of changes made before it: they are taken back only when a turn before them is undone too.
     const drain = () => {
       const list = story.pendingUndo ?? [];
-      for (let i = list.length - 1; i >= 0; i--) applyUndo(story, list[i]!);
+      for (let i = list.length - 1; i >= 0; i--) apply(list[i]!);
       delete story.pendingUndo;
     };
+    let archives: SceneArchive[] = [];
+    let dropping: string[] = [];
     try {
       while (story.totals.turns > keep) {
+        if (!(await loadLast())) return false;
         drain();
+        if (!(await loadLast())) return false;
         const n = story.scenes.length;
-        if (!(await load(story.scenes[n - 1])) || !(await load(story.scenes[n - 2]))) return false;
         const open = story.scenes[n - 1]!;
         // The newest turn is the last one of the newest scene that has any: a scene opened between turns is still empty.
         const holder = open.turns.length > 0 ? open : story.scenes[n - 2];
         const last = holder?.turns[holder.turns.length - 1];
         if (!last || last.n <= keep) break;
         if (!last.undo) return false; // saved before undo records existed
-        const before = story.scenes.map((s) => s.id);
         const turns = story.totals.turns;
-        applyUndo(story, last.undo);
+        apply(last.undo);
         if (story.totals.turns >= turns) return false; // a record that takes nothing back: stop, do not go round again
-        // A scene the record opened again is being played, not "in storage": its transcript is the one
-        // in memory now, and must not be read back over it.
-        for (const sc of story.scenes) if (!sc.ended) delete sc.stored;
-        const after = new Set(story.scenes.map((s) => s.id));
-        gone.push(...before.filter((id) => !after.has(id)));
       }
-      drain();
+      if (story.totals.turns !== keep) return false;
+      const scene = currentScene(story);
+      // The scene being played again is open: it is no longer "in storage", and questions asked after the cut are gone with it.
+      delete scene.stored;
+      if (scene.asides) scene.asides = scene.asides.filter((a) => a.after <= scene.turns.length);
+      if (!(await load(story.scenes[story.scenes.length - 2]))) return false;
+      dropping = [...new Set([...gone, scene.id])];
+      // What going back lets go of waits in one slot until the next turn or question is answered: the story as it
+      // stood, and the transcripts in storage about to be dropped. Going back again before then keeps the first story.
+      const store = this.deps.scenes;
+      archives = store ? (await Promise.all(dropping.map((id) => store.get(story.id, id)))).filter((x): x is SceneArchive => !!x) : [];
     } catch {
-      return false; // a record that does not fit the story: leave everything as it is
+      return false; // a record that does not fit the story, or storage that could not be read: everything stays as it is
     }
-    if (story.totals.turns !== keep) return false;
-    const scene = currentScene(story);
-    // The scene being played again is open: it is no longer "in storage", and questions asked after the cut are gone with it.
-    delete scene.stored;
-    if (scene.asides) scene.asides = scene.asides.filter((a) => a.after <= scene.turns.length);
-    if (!(await load(story.scenes[story.scenes.length - 2]))) return false;
-    this.deps.scenes?.drop(story.id, [...new Set([...gone, scene.id])]);
+    const was = this.back;
+    this.back = was
+      ? { ...was, keep, scenes: [...was.scenes, ...archives.filter((x) => !was.scenes.some((y) => y.sceneId === x.sceneId))] }
+      : { story: JSON.stringify(this.story), scenes: archives, turns: this.story.totals.turns, keep };
+    this.deps.keepBack?.(story.id, this.back);
+    const undone = putBack ? turnIn(this.story, keep + 1) : null;
+    this.deps.scenes?.drop(story.id, dropping);
     story.lastPlayed = this.deps.now();
     this.story = story;
     this.beforeJson = null;
@@ -3111,9 +3475,56 @@ export class Session {
     this.shown = Infinity;
     this.asking = null;
     this.notice = null;
-    this.returned = null;
+    this.returned = undone?.typed ? undone.input : null;
     this.persist();
     return true;
+  }
+
+  /**
+   * "Undo going back": the story as it stood before it was taken back, with the transcripts that going back
+   * dropped. Laws and settings changed since stay as they are now: they are not story events. Returns false
+   * when there is nothing to put back, or not now.
+   */
+  undoGoingBack(): boolean {
+    const back = this.back;
+    if (!back || !this.canChange || this.blocker) return false;
+    let story: Story;
+    try { story = JSON.parse(back.story) as Story; } catch { return false; }
+    if (story.id !== this.story.id || story.version !== this.story.version) return false;
+    story.settings = structuredClone(this.story.settings);
+    settingsFollow(story);
+    const laws = this.laws;
+    if (laws.length) story.world.laws = laws; else delete story.world.laws;
+    for (const a of back.scenes) this.deps.scenes?.put(story.id, a);
+    this.story = story;
+    this.back = null;
+    this.beforeJson = null;
+    this.beforeStory = null;
+    this.shown = Infinity;
+    this.asking = null;
+    this.notice = null;
+    // The words going back put in the box belong to the turn that is back: they would send it twice.
+    this.returned = '';
+    this.persist();
+    this.deps.keepBack?.(story.id, null);
+    return true;
+  }
+
+  /** "Undo going back" kept from before a reload: offered again while the story still stands where going back left it. */
+  holdBack(back: GoneBack): void {
+    if (this.back || this.busy || this.story.totals.turns !== back.keep) return;
+    // A slot kept by an older version of the app holds a story in an older shape: it is not offered.
+    try { if ((JSON.parse(back.story) as Story).version !== this.story.version) return; } catch { return; }
+    this.back = back;
+    this.emit();
+  }
+
+  /** The next turn or question was answered: what going back let go of is gone for good. */
+  private letGoBack(): void {
+    if (!this.back) return;
+    this.back = null;
+    this.deps.keepBack?.(this.story.id, null);
+    this.emit();
   }
 
   /**
@@ -3145,6 +3556,7 @@ export class Session {
     (scene.asides ??= []).push({ after: scene.turns.length, question: input.text, answer, at: this.deps.now(), usage, cost: usage.reduce((sum, u) => sum + u.cost, 0) });
     story.lastPlayed = this.deps.now();
     this.settle();
+    this.letGoBack();
   }
 
   /** Apply what the narrator reported. The narrator names what happened; the engine decides the numbers. */
@@ -3275,8 +3687,9 @@ export class Session {
       const named = [...f.fight.map((id) => this.person(id)), ...(labelled ? [] : f.attackers.slice(0, 1).map((a) => this.attackerFor(scene, a)))];
       const foes = named.filter((x, i): x is Person => !!x && named.indexOf(x) === i && !x.inParty && !!x.fight?.fights && scene.cast.includes(x.id));
       if (foes.length) {
-        this.startFight(scene, foes.map((x) => x.id));
-        notes.push({ kind: 'fight', text: tl(this.lang, 'A fight begins'), tone: 'bad' });
+        // Attacked by someone far beyond them: no fight, but one blow, and the protagonist gets away (struckFromBeyond).
+        if (this.startFight(scene, foes.map((x) => x.id)) === 'beyond') this.struckFromBeyond(foes.map((x) => x.id), notes);
+        else notes.push({ kind: 'fight', text: tl(this.lang, 'A fight begins'), tone: 'bad' });
       }
     }
     const moveTo = f.moveTo && routeBetween(story, scene.placeId, f.moveTo) ? f.moveTo : null;
@@ -3318,6 +3731,22 @@ function keepParagraphs(text: string, max: number): string {
 }
 /** Text the player typed themself goes back to the input box when a turn is stopped; a button's or the map's wording does not. */
 const typedByPlayer = (input: Input) => !input.special && !input.travelTo;
+/** A correction that the telling broke a law, waiting to be told: how it begins and ends around the law's words. */
+const LAW_LINE = 'correction: the player says the telling broke a law of this world, which holds from now on: ';
+const LAW_LINE_END = ' Go on within it without mentioning the mistake.';
+/**
+ * What a story's settings bring with them, whenever they change or a story is put back under them: no romance while
+ * the protagonist is known to be under 18, whatever the screen asks, and no final chapter in a story with no ending.
+ */
+function settingsFollow(story: Story): void {
+  if (story.settings.romance && isMinor(ageOf(story.protagonist, story))) story.settings.romance = false;
+  if (story.settings.ending === 'endless') story.chapter.final = false;
+}
+/** The turn numbered `n`, among the scenes whose transcripts are in memory. */
+function turnIn(story: Story, n: number): Turn | null {
+  for (const sc of story.scenes) for (const turn of sc.turns) if (turn.n === n) return turn;
+  return null;
+}
 /** Only the words of an answer given outside the story: no facts and no speaker tags, whatever came back. */
 function asideAnswer(text: string, l: Lang): string {
   const words = storyTextSoFar(text).split('\n').map((line) => line.replace(/^@[^:\n]{1,40}:\s*/, '')).join('\n').trim();

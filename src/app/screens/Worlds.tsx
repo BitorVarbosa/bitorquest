@@ -1,12 +1,17 @@
 // Worlds: the library. One card per world; the same cards are the picker when a new story is started.
 // A world is a template: every story plays in its own copy of it.
 import { useRef, useState, type CSSProperties } from 'react';
-import { BUILD_STEPS, type WorldDraft } from '../../game/builder';
+import { BUILD_STEPS, BudgetReached, type WorldDraft } from '../../game/builder';
 import { docRead } from '../../game/ingest';
+import { LAWS, cleanLaws, lawsOf } from '../../game/laws';
 import type { World, WorldTemplate } from '../../game/types';
 import { countsOf } from '../../game/world';
 import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
+import { LawsEditor, LawsHelp, LawsList } from '../components/Laws';
+import { usePrice } from '../components/Tools';
+import { SCALE_LABEL, ScaleSeg, scalesBetween } from '../components/Scales';
+import type { Scale } from '../../game/scales';
 import { downloadWorld, fileSize } from '../files';
 import { go, href } from '../router';
 import { DemoBanner, LibraryPage } from '../Shell';
@@ -38,6 +43,115 @@ function standing(d: WorldDraft, building: boolean): string {
   return d.usage.length > 0 ? t('Not built yet') : t('Not built yet · nothing spent');
 }
 
+/**
+ * The laws of a world in the library, or of the sample world (decision 109): edited with no rebuilding, for the
+ * stories begun afterwards; found in the description it was built from, for a price; and beside them, behind a
+ * spoiler, the summary the narrator is always given.
+ */
+function LawsSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const a = useApp();
+  const price = usePrice();
+  const template = a.template(id);
+  const [laws, setLaws] = useState(() => a.lawsOfWorld(id));
+  const [core, setCore] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<{ laws: string[]; contradicted: string[] } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const cost = a.lawsFindingPrice(id);
+  if (!template) return null;
+  const save = (next: string[]) => { setLaws(next); a.setWorldLaws(id, next); };
+  const find = async () => {
+    setFinding(true);
+    setProblem(null);
+    try {
+      setFound(await a.findWorldLaws(id));
+    } catch (err) {
+      setProblem(err instanceof BudgetReached ? t('Today’s spending limit is reached, so nothing was sent.') : err instanceof Error ? err.message : t('No laws came back this time. Nothing was changed: try again.'));
+    }
+    setFinding(false);
+  };
+  return (
+    <Modal title={t('Laws of {world}', { world: template.world.name })} onClose={onClose}>
+      <p className="t-sm t-2">{t('Always true in this world, for everyone, and given to the narrator word for word with every turn. A change reaches the stories begun from now on. A story already begun keeps its own laws, which can be changed in its settings.')}</p>
+      <LawsEditor laws={laws} onChange={save} />
+      <LawsHelp />
+      {cost !== null && (
+        <div className="stack-s">
+          <button type="button" className="btn btn-fit" disabled={finding} onClick={() => void find()}>
+            <Icon name="search" size={16} />{finding ? t('Reading your description…') : t('Find the laws in my description')}{!finding && <span className="take-p">· {price(cost)}</span>}
+          </button>
+          <p className="help">{t('Your description is read again, once, by the cheaper model. It finds the laws you wrote in it, and says which of them the narrator’s summary leaves out or contradicts. Nothing changes until you add one.')}</p>
+        </div>
+      )}
+      {found && (found.laws.length === 0
+        ? <p className="help" role="status">{t('No laws were found in your description.')}</p>
+        : (
+          <ul className="law-list is-found" aria-label={t('Found in your description')}>
+            {found.laws.map((law) => {
+              const kept = laws.some((x) => x.toLowerCase() === law.toLowerCase());
+              return (
+                <li key={law}>
+                  <Icon name="lock" size={16} className="t-2" />
+                  <span className="grow">{law}{found.contradicted.includes(law) && <small className="t-gold">{t('The narrator’s summary leaves this out or says otherwise.')}</small>}</span>
+                  {kept ? <span className="tag">{t('Kept')}</span> : <button type="button" className="btn btn-fit" disabled={laws.length >= LAWS.max} onClick={() => save(cleanLaws([...laws, law]))}><Icon name="plus" size={14} />{t('Add')}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+      {problem && <p className="help t-err" role="alert">{problem}</p>}
+      {core ? (
+        <div className="stack-s">
+          <p className="label">{t('What the narrator is always told of this world')}</p>
+          <p className="t-sm">{template.world.core}</p>
+          <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(false)}><Icon name="eye-off" size={16} />{t('Hide again')}</button>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(true)}><Icon name="eye" size={16} />{t('Show what the narrator is told (spoilers)')}</button>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * A world's power scales (decision 112), set in the library for a world built without them: a hero begun there from now on
+ * may choose a scale up to the one allowed. People already in the world stay ordinary.
+ */
+function ScalesSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const a = useApp();
+  const template = a.worlds.find((w) => w.id === id);
+  const cur = template?.world.rules.scales;
+  const [on, setOn] = useState(!!cur);
+  const [highest, setHighest] = useState<Scale>(cur?.highest ?? 'superhuman');
+  const [hero, setHero] = useState<Scale>(cur?.hero ?? 'superhuman');
+  if (!template) return null;
+  const save = () => { a.setWorldScales(id, on ? { highest, hero } : null); onClose(); };
+  return (
+    <Modal title={t('Power scales of {world}', { world: template.world.name })} onClose={onClose} foot={<button type="button" className="btn btn-primary" onClick={save}><Icon name="check" size={18} />{t('Save')}</button>}>
+      <p className="t-sm t-2">{t('For gods, kaiju, mecha, or a superhuman among ordinary people: each scale is ten times the one before. Against someone a scale below, blows do ten times the harm; against someone a scale above, a tenth. Most worlds need none.')}</p>
+      <div className="tl-opt">
+        <div className="grow"><span className="label" id="ws-on">{t('This world has power scales')}</span></div>
+        <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby="ws-on" onClick={() => setOn(!on)} />
+      </div>
+      {on && (
+        <>
+          <div className="f">
+            <span className="label">{t('The highest anyone has')}</span>
+            <ScaleSeg label={t('The highest anyone has')} value={highest} options={scalesBetween('superhuman', 'godlike')} onChange={(s) => { setHighest(s); if (scalesBetween('ordinary', s).indexOf(hero) < 0) setHero(s); }} />
+          </div>
+          <div className="f">
+            <span className="label">{t('The highest a new hero may choose')}</span>
+            <ScaleSeg label={t('The highest a new hero may choose')} value={hero} options={scalesBetween('ordinary', highest)} onChange={setHero} />
+          </div>
+        </>
+      )}
+      {cur
+        ? <p className="help">{t('In stories begun from now on, nobody is above the highest set here, and with no scales everyone is {ordinary}. Stories already begun keep theirs.', { ordinary: t(SCALE_LABEL.ordinary) })}</p>
+        : on && <p className="help">{t('People already in this world stay {ordinary}. A change reaches the stories begun from now on.', { ordinary: t(SCALE_LABEL.ordinary) })}</p>}
+    </Modal>
+  );
+}
+
 export function Worlds({ pick }: { pick: boolean }) {
   const a = useApp();
   const [manageId, setManageId] = useState<string | null>(null);
@@ -45,6 +159,12 @@ export function Worlds({ pick }: { pick: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [dropDraft, setDropDraft] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  /** The world whose laws are open (a library world's id, or the sample's). */
+  const [lawsOpen, setLawsOpen] = useState<string | null>(null);
+  /** The world whose power scales are open. */
+  const [scalesOpen, setScalesOpen] = useState<string | null>(null);
+  /** A world read from a file that carries laws: they are read before it is kept. */
+  const [incoming, setIncoming] = useState<WorldTemplate | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const manage = manageId ? a.worlds.find((w) => w.id === manageId) ?? null : null;
   const setManage = (id: string | null) => { setManageId(id); setRenaming(null); setConfirm(false); };
@@ -55,9 +175,16 @@ export function Worlds({ pick }: { pick: boolean }) {
 
   const importIt = async (f: File | undefined) => {
     if (!f) return;
-    const got = a.importWorld(await f.text());
-    setNote('id' in got ? t('World imported. It is in your worlds.') : got.problem);
+    const got = a.readWorld(await f.text());
+    if ('problem' in got) { setNote(got.problem); return; }
+    // Laws reach the narrator word for word: a world from a file that carries some shows them before it is kept.
+    if (lawsOf(got.template.world).length) { setIncoming(got.template); return; }
+    a.keepWorld(got.template);
+    setNote(t('World imported. It is in your worlds.'));
   };
+  const lawsRow = (laws: string[]) => (laws.length > 0
+    ? <div><dt>{t('Laws')}</dt><dd>{tn(laws.length, '{n} law', '{n} laws')} <span className="t-2">· {laws[0]}{laws.length > 1 ? '…' : ''}</span></dd></div>
+    : null);
   const exportIt = (w: WorldTemplate) => {
     setNote(downloadWorld(w.id, w.world.name) ? t('“{name}” was saved as a file.', { name: w.world.name }) : t('The world could not be put together for a file.'));
   };
@@ -128,6 +255,7 @@ export function Worlds({ pick }: { pick: boolean }) {
                 <div><dt>{t('Usual style')}</dt><dd>{t(STYLES[w.world.rules.style])}</dd></div>
                 {!pick && <div><dt>{t('Size')}</dt><dd>{sizeOf(w.world)}</dd></div>}
                 <div><dt>{t('Stories')}</dt>{stories.length === 0 ? <dd className="t-2">{t('None yet')}</dd> : <dd>{stories.length} <span className="t-2">· {stories[0]!.title}{andMore(stories.length)}</span></dd>}</div>
+                {lawsRow(lawsOf(w.world))}
                 {!pick && <div><dt>{t('Built for')}</dt><dd className="num">{money(w.cost, 2)}{w.simulated && <span className="t-2"> · {t('by the demo builder, nothing charged')}</span>}</dd></div>}
               </dl>
               {pick
@@ -143,6 +271,7 @@ export function Worlds({ pick }: { pick: boolean }) {
             <span className="wl-mark" aria-hidden="true"><Icon name="globe" size={22} /></span>
             <h2 className="grow">{a.sample.world.name}</h2>
             <span className="tag">{t('Sample')}</span>
+            {!pick && <button className="ib" onClick={() => setLawsOpen(a.sample.id)} aria-label={t('Laws of {world}', { world: a.sample.world.name })}><Icon name="more" /></button>}
           </div>
           <p className="wl-pitch">{a.sample.world.pitch}</p>
           <dl className="kv">
@@ -151,6 +280,7 @@ export function Worlds({ pick }: { pick: boolean }) {
             <div><dt>{t('Usual style')}</dt><dd>{t(STYLES[a.sample.world.rules.style])}</dd></div>
             {!pick && <div><dt>{t('Size')}</dt><dd>{sizeOf(a.sample.world)}</dd></div>}
             <div><dt>{t('Stories')}</dt>{sampleStories.length === 0 ? <dd className="t-2">{t('None yet')}</dd> : <dd>{sampleStories.length} <span className="t-2">· {sampleStories[0]!.title}{andMore(sampleStories.length)}</span></dd>}</div>
+            {lawsRow(a.lawsOfWorld(a.sample.id))}
           </dl>
           <p className="t-sm t-2">{t('Two ways in. “{story}” is ready-made: you play Aren, a courier, from the twelfth day of his journey, among people who already know him. Or arrive as a stranger with a character of your own, on the first day.', { story: a.sample.story })}</p>
           <div className="stack-s wl-two">
@@ -184,6 +314,16 @@ export function Worlds({ pick }: { pick: boolean }) {
                 <button className="btn btn-fit" type="button" onClick={() => setRenaming(null)}>{t('Cancel')}</button>
               </form>
             )}
+            <button className="row" onClick={() => { setLawsOpen(manage.id); setManage(null); }}>
+              <Icon name="lock" className="t-2" />
+              <span className="grow"><span className="row-t">{t('Laws of this world')}</span><span className="row-s">{lawsOf(manage.world).length ? tn(lawsOf(manage.world).length, '{n} law. Change it for the stories begun afterwards.', '{n} laws. Change them for the stories begun afterwards.') : t('None yet. Add what is always true here.')}</span></span>
+              <Icon name="right" size={18} className="t-2" />
+            </button>
+            <button className="row" onClick={() => { setScalesOpen(manage.id); setManage(null); }}>
+              <Icon name="chart" className="t-2" />
+              <span className="grow"><span className="row-t">{t('Power scales')}</span><span className="row-s">{manage.world.rules.scales ? t('Up to {highest}; a new hero up to {hero}.', { highest: t(SCALE_LABEL[manage.world.rules.scales.highest]), hero: t(SCALE_LABEL[manage.world.rules.scales.hero]) }) : t('None: everyone is ordinary. For gods, kaiju or a superhuman hero.')}</span></span>
+              <Icon name="right" size={18} className="t-2" />
+            </button>
             <button className="row" onClick={() => exportIt(manage)}>
               <Icon name="download" className="t-2" />
               <span className="grow"><span className="row-t">{t('Export to a file')}</span><span className="row-s">{t('To back it up, move it or share it · {size}. Nothing about you is in the file.', { size: fileSize(new Blob([a.exportWorld(manage.id) ?? '']).size) })}</span></span>
@@ -204,6 +344,21 @@ export function Worlds({ pick }: { pick: boolean }) {
               </div>
             )}
           <p className="t-sm t-2">{t('Deleting a world does not delete its stories. Each story keeps its own copy of the world and can still be played.')}</p>
+        </Modal>
+      )}
+
+      {lawsOpen && <LawsSheet id={lawsOpen} onClose={() => setLawsOpen(null)} />}
+      {scalesOpen && <ScalesSheet id={scalesOpen} onClose={() => setScalesOpen(null)} />}
+
+      {incoming && (
+        <Modal title={t('Import “{name}”?', { name: incoming.world.name })} onClose={() => setIncoming(null)} foot={
+          <>
+            <button type="button" className="btn" onClick={() => setIncoming(null)}>{t('Cancel')}</button>
+            <button type="button" className="btn btn-primary" onClick={() => { a.keepWorld(incoming); setIncoming(null); setNote(t('World imported. It is in your worlds.')); }}><Icon name="check" size={18} />{t('Keep this world')}</button>
+          </>
+        }>
+          <p>{t('This world comes with laws of its own. The narrator is given them word for word with every turn of every story begun in it, so read them first. You can change them later on the world’s card.')}</p>
+          <LawsList laws={lawsOf(incoming.world)} />
         </Modal>
       )}
 

@@ -123,10 +123,14 @@ export function lapseSeeds(story: Story, placeId: string): { seed: Seed; fated: 
   if (story.seedLapsedIn === story.chapter.n) return [];
   const settled = new Set(story.world.settled ?? []);
   const start = story.scenes[0]?.started.day ?? story.clock.day;
-  for (const s of story.world.seeds ?? []) {
+  const seen = (s: Seed) => story.seedsSeen?.[s.id] ?? start;
+  // The one left alone longest goes first (decision 111): a situation added later, by a place filled in or a start of
+  // the player's own, is not kept waiting behind the world's first ones.
+  const waiting = [...(story.world.seeds ?? [])].sort((a, b) => seen(a) - seen(b));
+  for (const s of waiting) {
     if (s.over || settled.has(s.id) || (!s.news?.trim() && !s.fate) || !story.world.places[s.placeId]) continue;
     if (hasSameTown(story, s.placeId, placeId)) continue;
-    if (story.clock.day - (story.seedsSeen?.[s.id] ?? start) < SEED_RULE.days) continue;
+    if (story.clock.day - seen(s) < SEED_RULE.days) continue;
     (story.world.settled ??= []).push(s.id);
     story.seedLapsedIn = story.chapter.n;
     return [{ seed: s, fated: s.fate ? applyFate(story, s.fate) : false }];

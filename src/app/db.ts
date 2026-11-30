@@ -36,6 +36,8 @@ export interface SceneRow extends SceneArchive {
 
 /** Where a story is kept as it was before its save format was upgraded (in the `kv` table). */
 export const BACKUP_PREFIX = 'story-before-format-2:';
+/** Where what going back let go of waits for "Undo going back", until the story's next turn (in the `kv` table). */
+export const BACK_PREFIX = 'went-back:';
 
 class Db extends Dexie {
   kv!: Table<{ key: string; value: unknown }, string>;

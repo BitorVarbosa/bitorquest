@@ -13,7 +13,7 @@ import { BudgetReached } from './builder';
 import { APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
 import { costOf, modelInfo } from './llm/models';
 import type { ModelChoice } from './llm/requests';
-import type { LlmRequest, MessageParams, MockHints, Transport } from './llm/transport';
+import { NO_TURN, type LlmRequest, type MessageParams, type Transport } from './llm/transport';
 import type { Budget } from './session';
 import type { Person, Place, PlaceKind, Story, UsageEntry, World, WorldTemplate } from './types';
 import { neighbours } from './world';
@@ -58,6 +58,7 @@ export function strangerWorld(world: World, language: Lang = 'en'): World {
     if (p.tier !== 'extra' && p.count === 1) { p.attitude = tl(language, 'Neutral'); p.unknown = true; }
     else if (/hostil/i.test(p.attitude)) p.attitude = tl(language, 'Watchful');
     delete p.attitudeWhy;
+    delete p.tie;
     delete p.quest;
     delete p.travelled;
     delete p.cardOwed;
@@ -122,6 +123,7 @@ export function tieOf(p: Person): string | null {
   else if (p.kind === 'mentorship') ties.push('mentor or pupil');
   else if (p.kind === 'rivalry') ties.push('rival');
   else if (p.bond > 0) ties.push('a friend');
+  if (p.tie?.trim()) ties.push(p.tie.trim());
   if (p.inParty) ties.push('travelled with them');
   if (p.grievance) ties.push('held a grudge against them');
   if (p.attitudeWhy?.trim()) ties.push(`felt "${p.attitude}" towards them because ${p.attitudeWhy.trim()}`);
@@ -227,12 +229,6 @@ const REWRITE_SYSTEM = `You prepare a role-playing world for a new hero. Its tex
 
 const user = (text: string): MessageParams['messages'][number] => ({ role: 'user', content: [{ type: 'text', text }] });
 
-/** What the demo transport needs to answer a request that is not a turn. */
-const BLANK_HINTS: MockHints = {
-  you: '', input: '', place: '', opening: false, outcome: null, checkLabel: null, cast: [], exits: [], abilities: [], attemptable: [], teachable: [], threads: [],
-  fight: null, fightOver: null, moment: null, aside: false, clarified: false, movedTo: null, held: null, turn: 0,
-};
-
 /** One request on the cheap model (the scribe's): the texts that spoke of the first hero, rewritten for a stranger. */
 export function rewriteRequest(texts: HeroText[], names: string[], language: Lang, models: ModelChoice, ties: { id: string; name: string; tie: string }[] = []): LlmRequest {
   const body = [
@@ -253,7 +249,7 @@ export function rewriteRequest(texts: HeroText[], names: string[], language: Lan
     ...(info.thinkingOff ? { thinking: info.thinkingOff as MessageParams['thinking'] } : {}),
     output_config: { effort: 'low' },
   };
-  return { role: 'scribe', params, schema: RewriteOut, hints: { ...BLANK_HINTS, rewrite: texts } };
+  return { role: 'scribe', params, schema: RewriteOut, hints: { ...NO_TURN, rewrite: texts } };
 }
 
 /** What rewriting these texts costs, about, in dollars: the instructions and texts read, the texts written again. */

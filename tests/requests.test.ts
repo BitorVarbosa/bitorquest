@@ -68,7 +68,11 @@ describe('a narrator request', () => {
     // the narrator was told that the player leads, that force against the protagonist goes through the
     // engine, and how to read STANDING, NEARBY, ALSO OPEN and an attacker brought in by a label (2026-11-30,
     // decision 106), and at 2,854 once a hazard's "hurt:" line could wound too and other failures were told to stop
-    // short of harm (decision 107): the owner agreed to move the cap to about 2,850.
+    // short of harm (decision 107): the owner agreed to move the cap to about 2,850. At 2,856 once the rule on
+    // anyone under 18 named the world's laws among what it outranks (decision 109); laws themselves come only
+    // with a world that has them (three short ones, about 80 tokens more). At 2,855 once that rule named the
+    // player's wishes too and a sentence that repeated the next one went (decision 110); a sample, wishes, scales
+    // and a ward come only with a story that has them.
     expect(tokens).toBeLessThan(2860);
   });
 

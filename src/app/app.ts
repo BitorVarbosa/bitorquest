@@ -24,14 +24,20 @@ import { checkVeniceKey, veniceTransport } from '../game/llm/venice';
 import { suggestPlan } from '../game/llm/plans';
 import { modelsOf } from './services';
 import { SAVE_VERSION, SaveError, fromFile, toFile, upgrade } from '../game/save';
-import { Session, type Budget, type SceneStore } from '../game/session';
+import { Session, type Budget, type GoneBack, type SceneStore } from '../game/session';
+import { cleanLaws, lawsOf } from '../game/laws';
+import { canFindLaws, findLaws, findLawsEstimate } from '../game/findLaws';
+import { cleanLibrary, cleanSample, type LibrarySample } from '../game/telling';
+import { cleanScales, type Scale } from '../game/scales';
+import { prepareOwnStart, type OwnOpening } from '../game/ownStart';
+import { estimateExpand, estimateOwnStart, type OwnHero } from '../game/llm/architect';
 import { currentScene, newStory } from '../game/story';
 import type { SceneArchive, Story, StorySettings, UsageEntry, World, WorldTemplate } from '../game/types';
 import { worldFromFile, worldToFile } from '../game/worldFile';
 import { glassRoadSeed, lanternCoast, lanternCoastTemplate } from '../packs/lanternCoast';
 import { hasWords, lang, setLang, t, type Lang } from '../i18n';
 import { applyUpdate, install, promptInstall, startInstall } from './install';
-import { BACKUP_PREFIX, db, dayKey, getKv, setKv, type SceneRow, type StoryRow, type UsageRow } from './db';
+import { BACK_PREFIX, BACKUP_PREFIX, db, dayKey, getKv, setKv, type SceneRow, type StoryRow, type UsageRow } from './db';
 import {
   DEFAULT_LOOK, THEMES, activeTheme, chooseCustom, chooseTheme, cleanLook, deriveTheme, motionOn,
   type Backdrop, type CustomTheme, type Motion, type ThemeDef,
@@ -76,6 +82,8 @@ export interface AppSettings {
   nanoPrivate: boolean;
   /** Offer only Venice's own models, which keep nothing; Venice's "anonymized" models pass the text on to another company. */
   venicePrivate: boolean;
+  /** Laws the player gave the sample world (decision 109). Its template is made by code, so they are kept here; each new story in it gets them. */
+  sampleLaws?: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -205,6 +213,8 @@ class App {
   /** The worlds library, newest first, and the worlds still being built. */
   worlds: WorldTemplate[] = [];
   drafts: WorldDraft[] = [];
+  /** Writing samples kept on this device (decision 110), newest first. Never in a world or a story file but the one a story uses. */
+  samples: LibrarySample[] = [];
   usage: UsageRow[] = [];
   session: Session | null = null;
   /** What the open story had cost when it was opened, to show "this session". */
@@ -243,6 +253,7 @@ class App {
       const first: Partial<AppSettings> = kept.language ? {} : { language: /^pt\b/i.test(navigator.language ?? '') ? 'pt' : 'en' };
       this.settings = { ...DEFAULT_SETTINGS, ...first, ...upgradeSettings(kept) };
       await this.useLanguage(this.settings.language);
+      this.samples = cleanLibrary(await getKv<unknown>('samples', []));
       // Settings saved by an earlier version: 'dark' becomes Slate, 'light' becomes Paper, an unknown theme falls back to Slate.
       this.settings = { ...this.settings, ...cleanLook(this.settings) };
       for (const service of SERVICES) {
@@ -275,6 +286,7 @@ class App {
       this.worlds = [];
       this.drafts = [];
       this.usage = [];
+      this.samples = [];
       if (dev.has('world')) await this.devWorld(dev);
       if (!dev.has('world') || dev.has('play')) this.createStory();
       // "&play=6" plays that many scripted turns first, so screens have something to show.
@@ -609,13 +621,26 @@ class App {
       now: () => Date.now(),
       paging: () => this.settings.paging,
       scenes: this.sceneStore,
+      keepBack: (storyId, back) => this.keepBack(storyId, back),
     });
     this.session = session;
     this.costAtOpen = story.totals.cost;
+    this.costBeforeBack = null;
     this.unsubSession = session.subscribe(() => this.bump());
     this.applyTheme(); // the story's colour is the accent, unless the theme has its own
     if (claim) void this.claim(session);
+    // "Undo going back" outlives a reload: what going back let go of waits in storage until the next turn.
+    if (!this.sandbox) {
+      void getKv<GoneBack | null>(`${BACK_PREFIX}${story.id}`, null).then((back) => { if (back && this.session === session) session.holdBack(back); }, () => {});
+    }
     return session;
+  }
+
+  /** Keep what going back let go of (or let it go), in order with the story's own saves. In the sandbox it lives in the session only. */
+  private keepBack(storyId: string, back: GoneBack | null): void {
+    if (this.sandbox) return;
+    const key = `${BACK_PREFIX}${storyId}`;
+    this.writing = this.writing.then(async () => { if (back) await setKv(key, back); else await db.kv.delete(key); }).then(() => {}, () => {});
   }
 
   // One window per story. Two windows playing the same story would each save over the other's turns.
@@ -858,23 +883,123 @@ class App {
     return world ? worldToFile(world, Date.now()) : null;
   }
 
-  /** Read a world file into the library. Returns the new world's id, or the reason it could not be read. */
-  importWorld(text: string): { id: string } | { problem: string } {
+  /** Read a world file, to be looked at before it is kept (its laws are shown first). The world, or why it could not be read. */
+  readWorld(text: string): { template: WorldTemplate } | { problem: string } {
     try {
-      const template = worldFromFile(text);
-      template.id = this.newId('w');
-      template.world.id = template.id;
-      this.putWorld(template);
-      this.bump();
-      return { id: template.id };
+      return { template: worldFromFile(text) };
     } catch (err) {
       return { problem: err instanceof SaveError ? err.message : t('That file could not be read.') };
     }
   }
 
-  /** A world a story can be started in: one from the library, or the sample world as a newcomer finds it. */
+  /** Keep a world read from a file in the library, under an id of its own. Returns that id. */
+  keepWorld(template: WorldTemplate): string {
+    const next = structuredClone(template);
+    next.id = this.newId('w');
+    next.world.id = next.id;
+    this.putWorld(next);
+    this.bump();
+    return next.id;
+  }
+
+  /** Read a world file into the library. Returns the new world's id, or the reason it could not be read. */
+  importWorld(text: string): { id: string } | { problem: string } {
+    const read = this.readWorld(text);
+    return 'template' in read ? { id: this.keepWorld(read.template) } : read;
+  }
+
+  // ---------- Power scales (decision 112) ----------
+
+  /** Give a world power scales, or take them away: for the stories begun from now on, as laws are (the sample world has none). */
+  setWorldScales(id: string, scales: { highest: Scale; hero: Scale } | null): void {
+    const world = this.worlds.find((w) => w.id === id);
+    if (!world) return;
+    const next = structuredClone(world);
+    const clean = cleanScales(scales);
+    if (clean) next.world.rules.scales = clean; else delete next.world.rules.scales;
+    this.putWorld(next);
+    this.bump();
+  }
+
+  // ---------- Writing samples (decision 110) ----------
+
+  /** Keep a passage on this device as a writing sample. Returns it, or null when it is too short to carry a voice. */
+  addSample(name: string, text: string): LibrarySample | null {
+    const sample = cleanSample({ name, text, own: false });
+    if (!sample) return null;
+    const entry: LibrarySample = { id: this.newId('sample'), name: sample.name, text: sample.text, added: Date.now() };
+    this.samples = cleanLibrary([entry, ...this.samples.filter((x) => x.text !== sample.text)]);
+    this.saveSamples();
+    this.bump();
+    return entry;
+  }
+
+  /** Let a writing sample go from this device. A story that uses it keeps its own copy. */
+  removeSample(id: string): void {
+    this.samples = this.samples.filter((x) => x.id !== id);
+    this.saveSamples();
+    this.bump();
+  }
+
+  private saveSamples(): void {
+    if (!this.sandbox) void setKv('samples', this.samples).catch(() => {});
+  }
+
+  // ---------- Laws of a world (decision 109) ----------
+
+  /** A world's laws. The sample world's are kept in the settings, since its template is made by code. */
+  lawsOfWorld(id: string): string[] {
+    if (id === this.sample.id) return cleanLaws(this.settings.sampleLaws);
+    const world = this.worlds.find((w) => w.id === id);
+    return world ? lawsOf(world.world) : [];
+  }
+
+  /** Change a world's laws, with no rebuilding. They reach the stories begun from now on, never one already begun. */
+  setWorldLaws(id: string, laws: string[]): void {
+    const clean = cleanLaws(laws);
+    if (id === this.sample.id) {
+      this.sampleTemplate = null;
+      this.setSettings({ sampleLaws: clean });
+      this.bump();
+      return;
+    }
+    const world = this.worlds.find((w) => w.id === id);
+    if (!world) return;
+    const next = structuredClone(world);
+    if (clean.length) next.world.laws = clean; else delete next.world.laws;
+    this.putWorld(next);
+    this.bump();
+  }
+
+  /** What "Find the laws in my description" would cost for a world, about; null when it cannot be offered (only for a world built from a description). */
+  lawsFindingPrice(id: string): number | null {
+    const world = this.worlds.find((w) => w.id === id);
+    return world && canFindLaws(world) ? findLawsEstimate(world.source.text, this.models().scribe) : null;
+  }
+
+  /** "Find the laws in my description": one request on the scribe's model. Changes nothing. Throws BudgetReached, or an error to show. */
+  async findWorldLaws(id: string): Promise<{ laws: string[]; contradicted: string[] }> {
+    const world = this.worlds.find((w) => w.id === id);
+    if (!world || !canFindLaws(world)) throw new Error(t('That world is not in the library.'));
+    const { laws, contradicted } = await findLaws(world, {
+      transport: { get simulated() { return app.transport().simulated; }, send: (req, o) => app.transport().send(req, o) },
+      models: () => this.models(), budget: this.budget, now: () => Date.now(),
+    });
+    this.bump();
+    return { laws, contradicted };
+  }
+
+  /** A world a story can be started in: one from the library, or the sample world as a newcomer finds it, with any laws given it. */
   template(worldId: string): WorldTemplate | undefined {
-    if (worldId === this.sample.id) return (this.sampleTemplate ??= lanternCoastTemplate());
+    if (worldId === this.sample.id) {
+      if (!this.sampleTemplate) {
+        const made = lanternCoastTemplate();
+        const laws = cleanLaws(this.settings.sampleLaws);
+        if (laws.length) made.world.laws = laws;
+        this.sampleTemplate = made;
+      }
+      return this.sampleTemplate;
+    }
     return this.worlds.find((w) => w.id === worldId);
   }
   private sampleTemplate: WorldTemplate | null = null;
@@ -918,6 +1043,26 @@ class App {
     return template ? plainStranger(template, this.storiesIn(worldId).map((s) => s.data)) : null;
   }
 
+  /**
+   * What a start of the player's own costs before it begins, about (decision 111): the rewrites a stranger needs, the
+   * start itself on the builder's model, and, apart, filling in the place when it begins in one not yet written.
+   */
+  ownStartCost(worldId: string): { start: number; fill: number } {
+    return { start: this.strangerCost(worldId) + estimateOwnStart(this.models()), fill: estimateExpand(this.models()) };
+  }
+
+  /** A start of the player's own (ownStart.ts): the world it begins in, and how it opens. Throws BudgetReached, or an error to show. */
+  async prepareOwnStart(worldId: string, hero: OwnHero, settings: StorySettings): Promise<{ world: World; opening: OwnOpening }> {
+    const template = this.template(worldId);
+    if (!template) throw new Error(t('That world is not in the library.'));
+    const { world, opening } = await prepareOwnStart(template, this.storiesIn(worldId).map((s) => s.data), hero, settings, {
+      transport: { get simulated() { return app.transport().simulated; }, send: (req, o) => app.transport().send(req, o) },
+      models: () => this.models(), budget: this.budget, now: () => Date.now(),
+    }, `world:${worldId}`);
+    this.bump();
+    return { world, opening };
+  }
+
   /** The legends of heroes whose stories in a world have ended: a new hero there hears them (decision 94). Kept with those stories, so a reload loses none. */
   legendsIn(worldId: string): string[] {
     return legendsFrom(this.storiesIn(worldId).map((s) => s.data), worldId);
@@ -940,13 +1085,13 @@ class App {
    * the session, or the reason the story could not be started (a story never starts without the
    * protagonist's age: see startSeed).
    */
-  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string; start?: 'first' | 'stranger'; world?: World } = {}): Session | { problem: string } {
+  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string; start?: 'first' | 'stranger' | 'own'; world?: World; own?: OwnOpening } = {}): Session | { problem: string } {
     const template = this.template(worldId);
     if (!template) return { problem: t('That world is not in the library.') };
     try {
-      const title = (opts.title ?? (opts.start === 'stranger' ? template.world.name : template.opening.title)).trim() || template.world.name;
+      const title = (opts.title ?? (opts.own?.title || (opts.start === 'stranger' || opts.start === 'own' ? template.world.name : template.opening.title))).trim() || template.world.name;
       const stem = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'story';
-      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}), ...(opts.premise?.trim() ? { premise: opts.premise } : {}), ...(opts.start ? { start: opts.start } : {}), ...(opts.world ? { world: opts.world } : {}) });
+      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}), ...(opts.premise?.trim() ? { premise: opts.premise } : {}), ...(opts.start ? { start: opts.start } : {}), ...(opts.world ? { world: opts.world } : {}), ...(opts.own ? { own: opts.own } : {}) });
       const story = newStory(seed, Date.now());
       this.saveStory(story);
       const session = this.attach(story);
@@ -1002,6 +1147,9 @@ class App {
     const id = this.freeId(seed.id);
     const story = newStory({ ...seed, id, seed: (Date.now() % 2_000_000_000) + 1 }, Date.now());
     if (id !== seed.id) story.title = `${seed.title} (${id.split('-').pop()})`;
+    // Laws the player gave the sample world (decision 109).
+    const laws = cleanLaws(this.settings.sampleLaws);
+    if (laws.length) story.world.laws = laws;
     this.saveStory(story);
     const session = this.attach(story);
     this.bump();
@@ -1053,6 +1201,7 @@ class App {
         await db.scenes.where('storyId').equals(id).delete();
         await db.stories.delete(id);
         await db.kv.delete(`${BACKUP_PREFIX}${id}`);
+        await db.kv.delete(`${BACK_PREFIX}${id}`);
       }).catch(() => {});
     }
     this.bump();
@@ -1095,24 +1244,32 @@ class App {
   }
 
   /**
-   * Take the open story back to just after turn `keep` (see Session.rewindTo). The story as it is
-   * now is kept first, as a separate copy in the list, so nothing is lost. Returns the copy's title,
-   * or null when the story could not be taken back (it is then exactly as it was, and no copy is left behind).
+   * Take the open story back to just after turn `keep` (see Session.rewindTo). No copy is made: until the next
+   * turn, "Undo going back" puts back what was let go of (decision 109). `putBack`: the words of the first turn
+   * taken back wait in the box. Returns false when the story could not be taken back (it is then as it was).
    */
-  async rewindStory(keep: number): Promise<string | null> {
+  async goBack(keep: number, putBack = false): Promise<boolean> {
     const session = this.session;
-    if (!session || !session.canRewind) return null;
-    const story = session.story;
-    const title = t('{title} (before rewinding, turn {n})', { title: story.title, n: story.totals.turns }).slice(0, 80);
-    const copyId = await this.duplicateStory(story.id, title);
-    if (!copyId) return null;
-    if (!(await session.rewindTo(keep))) {
-      await this.removeStory(copyId);
-      return null;
-    }
+    if (!session) return false;
+    const costAtOpen = this.costAtOpen;
+    if (!(await session.rewindTo(keep, putBack))) return false;
+    // What this session spent is counted from where the story stood when it was opened, or from where it was taken back to.
+    if (this.costBeforeBack === null) this.costBeforeBack = costAtOpen;
     this.costAtOpen = Math.min(this.costAtOpen, session.story.totals.cost);
     this.bump();
-    return title;
+    return true;
+  }
+  /** The session's starting cost before the story was taken back, put back by "Undo going back". */
+  private costBeforeBack: number | null = null;
+
+  /** "Undo going back" (Session.undoGoingBack). */
+  undoGoingBack(): boolean {
+    const session = this.session;
+    if (!session || !session.undoGoingBack()) return false;
+    if (this.costBeforeBack !== null) this.costAtOpen = this.costBeforeBack;
+    this.costBeforeBack = null;
+    this.bump();
+    return true;
   }
 
   /** A story as a book: one HTML file, told from its first scene to its last (see game/book.ts). Null when it could not be put together. */

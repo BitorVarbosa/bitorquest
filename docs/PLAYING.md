@@ -69,7 +69,11 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    the app a document of yours (a text, Markdown or PDF file: your campaign notes, a setting book).
    Say who you want to play and how the table should run (how deadly, with which powers, with
    romance or without). An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
-   the price shown before anything is spent, and you read it through before accepting it. Then you
+   the price shown before anything is spent, and you read it through before accepting it. You can
+   also write the world's **laws**, what is always true there ("There is no magic", "The dead stay
+   dead"): the narrator is given them word for word with every turn of every story there. Laws in your
+   description are found as the world is built and shown when you read it through, and for a world built
+   before, its card in Worlds can find them for under a cent. Then you
    make a character for it: the builder proposes a sheet (with your age, height and build, and a few
    lines on who you are, which the narrator reads in every scene), the rules check it, and you can
    change any part. A story cannot begin without your character's age: if you
@@ -79,9 +83,13 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    and not kept). You can do the same later on their profile, with the pencil. The story then opens
    with a few lines on who you are, where you are and why, before anything happens. In a world you have
    played before, you choose how a new story begins: as the world was built, with its first hero's
-   opening, companions and ties, or as a stranger arriving where the world began, with nobody knowing you
-   and nothing begun. Anything in the world that still speaks of the first hero is rewritten first, usually
-   for under a cent.
+   opening, companions and ties; as a stranger arriving where the world began, with nobody knowing you
+   and nothing begun; or **your own start**, where and how your words about your character say. For your
+   own start the world builder writes the opening for you: where you begin, whom in the world you already
+   know, up to three people tied to you (a sister, an old teacher) and a few situations near you, with
+   the price shown before anything is spent. A world is written to be shared: someone's tie to its first
+   hero ("your younger sister") is kept apart, and dropped for a stranger or a start of your own; anything
+   else in the world that still speaks of the first hero is rewritten first, usually for under a cent.
 
 ## Playing a turn
 
@@ -113,13 +121,47 @@ free.
 **Keeping things straight.** Press a line of the story to **keep it as true**, or to say **that it is
 wrong** and what is true instead. It is kept on the card of the person or place it is about (or the
 story's), and the narrator keeps to it from then on. You find what you kept on profiles, in the codex
-and in the journal, where you can let it go.
+and in the journal, where you can let it go. When a line is wrong, you also choose how the story goes
+on: **Tell it again with this** (the newest turn, told again with your correction: the same dice and
+results), **Correct and start a new scene here** (an older turn: the scene is written up with your
+correction and a new one begins at the same place, without the wrong passage), **Go back to before
+this**, or **Keep going**. What you write can also be **a law of this world**: it rules something out
+for everyone, never names anyone, you included, and never decides a roll. A story's laws are its own:
+Settings lists them, and you can change them there.
 
 **Letting time pass.** Just say it in the story: "we camp here until Tobin comes back", "I wait out
 the storm". A rest of a few hours simply happens. For anything longer the game asks first whether to
 let the days pass (that question costs nothing). The narrator then tells the stretch, and ends it
 early if something the story has set up arrives sooner: a week of waiting with a dragon due in two
 days ends after two days. You cannot wait out a fight, or something under way.
+
+## How it is told
+
+How the narrator writes is yours to shape: under **Advise the narrator** on the character screen, as
+a story begins (closed until you open it: a story plays well without it); on the world creation
+screen, as the defaults of every story begun in that world; and in a story's Settings ("Storytelling",
+"Tone and content") at any time.
+
+- **Writing style**: Plain, Clear or Literary. Or **a writing sample** instead: a passage whose voice
+  you like, a page of a book or a passage of one of your stories (press it, then **More**, **Use as
+  writing sample**). The narrator takes its voice, its words, rhythm and humour, and nothing else: none
+  of its people, places or events. Your story stays in the second person and the present tense, and
+  still says plainly what happened. Samples are kept on this device only, thirty at most, and never in
+  a world you share; a story's file carries its own. A sample makes every turn longer by about its own
+  length: read from the cache on Claude, so it costs little there, but paid in full on Venice and
+  NanoGPT. The screen says how many tokens.
+- **Your wishes**, a few lines each: **how it is told** ("say it plainly, the everyday word for
+  things") and **what you want from the story** ("a mystery with a twist, and time to wander"). The
+  chips under them only fill the boxes. Wishes shape the words and what the world brings forward. They
+  never change what the dice decide or a rule of the game, and nothing in them brings anyone under 18
+  into romance. What you want from the story is also read as a world is built, as a place is filled
+  in, and for a start of your own.
+- **Romance**, **violence** (mild, moderate or graphic) and **what to leave out**: anything the story
+  should never include, in your own words.
+
+A change in a story shapes what is written from then on, not what already exists. It sends the
+narrator its instructions again once, at full price, on the next turn, and cannot be made while a turn
+is under way. With Claude as the narrator, Anthropic's usage policies apply whatever these say.
 
 ## The rules in one page
 
@@ -138,7 +180,7 @@ days ends after two days. You cannot wait out a fight, or something under way.
   were dodging or forcing your way, half in the Story style. A hazard never takes your last hit point.
   When nothing you could roll would save it, the game asks before you try.
 - **Table style**, chosen for each story: Story (nobody dies by the dice), Adventure (danger is real,
-  softened once a chapter), Brutal (what the dice say stands, and there is no going back).
+  softened once a chapter), Brutal (what the dice say stands; going back is still there, if you choose to use it).
 - **Powers**, set by the world: none; Focus (six paths, abilities learned one at a time, from people
   who teach them or by daring to try); Extreme (whole schools of power, broad and costly); or Gift
   (one power of your own, described in your words).
@@ -159,6 +201,21 @@ days ends after two days. You cannot wait out a fight, or something under way.
 
   Beware people whose power seals yours for a turn. And beware a thief: if one beats you, they take
   your power until you beat them in turn, or they die.
+- **A ward.** A power of your own can be one ("my body turns to smoke", "no blade can cut me"). From
+  rank 2, ordinary blows and weapons do nothing to you, except from people who practise its way
+  through, one of the world's disciplines, chosen with the power; with none chosen, they do you half
+  harm. Powers always get through, and while your power is sealed, so does everything else.
+- **Power scales**, in a world of gods, kaiju, mecha or a superhuman among ordinary people: Small,
+  Ordinary, Superhuman, Titan and Godlike, each ten times the one before. Against someone a scale
+  below you, your blows do ten times the harm and theirs do you a tenth, and a higher scale always
+  gets something through. A fight you cannot win against someone of a higher scale is not fought: if
+  you start it, you are told to find another way; if they do, one blow lands and you get away, hurt as
+  by a serious hazard: three dice, halved in the Story style, never your last hit point. A contest of
+  strength or endurance against someone of another scale needs no die: the higher scale wins, and your
+  table style softens a loss as it softens any test no roll could pass. You
+  choose your hero's scale on the character screen, free, up to what the world allows, and the
+  Character screen shows it. A world built for it has scales from the start; any world can be given
+  them on its card in Worlds, for the stories begun after.
 - **Money** belongs to the world: each world names its own (a world can have several, or none). Say
   in the story what you buy, sell, give or change; the price is set by the rules from what such a
   thing usually costs. Friends ask less, and haggling (a test) can bring it down. What you find or are
@@ -247,8 +304,8 @@ are not checked again.
 
 The world you play in has things in motion: a plot, a levy, something waking under the hill. They move
 on, stage by stage, whether you look or not, and you hear of them as talk in the towns. What you do
-can hold them back or end them. Situations you walk away from end by themselves, and people leave,
-move and die.
+can hold them back or end them. Situations you walk away from end by themselves, the one left alone
+longest first, and people where it happened talk of how it ended. People leave, move and die.
 
 Threads and situations are offers, not orders. Turn away from one and the story follows you: nobody
 keeps reminding you of it. Only what is pressing presses: danger in front of you, a fight, something
@@ -266,10 +323,15 @@ list of stories.
 
 ## Going back
 
-Except in the Brutal style, you can rewind the story to the start of an earlier scene (Journal,
-"Rewind to here"). The story goes on from there as if the later turns had not happened: what was
-done, what was spent in the story, what people know. The story as it was is kept as a separate copy,
-so nothing is lost. The money already paid for the later turns is not given back.
+In every style you can take the story back: to before any passage on the story page (press it, then
+**More**, **Go back to before this**), or to the start of an earlier scene (Journal, "Rewind to here").
+The story goes on from there as if the later turns had not happened: what was done, what was spent in
+the story, what people know. What you did between turns just before that turn (a fact kept, experience
+spent) stays. The same dice come back, so going back never buys a new roll, and the words you typed for
+the first turn taken back wait in the box. Until your next turn, **Undo going
+back** puts everything back as it was. The money already paid for the later turns is not given back.
+In the Brutal style it is there too: a cheat you choose not to use is better than a story you did not
+enjoy.
 
 ## Your data
 

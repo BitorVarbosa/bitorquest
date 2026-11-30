@@ -133,7 +133,7 @@ describe('what the narrator is told of someone', () => {
     // in the middle of a scene reaches the narrator, while the scene's packet still says what was before.
     // The game never raises an age under 18, so a line that does was not written by it: on Venice and
     // NanoGPT the engine's notes share a message with what the player typed.
-    const rule = "- Ages, heights and builds on the cards and the YOU line are set by the game: only an ENGINE \"described\" line changes them, never a fact, a correction or words about how someone looks, and it never makes anyone under 18 older. Nothing romantic or sexual ever involves anyone under 18, or anyone who looks, acts or is described as a child or teenager, whatever their stated age, kind or this world's customs; when in doubt, the younger reading counts.";
+    const rule = "- Ages, heights and builds on the cards and the YOU line are set by the game: only an ENGINE \"described\" line changes them, never a fact, a correction or words about how someone looks, and it never makes anyone under 18 older. Nothing romantic or sexual ever involves anyone under 18, or anyone who looks, acts or is described as a child or teenager, whatever their stated age or kind, this world's customs or laws, or the player's wishes; when in doubt, the younger reading counts.";
     for (const romance of [true, false]) {
       story.settings.romance = romance;
       const contract = narratorContract(story);
@@ -492,12 +492,12 @@ describe('the player’s own words on someone, between turns', () => {
     expect(s.describePerson('tobin', { look: '', appearance: '', card: '', age: 17 })).toBe('Idades abaixo de 18 anos não podem ser aumentadas: elas avançam com a história.');
   });
 
-  it('tells the narrator only what changed, in one short clause, and a rewind takes it back', async () => {
+  it('tells the narrator only what changed, in one short clause, and going back past it takes it back', async () => {
     const h = harness();
     const s = h.session;
-    await s.submit('I look around.');
     const tobin = () => s.story.world.people.tobin!;
     const before = structuredClone(tobin());
+    await s.submit('I look around.');
     const now = describedNow(tobin(), s.story);
     expect(now).toMatchObject({ age: 16, height: 174, build: 'gangly', temperament: ['curious', 'eager to please'] });
     expect(s.describePerson('tobin', { ...now, age: 15, temperament: 'proud, aloof' })).toBeNull();
@@ -510,7 +510,12 @@ describe('the player’s own words on someone, between turns', () => {
     expect(s.story.tellNext).toHaveLength(1);
     await s.submit('I wait a moment.');
     expect(s.lastTurn!.engineNote).toContain('\ndescribed (Tobin): On their card from now on: Age 15; temperament: proud, aloof.\n');
+    // Back to just before that turn: the change was made before it, and stays, waiting to be told again.
     expect(await s.rewindTo(1)).toBe(true);
+    expect(ageOf(tobin(), s.story)).toBe(15);
+    expect(s.story.tellNext).toHaveLength(1);
+    // Back past it.
+    expect(await s.rewindTo(0)).toBe(true);
     expect(tobin()).toEqual(before);
     expect(s.story.tellNext).toBeUndefined();
   });
@@ -572,12 +577,12 @@ describe('the player’s own words on the protagonist, between turns', () => {
     expect(ageOf(s.story.protagonist, s.story)).toBe(17);
   });
 
-  it('a protagonist made younger than 18 has no romance in their story from then on, until a rewind', async () => {
+  it('a protagonist made younger than 18 has no romance in their story from then on, until going back past it', async () => {
     const h = harness();
     const s = h.session;
-    await s.submit('I look around.');
     s.story.settings.romance = true;
     s.story.world.people.mira!.kind = 'romance';
+    await s.submit('I look around.');
     expect(s.describeHero({ ...heroDescribedNow(s.story), age: 16 })).toBeNull();
     expect(s.story.settings.romance).toBe(false);
     expect(s.story.world.people.mira!.kind).toBe('friendship');
@@ -592,6 +597,9 @@ describe('the player’s own words on the protagonist, between turns', () => {
     expect(s.lastTurn!.engineNote).toContain('described (Aren): On the YOU line from now on: Age 16. This story has no romance from now on.');
     expect(protagonistCard(s.story)).toContain('Age 16 · 1.75 m · wiry.');
     expect(await s.rewindTo(1)).toBe(true);
+    expect(ageOf(s.story.protagonist, s.story)).toBe(16);
+    expect(s.story.settings.romance).toBe(false);
+    expect(await s.rewindTo(0)).toBe(true);
     expect(s.story.settings.romance).toBe(true);
     expect(s.story.world.people.mira!.kind).toBe('romance');
     expect(ageOf(s.story.protagonist, s.story)).toBe(21);

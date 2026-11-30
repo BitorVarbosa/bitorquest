@@ -39,6 +39,11 @@ export interface TestResult {
   label: string;
   /** Set when a destiny point bought a second roll: the die that was replaced. */
   rerolled?: number;
+  /**
+   * Set when a contest of force was decided by power scales, with no roll (decision 112): how many scales the
+   * character stood above the other side (positive) or below it (negative).
+   */
+  scaled?: number;
 }
 
 // How the target moves with difficulty.
@@ -84,6 +89,19 @@ export function runTest(sheet: Sheet, spec: TestSpec, style: TableStyle, rng: Rn
   const die = roll(rng);
   const passed = die !== 6 && die <= target;
   return { ...base, die, passed, outcome: passed ? 'success' : soften(style), quality: passed ? die : 0, auto: null };
+}
+
+/**
+ * A contest of force against someone of another power scale (decision 112): no roll, the higher side wins. A loss is
+ * softened by the table style, as a test no roll could pass is; a win is of the best quality.
+ */
+export function scaleTest(sheet: Sheet, spec: TestSpec, gap: number, style: TableStyle): TestResult {
+  const { hasSkill } = testTarget(sheet, spec);
+  const won = gap > 0;
+  return {
+    kind: 'test', attribute: spec.attribute, skill: spec.skill ?? null, hasSkill, difficulty: spec.difficulty, target: 0, label: spec.label ?? '',
+    die: null, passed: won, outcome: won ? 'success' : soften(style), quality: won ? 5 : 0, auto: won ? 'success' : 'impossible', scaled: gap,
+  };
 }
 
 /**

@@ -5,7 +5,7 @@
 // What it does take from the request: the table (whether there are powers, how many companions) and,
 // for a character, the world it is for. Its answers go through the same checks as Claude's.
 import { POWER_LEVELS, abilitiesOf, type PowerLevel } from '../../engine';
-import type { ArchitectHints, CharacterOut, ExpandOut, QuestionsOut, StepOut } from './architect';
+import type { ArchitectHints, CharacterOut, ExpandOut, OwnStartOut, QuestionsOut, StepOut } from './architect';
 
 const questions: QuestionsOut = {
   questions: [
@@ -87,6 +87,7 @@ const rules = (h: ArchitectHints): StepOut['rules'] => ({
   level: 'champion',
   path_cap: h.input.table.powers === 'focus' ? 3 : 0,
   common_folk: 'Valefolk',
+  scales: null,
   ancestries: [
     { id: 'deepkin', name: 'Deepkin', text: 'Families who have worked the pits for ten generations: short, pale, at home in the dark and uneasy under an open sky.', advantages: ['Keen Senses'], disadvantages: ['Outsider: from the deep workings'] },
     { id: 'fenborn', name: 'Fenborn', text: 'Marsh people from Mirefen: patient, hard to sicken, and trusted by nobody in the towns.', advantages: ['Tough'], disadvantages: ['Bad Name: for thieving, in the towns'] },
@@ -115,6 +116,7 @@ const glossary: StepOut['glossary'] = {
     { id: 'barons_riders', name: 'The Baron’s Riders', standing: 'wary' },
     { id: 'abbey', name: 'The Abbey of Saint’s Rest', standing: 'unknown' },
   ],
+  laws: [],
 };
 
 const start: StepOut['start'] = {
@@ -147,8 +149,8 @@ const start: StepOut['start'] = {
 
 type P = StepOut['people']['people'][number];
 type Details = Pick<P, 'age' | 'height_cm' | 'build' | 'temperament'>;
-const person = (p: Omit<P, 'fights_at_range' | 'travels_with_you' | 'why' | 'secret' | 'craft' | 'wish' | 'power' | 'discipline' | 'look' | 'appearance' | keyof Details> & Partial<P>): P => ({
-  fights_at_range: false, travels_with_you: false, why: null, secret: null, craft: null, wish: null, power: null, discipline: null, look: LOOKS[p.id] ?? '', appearance: null,
+const person = (p: Omit<P, 'fights_at_range' | 'travels_with_you' | 'why' | 'tie' | 'scale' | 'secret' | 'craft' | 'wish' | 'power' | 'discipline' | 'look' | 'appearance' | keyof Details> & Partial<P>): P => ({
+  fights_at_range: false, travels_with_you: false, why: null, tie: null, scale: null, secret: null, craft: null, wish: null, power: null, discipline: null, look: LOOKS[p.id] ?? '', appearance: null,
   ...(DETAILS[p.id] ?? { age: null, height_cm: null, build: null, temperament: [] }), ...p,
 });
 
@@ -289,7 +291,7 @@ function character(h: ArchitectHints): CharacterOut {
     abilities: focus && ability ? [ability.id] : [],
     gift: gift ? {
       name: 'Stone Skin', text: 'Your skin turns to living stone when you will it: hard to hurt, heavy, and slow to tire.',
-      limit: 'You sink in water, and the stone cracks under sudden cold.', rank: 2, kinds: ['guard', 'damage'],
+      limit: 'You sink in water, and the stone cracks under sudden cold.', rank: 2, kinds: ['guard', 'damage'], through: null,
       moves: [
         { name: 'Brace', text: 'Harden all over and let the blow break on you.', tier: 1, fight: 'guard' },
         { name: 'Hammer Fist', text: 'A fist of stone, swung with your whole weight.', tier: 2, fight: 'damage' },
@@ -345,16 +347,16 @@ function expand(h: ArchitectHints): ExpandOut {
       { a: b, b: d, minutes: 5, note: null },
     ],
     people: [
-      { id: pid('keeper'), name: people[0]!, short: people[0]!.split(' ')[0]!, role: town ? 'Gate keeper' : 'Ferryman of the ford', tier: 'recurring', place: place.id, age: 52, height_cm: 176, build: 'stocky', temperament: ['nosy', 'easy-going'], card: 'Weathered, unhurried, asks one question more than is polite. Wants an easy day and a little news to trade.', look: 'sun-browned, a wide hat, a staff worn smooth', secret: null, attitude: 'Curious', values: ['news', 'a quiet life'], bond: 'friendship', fighter: 'weak', fights_at_range: false, craft: null, power: null, discipline: null },
-      { id: pid('host'), name: people[1]!, short: people[1]!.split(' ')[0]!, role: town ? 'Landlord of the inn' : 'Keeper of the camp fire', tier: 'major', place: b, age: 41, height_cm: 174, build: 'broad', temperament: ['canny', 'generous'], card: 'Broad, cheerful, remembers everyone who ever owed them money. Talks freely about everything except last winter.', look: 'broad, flour on the apron, a ring of keys at the belt', secret: 'Last winter they hid someone the baron’s riders were looking for, and that someone left something behind.', attitude: 'Welcoming', values: ['paying guests', 'loyalty'], bond: 'friendship', fighter: 'able', fights_at_range: false, craft: null, power: h.input.table.powers === 'gift' ? { name: 'Long Memory', text: 'Looks at a person and knows what they last lied about.', fight: 'dazzle', keeps: null } : null, discipline: null },
-      { id: pid('carter'), name: people[2]!, short: people[2]!.split(' ')[0]!, role: town ? 'Carter for hire' : 'Trapper', tier: 'recurring', place: d, age: 29, height_cm: 179, build: 'lean', temperament: ['mercenary', 'impatient'], card: 'Lean and restless, always about to leave. Knows the roads better than the people who made them, and sells what they know.', look: 'lean, road dust, a bow across the back', secret: null, attitude: 'Wary', values: ['coin', 'the open road'], bond: 'rivalry', fighter: 'able', fights_at_range: true, craft: null, power: null, discipline: null },
-      { id: pid('elder'), name: people[3]!, short: people[3]!.split(' ')[0]!, role: town ? 'Speaker for the place' : 'Hermit', tier: 'recurring', place: a, age: 74, height_cm: 161, build: 'spare', temperament: ['proud', 'set in their ways'], card: 'Old, sharp, speaks for the place because nobody else will. Wants strangers gone by morning and is too polite to say so twice.', look: 'white-haired, straight-backed, a heavy shawl', secret: null, attitude: 'Cool', values: ['the old ways', 'peace'], bond: 'mentorship', fighter: 'no', fights_at_range: false, craft: { path: 'earth', mastery: 'adept' }, power: null, discipline: h.input.table.powers === 'gift' ? 'iron_will' : null },
+      { id: pid('keeper'), name: people[0]!, short: people[0]!.split(' ')[0]!, role: town ? 'Gate keeper' : 'Ferryman of the ford', tier: 'recurring', place: place.id, age: 52, height_cm: 176, build: 'stocky', temperament: ['nosy', 'easy-going'], card: 'Weathered, unhurried, asks one question more than is polite. Wants an easy day and a little news to trade.', look: 'sun-browned, a wide hat, a staff worn smooth', secret: null, attitude: 'Curious', values: ['news', 'a quiet life'], bond: 'friendship', fighter: 'weak', fights_at_range: false, craft: null, power: null, discipline: null, scale: null },
+      { id: pid('host'), name: people[1]!, short: people[1]!.split(' ')[0]!, role: town ? 'Landlord of the inn' : 'Keeper of the camp fire', tier: 'major', place: b, age: 41, height_cm: 174, build: 'broad', temperament: ['canny', 'generous'], card: 'Broad, cheerful, remembers everyone who ever owed them money. Talks freely about everything except last winter.', look: 'broad, flour on the apron, a ring of keys at the belt', secret: 'Last winter they hid someone the baron’s riders were looking for, and that someone left something behind.', attitude: 'Welcoming', values: ['paying guests', 'loyalty'], bond: 'friendship', fighter: 'able', fights_at_range: false, craft: null, power: h.input.table.powers === 'gift' ? { name: 'Long Memory', text: 'Looks at a person and knows what they last lied about.', fight: 'dazzle', keeps: null } : null, discipline: null, scale: null },
+      { id: pid('carter'), name: people[2]!, short: people[2]!.split(' ')[0]!, role: town ? 'Carter for hire' : 'Trapper', tier: 'recurring', place: d, age: 29, height_cm: 179, build: 'lean', temperament: ['mercenary', 'impatient'], card: 'Lean and restless, always about to leave. Knows the roads better than the people who made them, and sells what they know.', look: 'lean, road dust, a bow across the back', secret: null, attitude: 'Wary', values: ['coin', 'the open road'], bond: 'rivalry', fighter: 'able', fights_at_range: true, craft: null, power: null, discipline: null, scale: null },
+      { id: pid('elder'), name: people[3]!, short: people[3]!.split(' ')[0]!, role: town ? 'Speaker for the place' : 'Hermit', tier: 'recurring', place: a, age: 74, height_cm: 161, build: 'spare', temperament: ['proud', 'set in their ways'], card: 'Old, sharp, speaks for the place because nobody else will. Wants strangers gone by morning and is too polite to say so twice.', look: 'white-haired, straight-backed, a heavy shawl', secret: null, attitude: 'Cool', values: ['the old ways', 'peace'], bond: 'mentorship', fighter: 'no', fights_at_range: false, craft: { path: 'earth', mastery: 'adept' }, power: null, discipline: h.input.table.powers === 'gift' ? 'iron_will' : null, scale: null },
     ],
     crowds: [
       { id: pid('locals'), name: town ? `${name} folk` : 'Travellers', place: a, count: 6, card: town ? 'People about their day, with one eye on the stranger.' : 'Carriers and wanderers sharing a fire.', attitude: 'Watchful', fighter: 'no' },
     ],
     seeds: [
-      { id: pid('left_behind'), title: 'What was left behind', place: b, wants: `${people[1]} wants something that was left in their keeping gone before anyone asks about it.`, obstacle: 'They do not know what it is worth, or who will come for it.', if_ignored: 'Someone comes for it, and is not gentle.', secret: 'It was left on purpose, for whoever asked the right question.' },
+      { id: pid('left_behind'), title: 'What was left behind', place: b, wants: `${people[1]} wants something that was left in their keeping gone before anyone asks about it.`, obstacle: 'They do not know what it is worth, or who will come for it.', if_ignored: 'Someone comes for it, and is not gentle.', secret: 'It was left on purpose, for whoever asked the right question.', news: `${people[1]} quietly got rid of what was left in their keeping, and nobody knows where it went.` },
     ],
   };
 }
@@ -370,6 +372,46 @@ function digest(h: ArchitectHints): string {
   return `PLACES: (The demo reader’s description. It does not understand the document; the demo builder then builds the same world as always.)\nTONE AND NAMES: ${words.slice(0, 220).join(' ')}`;
 }
 
+/**
+ * The demo's way of finding the laws in a player's text: the sentences that begin the way a law does ("There is no
+ * magic.", "Nobody flies.", "The dead stay dead."), eight at most. A model reads for meaning; this only shows the way.
+ */
+export function lawsInWords(text: string): string[] {
+  const sentences = text.match(/[^.!?\n]+[.!?]*/g) ?? [];
+  return sentences.map((s) => s.trim()).filter((s) => /^(there (is|are) no|nobody|no one|nothing|the dead|não (há|existe)|ninguém|nada|os mortos)(?!\p{L})/iu.test(s)).slice(0, 8);
+}
+
+/**
+ * The demo's start of the player's own (decision 111): it reads no premise. It begins in the first settlement of the
+ * map that is not where the world began (so that, as often in play, the start must be filled in), says the hero knows
+ * one person there, gives them a sister, and plants one situation that can end by itself.
+ */
+function ownStart(h: ArchitectHints): OwnStartOut {
+  const w = h.world!;
+  const places = Object.values(w.places);
+  const town = places.find((p) => p.kind === 'settlement' && p.id !== w.startPlace && p.sketch) ?? places.find((p) => p.kind === 'settlement') ?? places.find((p) => p.kind !== 'world')!;
+  const someone = Object.values(w.people).find((p) => p.count === 1 && p.tier !== 'extra' && !p.away);
+  return {
+    start: town.id, hour: 8, title: `A Road to ${town.name}`, chapter: 'New Faces',
+    opening: `${h.input.name} has come to ${town.name} with a letter of introduction and nowhere yet to sleep. The morning market is filling up around them.`,
+    urgent: false, thread: `Find someone in ${town.name} who will vouch for ${h.input.name}.`,
+    factions: w.factions.map((f) => ({ id: f.id, standing: 'unknown' })),
+    known: someone ? [{ id: someone.id, stage: 'acquaintance', kind: 'friendship', attitude: 'Curious', why: 'met them once on the road', travels_with_you: false }] : [],
+    people: [{
+      id: 'own_sister', name: 'Wren Hollis', short: 'Wren', role: 'Seamstress', tier: 'recurring', place: town.id, age: 24, height_cm: 165, build: 'slight', temperament: ['sharp', 'loyal'],
+      card: 'Runs a small mending stall and hears everything said over it. Wants her sibling to settle down at last.', look: 'needle behind one ear, ink-stained cuffs',
+      secret: null, attitude: 'Fond', values: ['family', 'honest work'], bond: 'kinship', fighter: 'no', fights_at_range: false, craft: null, power: null, discipline: null,
+      tie: `${h.input.name}'s younger sister`, stage: 'close', travels_with_you: false, scale: null,
+    }],
+    situations: [{
+      id: 'own_toll', title: 'A toll nobody voted for', place: town.id, wants: 'A new toll-keeper wants every cart taxed twice before the harvest comes in.',
+      obstacle: 'The keeper has the reeve’s seal, and the reeve is away.', if_ignored: 'The carters start going round by the marsh road.', secret: 'The seal is a copy.',
+      news: 'Carters say the double toll at the gate was lifted when the reeve came back and did not know the keeper.',
+    }],
+    fronts: (w.fronts ?? []).slice(0, 1).map((f) => f.id),
+  };
+}
+
 /** The demo builder's answer to a building request. */
 export function mockArchitect(h: ArchitectHints): unknown {
   switch (h.step) {
@@ -377,7 +419,7 @@ export function mockArchitect(h: ArchitectHints): unknown {
     case 'skeleton': return structuredClone(skeleton);
     case 'fronts': return structuredClone(fronts);
     case 'rules': return rules(h);
-    case 'glossary': return structuredClone(glossary);
+    case 'glossary': return { ...structuredClone(glossary), laws: h.input.source.kind === 'setting' ? [] : lawsInWords(h.input.source.text).filter((l) => !(h.input.laws ?? []).some((x) => x.toLowerCase() === l.toLowerCase())) };
     case 'start': return structuredClone(start);
     case 'people': return people(h);
     case 'seeds': return { ...structuredClone(seeds), relics: h.input.table.powers === 'gift' ? structuredClone(RELICS) : [] };
@@ -385,5 +427,6 @@ export function mockArchitect(h: ArchitectHints): unknown {
     case 'expand': return expand(h);
     case 'notes': return notes(h);
     case 'digest': return digest(h);
+    case 'own': return ownStart(h);
   }
 }

@@ -61,6 +61,15 @@ export interface Combatant {
   sealed?: number;
   dazzled: number;
   fled: boolean;
+  /** Power scale, in steps of ten from the ordinary (decision 112): -1 to 3. Absent: the ordinary. */
+  scale?: number;
+  /**
+   * A ward against ordinary blows and weapons (decision 112): the discipline whose practitioners get through it, or null
+   * when none does and it only halves them. Powers get through. A seal suspends it.
+   */
+  ward?: { through: string | null };
+  /** The disciplines of the world this fighter practises: a way through someone's ward. */
+  trains?: string[];
 }
 
 /** A power someone brings to a fight: its name, and the one thing it does there. */
@@ -93,6 +102,19 @@ export interface NewCombatant {
   costs?: Record<string, number>;
   own?: Record<string, Power>;
   power?: FighterPower;
+  scale?: number;
+  ward?: { through: string | null };
+  trains?: string[];
+}
+
+/**
+ * Damage across power scales (decision 112), as the source has it: ten times for each scale the target is below the
+ * one dealing it, a tenth (rounded down) for each it is above.
+ */
+export function scaledDamage(damage: number, from = 0, to = 0): number {
+  const up = from - to;
+  if (up === 0 || damage <= 0) return damage;
+  return up > 0 ? damage * 10 ** up : Math.floor(damage / 10 ** -up);
 }
 
 export function makeCombatant(c: NewCombatant): Combatant {
@@ -105,6 +127,7 @@ export function makeCombatant(c: NewCombatant): Combatant {
     energy: c.energy, abilities: c.abilities, ...(c.costs ? { costs: c.costs } : {}), ...(c.own ? { own: c.own } : {}),
     // A group has no power of its own, and neither has the protagonist here: theirs are moves, chosen by the player.
     ...(c.power && count === 1 && !c.isProtagonist ? { power: c.power } : {}),
+    ...(c.scale ? { scale: c.scale } : {}), ...(c.ward ? { ward: c.ward } : {}), ...(c.trains?.length ? { trains: c.trains } : {}),
     guard: 0, staggered: false, dazzled: 0, fled: false,
   };
 }
@@ -147,6 +170,10 @@ export interface AttackEvent {
   damage: number;
   critAttack: boolean;
   critDefence: boolean;
+  /** Power scales between the attacker and the target (decision 112): above 0, the attacker's is higher by so many. */
+  scales?: number;
+  /** A ward stopped the blow, or halved it. */
+  warded?: 'stopped' | 'halved';
   hpBefore: number;
   hpAfter: number;
   targetCondition: Condition;
@@ -232,7 +259,17 @@ export function resolveAttack(round: number, attacker: Combatant, target: Combat
   const attackTotal = Math.max(0, power + attacker.skill + attackDie + groupBonus - penalty);
   const armor = defenceDie === 6 ? target.armor * 2 : target.armor;
   const defenceTotal = armor + target.skill + defenceDie + target.guard;
-  const damage = Math.max(0, attackTotal - defenceTotal);
+  let damage = Math.max(0, attackTotal - defenceTotal);
+  // Across power scales (decision 112): times or a tenth of ten for each scale between; a higher scale always lands its
+  // Strength or Firepower for each scale between, unscaled, even through a defence, unless the defence was a 6 (as in the
+  // source, only a critical defence avoids it).
+  const up = (attacker.scale ?? 0) - (target.scale ?? 0);
+  damage = scaledDamage(damage, attacker.scale, target.scale);
+  if (up > 0 && defenceDie !== 6) damage = Math.max(damage, basePower * up);
+  // A ward stops an ordinary blow or weapon, unless the attacker practises its way through; with none, it halves it.
+  const warded = target.ward && !target.sealed && damage > 0 ? (target.ward.through ? (attacker.trains?.includes(target.ward.through) ? null : 'stopped') : 'halved') : null;
+  if (warded === 'stopped') damage = 0;
+  else if (warded === 'halved') damage = Math.floor(damage / 2);
   attacker.dazzled = 0;
 
   const hpBefore = target.hp;
@@ -243,7 +280,7 @@ export function resolveAttack(round: number, attacker: Combatant, target: Combat
     type: 'attack', round, actor: attacker.id, target: target.id,
     attackDie, defenceDie, power, ...(attacker.ranged ? { ranged: true } : {}), attackSkill: attacker.skill, groupBonus, penalty, attackTotal,
     armor, defenceSkill: target.skill, guard: target.guard, defenceTotal, damage,
-    critAttack: attackDie === 6, critDefence: defenceDie === 6,
+    critAttack: attackDie === 6, critDefence: defenceDie === 6, ...(up ? { scales: up } : {}), ...(warded ? { warded } : {}),
     hpBefore, hpAfter: target.hp, targetCondition: condition(target),
     membersLost: countBefore - target.count, targetDown: target.hp <= 0,
   };
@@ -296,9 +333,9 @@ function losesNerve(c: Combatant, combat: Combat, rng: Rng): boolean {
   return broken && alone && roll(rng) <= 3;
 }
 
-/** Whether a fighter has any power a seal would stop: abilities or moves, or a power of their own. */
+/** Whether a fighter has any power a seal would stop: abilities or moves, a power of their own, or a ward (decision 112). */
 export function hasPowers(c: Combatant): boolean {
-  return (c.abilities ?? []).length > 0 || !!c.power;
+  return (c.abilities ?? []).length > 0 || !!c.power || !!c.ward;
 }
 
 /** Whether someone can be made to lose their next action now: not while they are already about to, nor before they have acted again after losing one. */
@@ -336,8 +373,8 @@ function applyEffect(user: Combatant, effect: CombatEffect, target: Combatant | 
       if (target) target.dazzled = effect.value;
       return { text: `${target?.name ?? 'the target'} attacks at -${effect.value} next`, did: effect };
     case 'damage': {
-      // No defence roll: it lands. A guard that is up takes that much off it.
-      const dealt = target ? Math.max(0, effect.value - target.guard) : 0;
+      // No defence roll: it lands. A guard that is up takes that much off it. Across scales it is scaled as a blow is; a ward does not stop it.
+      const dealt = target ? scaledDamage(Math.max(0, effect.value - target.guard), user.scale, target.scale) : 0;
       if (target) {
         target.hp = Math.max(0, target.hp - dealt);
         target.count = target.hp <= 0 ? 0 : Math.ceil(target.hp / target.hpEach);

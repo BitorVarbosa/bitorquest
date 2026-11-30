@@ -7,7 +7,7 @@
 // illegal reaches a story however it was made.
 import { t } from '../i18n';
 import { ABILITIES, STARTING_TIER } from './abilities';
-import { GIFT_KINDS_MAX, GIFT_RANK_START, STAGGER_FROM_TIER, cleanGift, isGiftKind, type GiftLimits } from './gift';
+import { GIFT_KINDS_MAX, GIFT_RANK_START, STAGGER_FROM_TIER, WARD_RANK, cleanGift, isGiftKind, type GiftLimits } from './gift';
 import { POWER_LEVELS, SKILL_COST, type PowerLevel } from './sheet';
 import { traitDef, traitDetail, traitInfo } from './traits';
 import { ATTRIBUTES, PATHS, SKILLS, maxEnergy, maxHp, pathName, traitKey, type Attribute, type Gift, type Path, type PowersMode, type Sheet, type SkillName } from './types';
@@ -335,6 +335,11 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
       else {
         if (!g.name) g.name = t('Unnamed power');
         if (!g.text) g.text = g.name;
+        // A ward works from rank 2: one asked for at rank 1 is raised to it (the points are then made to fit).
+        if (g.kinds.includes('ward') && g.rank < WARD_RANK) {
+          g.rank = WARD_RANK;
+          changes.push(t('The rank of your power was raised to {value}: a ward works from that rank.', { value: WARD_RANK }));
+        }
         if (asked.rank > g.rank) changes.push(t('The rank of your power was lowered to {value}, the most a story starts with.', { value: g.rank }));
         if (asked.moves.length > g.moves.length) changes.push(t('Moves beyond what a power of that rank starts with were left out.'));
         const lowered = g.moves.some((mv, i) => { const was = (asked.moves[i] as { tier?: unknown } | null)?.tier; return typeof was === 'number' && was > mv.tier; });
@@ -400,8 +405,8 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
       if (!d.paths[top]) delete d.paths[top];
       d.abilities = d.abilities.filter((id) => (d.paths[ABILITIES[id]!.path] ?? 0) >= ABILITIES[id]!.tier).slice(0, PATHS.reduce((sum, k) => sum + (d.paths[k] ?? 0), 0));
       changes.push(t('{name} was lowered to fit the points.', { name: pathName(top) }));
-    } else if (d.gift && d.gift.rank > 1) {
-      // The power itself is what the player asked for: it is lowered, never taken away.
+    } else if (d.gift && d.gift.rank > (d.gift.kinds.includes('ward') ? WARD_RANK : 1)) {
+      // The power itself is what the player asked for: it is lowered, never taken away, and a ward never below the rank it works from.
       d.gift = cleanGift({ ...d.gift, rank: d.gift.rank - 1 }, GIFT_AT_START);
       changes.push(t('The rank of your power was lowered to fit the points.'));
     } else {

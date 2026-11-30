@@ -16,11 +16,15 @@ import { STARTING_DRESSINGS, type CharacterProposal } from '../../game/creation'
 import { ABOUT_MAX, APPEARANCE_MAX, LOOK_MAX } from '../../game/cards';
 import { amountLabel, currenciesOf, startingIn } from '../../game/money';
 import { ENDING_DEFAULT, EndingChoice } from '../components/Ending';
+import { AdviseSection, type Telling } from '../components/Telling';
+import { SCALE_LABEL, ScaleSeg } from '../components/Scales';
+import { heroScales, type Scale } from '../../game/scales';
 import { BodyFields, BodyLine, StartingCompanions } from '../components/Companions';
 import { ageOf, isMinor } from '../../game/details';
 import { ageProblem, bodyForm, bodyWords, describeProblem, described, heightProblem, heroProblem, typedBody, type BodyForm, type DescribeForm } from '../describing';
 import { modelInfo } from '../../game/llm/models';
-import type { World, WorldTemplate } from '../../game/types';
+import type { StorySettings, World, WorldTemplate } from '../../game/types';
+import type { OwnOpening } from '../../game/ownStart';
 import { DESTINY_BY_STYLE, creationRules } from '../../game/world';
 import { useApp } from '../app';
 import { go, href } from '../router';
@@ -48,7 +52,7 @@ const PATH_INFO: Record<Path, { name: string; text: string }> = {
 const STYLES: { id: TableStyle; name: string; text: string; n: number }[] = [
   { id: 'story', name: m('Story'), text: m('Defeat is a setback, never the end. {n} destiny points a chapter.'), n: DESTINY_BY_STYLE.story },
   { id: 'adventure', name: m('Adventure'), text: m('A death test is softened once a chapter. {n} destiny points a chapter.'), n: DESTINY_BY_STYLE.adventure },
-  { id: 'brutal', name: m('Brutal'), text: m('Death is permanent. No destiny points, and no rewinding.'), n: 0 },
+  { id: 'brutal', name: m('Brutal'), text: m('Death is permanent. No destiny points. Going back is still there, to use or not.'), n: 0 },
 ];
 const ABILITY_BY_ID = new Map<string, Ability>(PATHS.flatMap((p) => abilitiesOf(p)).map((ab) => [ab.id, ab]));
 
@@ -88,8 +92,11 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   // which is what a world already played starts at. The sample world is already a stranger's.
   const library = template.source.kind !== 'sample';
   const hero = useMemo(() => a.firstHero(template.id), [a, template.id]);
-  const [start, setStart] = useState<'first' | 'stranger'>(() => (library && a.storiesIn(template.id).length > 0 ? 'stranger' : 'first'));
+  const [start, setStart] = useState<'first' | 'stranger' | 'own'>(() => (library && a.storiesIn(template.id).length > 0 ? 'stranger' : 'first'));
   const stranger = library && start === 'stranger';
+  // A start of the player's own (decision 111): where and how their words say, written by the builder's model.
+  const own = library && start === 'own';
+  const newcomer = stranger || own;
   const [premise, setPremise] = useState(() => (stranger ? '' : template.premise));
   const [name, setName] = useState(() => (stranger ? '' : template.name ?? ''));
   const [proposal, setProposal] = useState<CharacterProposal | null>(null);
@@ -108,6 +115,13 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   const [style, setStyle] = useState<TableStyle>(template.world.rules.style);
   const [ending, setEnding] = useState({ ending: template.table.ending ?? ENDING_DEFAULT.ending, length: template.table.length ?? ENDING_DEFAULT.length });
+  // Their power scale (decision 112), in a world with scales: free, up to what it allows a starting hero.
+  const [heroScale, setHeroScale] = useState<Scale>('ordinary');
+  // How this story is told (decision 110): the world's defaults, this story's to change.
+  const [telling, setTelling] = useState<Telling>(() => ({
+    prose: template.table.prose ?? 'plain', romance: template.table.romance, violence: template.table.violence, leaveOut: template.table.leaveOut,
+    ...(template.table.notes ? { notes: template.table.notes } : {}),
+  }));
   /** How the character looks: at a glance, and in full. Proposed with the sheet, or changed by the player. */
   const [look, setLook] = useState('');
   const [appearance, setAppearance] = useState('');
@@ -169,13 +183,13 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   useEffect(() => { page.current?.closest('.page')?.scrollTo({ top: 0 }); }, [view]);
 
   /** Changing how the story begins changes the words that belong to the first hero's start, unless the player wrote their own. */
-  const chooseStart = (next: 'first' | 'stranger') => {
+  const chooseStart = (next: 'first' | 'stranger' | 'own') => {
     if (next === start) return;
     setStart(next);
     startNow.current = next;
     setRewriteFailed(false);
     const theirs = { premise: template.premise, name: template.name ?? '', title: template.opening.title };
-    if (next === 'stranger') {
+    if (next === 'stranger' || next === 'own') {
       if (premise === theirs.premise) setPremise('');
       if (name === theirs.name) setName('');
       if (title === theirs.title) setTitle('');
@@ -189,9 +203,11 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const strangerPrice = a.usingDemo ? t('free in the demo') : strangerCost < 0.005 ? t('under a cent') : t('about {price}', { price: money(strangerCost, 2) });
   // Legends of heroes whose stories here have ended are heard by a newcomer, never by the first hero told again from the start.
   const allLegends = useMemo(() => a.legendsIn(template.id), [a, template.id]);
-  const legends = !library || stranger ? allLegends : [];
+  const legends = !library || newcomer ? allLegends : [];
+  const ownCost = useMemo(() => (library ? a.ownStartCost(template.id) : { start: 0, fill: 0 }), [a, library, template.id]);
+  const about$ = (n: number) => (a.usingDemo ? t('free in the demo') : n < 0.005 ? t('under a cent') : t('about {price}', { price: money(n, 2) }));
   // The first hero's start, with their words changed: very likely someone else, who would be given the first hero's ties.
-  const departed = library && !stranger && (premise.trim() !== template.premise.trim() || (!!name.trim() && name.trim() !== (template.name ?? '').trim()));
+  const departed = library && !newcomer && (premise.trim() !== template.premise.trim() || (!!name.trim() && name.trim() !== (template.name ?? '').trim()));
   /** How the story begins: the choice, and a line on what it means. Shown when asking and with the sheet. */
   const startChoice = (id: string): ReactNode => (
     <div className="f">
@@ -199,8 +215,11 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
       <div className="seg" role="group" aria-labelledby={id}>
         <button type="button" aria-pressed={start === 'first'} onClick={() => chooseStart('first')}>{hero ? t('{name}’s story', { name: hero }) : t('As it was built')}</button>
         <button type="button" aria-pressed={start === 'stranger'} onClick={() => chooseStart('stranger')}>{t('A stranger')}</button>
+        <button type="button" aria-pressed={start === 'own'} onClick={() => chooseStart('own')}>{t('Your own start')}</button>
       </div>
-      <p className="help">{stranger
+      <p className="help">{own
+        ? <>{t('Where and how your own words say: a start written for you, with whom you already know, people tied to you and situations near it.')} {a.usingDemo ? t('Free in the demo.') : t('It costs {price} before it begins, and {fill} more when it begins in a place not yet written.', { price: about$(ownCost.start), fill: about$(ownCost.fill) })}</>
+        : stranger
         ? <>{t('Where the world began, as a newcomer: nobody knows you, nobody travels with you, and nothing has begun yet.')}{strangerCost > 0 ? ` ${t('What in this world still speaks of {name} is rewritten first: {price}.', { name: hero ?? t('its first hero'), price: strangerPrice })}` : ''}</>
         : hero ? t('From the beginning, as the world was built for {name}: the same opening, companions and ties.', { name: hero }) : t('From the beginning, as the world was built: the same opening, companions and ties.')}</p>
       {departed && <p className="help t-gold"><Icon name="info" size={14} /> {t('Playing someone else? Then choose “A stranger”: this start gives you {name}’s companions, kin and ties.', { name: hero ?? t('its first hero') })} <button type="button" className="link link-tap" onClick={() => chooseStart('stranger')}>{t('Make it a stranger')}</button></p>}
@@ -257,8 +276,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                 {library && startChoice('cn-start')}
                 <div className="f">
                   <label className="label" htmlFor="cn-premise">{t('Your character, in a sentence')}</label>
-                  <textarea className="input cn-auto" id="cn-premise" rows={3} value={premise} maxLength={600} placeholder={stranger ? template.premise : undefined} onChange={(e) => setPremise(e.target.value)} />
-                  <p className="help">{template.premise && !stranger ? t('The world was built around this hero. To play someone else here, choose “A stranger”.') : t('Who they are and what they do. A sentence or two is enough.')}</p>
+                  <textarea className="input cn-auto" id="cn-premise" rows={3} value={premise} maxLength={600} placeholder={newcomer ? template.premise : undefined} onChange={(e) => setPremise(e.target.value)} />
+                  <p className="help">{template.premise && !newcomer ? t('The world was built around this hero. To play someone else here, choose “A stranger”.') : t('Who they are and what they do. A sentence or two is enough.')}</p>
                 </div>
                 <div className="f">
                   <label className="label" htmlFor="cn-name">{t('Name')} <span className="t-2 cn-opt-label">{t('· optional')}</span></label>
@@ -300,7 +319,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   // Besides the sheet, before the story can begin: the protagonist's age (whether the story may have
   // romance turns on it), a height that can be read, and anything typed for a companion that could not be kept as typed.
   const heroWhy = heroProblem(body, null, 'creation');
-  const companionWhy = stranger ? null : Object.entries(companions).map(([id, f]) => {
+  const companionWhy = newcomer ? null : Object.entries(companions).map(([id, f]) => {
     const p = template.world.people[id];
     const why = p ? describeProblem(f, ageOf(p), p.short || p.name, p.count > 1) : null;
     return p && why ? t('{name}: {problem}', { name: p.short || p.name, problem: why }) : null;
@@ -309,7 +328,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const blocked = (c.problems[0]?.area === 'points' ? t('{n} over the budget', { n: -c.left }) : c.problems[0]?.text ? t(c.problems[0].text) : null) ?? heroWhy ?? companionWhy;
   // Their age as typed, and their height and build: shown with their looks when the proposal is read.
   const typed = typedBody(body);
-  const underAge = typed.age !== null && isMinor(typed.age) && template.table.romance ? t('Under 18: this story will have no romance.') : null;
+  const underAge = typed.age !== null && isMinor(typed.age) && telling.romance ? t('Under 18: this story will have no romance.') : null;
   const pointsProblem = c.problems.find((p) => p.area === 'points')?.text;
   const issues = (area: ProblemArea): ReactNode => c.problems.filter((p) => p.area === area).map((p, i) => <p key={i} className="help t-err" role="alert">{t(p.text)}</p>);
   const shown = draft.name.trim() || t('Unnamed');
@@ -351,7 +370,10 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
       setCompanions(Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, { ...f, typingHeight: false }])));
       return;
     }
-    const words = stranger ? {} : Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, described(f)]));
+    // What this story is told with: the table style, how it ends, and how it is told (decision 110).
+    // A hero under 18 has no romance in their story (decision 104), whatever the switch said before the age was typed: so says everything written for it.
+    const chosen: Partial<StorySettings> = { style, ending: ending.ending, length: ending.length, prose: telling.prose, romance: telling.romance && !(typed.age !== null && isMinor(typed.age)), violence: telling.violence, leaveOut: telling.leaveOut, ...(telling.sample ? { sample: telling.sample } : {}), ...(telling.notes ? { notes: telling.notes } : {}) };
+    const words = newcomer ? {} : Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, described(f)]));
     // A stranger's world is made ready first: what spoke of the first hero, rewritten (one request, when there is any).
     let world: World | undefined;
     if (stranger && plain) world = a.plainStranger(template.id) ?? undefined;
@@ -373,11 +395,31 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
       if (!open.current) return;
       if (startNow.current !== 'stranger') { setStarting(false); return; }
     }
+    // A start of the player's own is written first (decision 111): one request, and the place filled in when it is still a sketch.
+    let ownOpening: OwnOpening | undefined;
+    if (own && draft) {
+      setProblem(null);
+      setStarting(true);
+      try {
+        const made = await a.prepareOwnStart(template.id, { name: draft.name.trim(), line: draft.line.trim(), about, premise: premise.trim(), age: typed.age, draft, scale: heroScale }, { style: template.world.rules.style, ...template.table, ...chosen });
+        world = made.world;
+        ownOpening = made.opening;
+      } catch (err) {
+        if (!open.current) return;
+        setStarting(false);
+        // The limit may be reached after the world was made ready: what was sent is spent, and nothing more is.
+        setProblem(err instanceof BudgetReached ? t('Today’s spending limit is reached: nothing more was sent, and nothing was begun.') : err instanceof Error && err.message ? err.message : t('The story could not be started.'));
+        return;
+      }
+      if (!open.current) return;
+      if (startNow.current !== 'own') { setStarting(false); return; }
+    }
     // Heroes of earlier stories in this world, whose stories have ended, are remembered in this one. The
     // player's own words on who they play are kept with the story when a proposal was made from them.
-    const got = a.startStory(template.id, { draft, carrying, look, appearance, about, age: typed.age, height: typed.height, build: typed.build, companions: words }, {
-      title: title.trim() || (stranger ? template.world.name : template.opening.title), settings: { style, ending: ending.ending, length: ending.length },
-      ...(legends.length ? { legends } : {}), ...(proposal && premise.trim() ? { premise: premise.trim() } : {}), ...(library ? { start: startNow.current } : {}), ...(world ? { world } : {}),
+    const got = a.startStory(template.id, { draft, carrying, look, appearance, about, age: typed.age, height: typed.height, build: typed.build, companions: words, scale: heroScale }, {
+      ...(title.trim() ? { title: title.trim() } : own ? {} : { title: stranger ? template.world.name : template.opening.title }),
+      settings: chosen,
+      ...(legends.length ? { legends } : {}), ...(proposal && premise.trim() ? { premise: premise.trim() } : {}), ...(library ? { start: startNow.current } : {}), ...(world ? { world } : {}), ...(ownOpening ? { own: ownOpening } : {}),
     });
     setStarting(false);
     if ('problem' in got) setProblem(got.problem); else go('play');
@@ -408,7 +450,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
             : <button className="btn" type="button" onClick={() => { setName(draft.name); setView('ask'); }}>{t('Ask for a proposal')}</button>
           : <button className="btn" type="button" onClick={() => setView('edit')}><Icon name="edit" size={18} />{t('Edit')}</button>}
         <button className="btn btn-primary" type="button" disabled={!ready || starting} onClick={() => void begin()}>
-          {starting ? t('Making the world ready…') : <>{t('Begin the story')}{stranger && strangerCost > 0 && <span className="cn-price">· {strangerPrice}</span>}<Icon name="arrow" size={18} /></>}
+          {starting ? t('Making the world ready…') : <>{t('Begin the story')}{stranger && strangerCost > 0 && <span className="cn-price">· {strangerPrice}</span>}{own && <span className="cn-price">· {about$(ownCost.start)}</span>}<Icon name="arrow" size={18} /></>}
         </button>
       </div>
     }>
@@ -601,7 +643,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                   {draft.gift.moves.length > 0 && <div className="grid grid-2">{draft.gift.moves.map((mv) => <MoveCard key={mv.id} move={mv} />)}</div>}
                 </>
               ) : (
-                <GiftEditor gift={draft.gift} setGift={setGift} remove={() => set((d) => { d.gift = null; })} />
+                <GiftEditor gift={draft.gift} setGift={setGift} remove={() => set((d) => { d.gift = null; })} disciplines={template.world.disciplines ?? []} />
               )}
               {issues('gift')}
               {issues('paths')}
@@ -751,14 +793,14 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
             {carrying.length === 0 && <p className="help">{t('Nothing else yet. What you pick up in the story is added to your inventory.')}</p>}
           </section>
 
-          {!stranger && <StartingCompanions template={template} value={companions} onChange={setCompanions} />}
+          {!newcomer && <StartingCompanions template={template} value={companions} onChange={setCompanions} />}
 
           <section className="sec">
             <div className="sec-h"><h2>{t('This story')}</h2></div>
             <div className="card stack">
               <div className="f">
                 <label className="label" htmlFor="cn-title">{t('Title')}</label>
-                <input className="input" id="cn-title" type="text" value={title} maxLength={60} autoComplete="off" placeholder={stranger ? template.world.name : template.opening.title || template.world.name} onChange={(e) => setTitle(e.target.value)} />
+                <input className="input" id="cn-title" type="text" value={title} maxLength={60} autoComplete="off" placeholder={newcomer ? template.world.name : template.opening.title || template.world.name} onChange={(e) => setTitle(e.target.value)} />
               </div>
               <div className="f">
                 <span className="label" id="cn-style">{t('Table style')}</span>
@@ -768,6 +810,14 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                 <p className="help">{(() => { const cur = STYLES.find((s) => s.id === style); return cur ? t(cur.text, { n: cur.n }) : null; })()}{style !== template.world.rules.style ? ` ${t('This world is usually played as {style}.', { style: t(STYLES.find((s) => s.id === template.world.rules.style)?.name ?? '') })}` : ''}</p>
               </div>
               <EndingChoice id="cn-end" ending={ending.ending} length={ending.length} onChange={(patch) => setEnding((cur) => ({ ...cur, ...patch }))} />
+              {heroScales(template.world).length > 1 && (
+                <div className="f">
+                  <span className="label">{t('Power scale')}</span>
+                  <ScaleSeg label={t('Power scale')} value={heroScale} options={heroScales(template.world)} onChange={setHeroScale} />
+                  <p className="help">{t('Each scale is ten times the one before: against someone a scale below, your blows do ten times the harm, and theirs do you a tenth. Free, up to {max} in this world.', { max: t(SCALE_LABEL[template.world.rules.scales!.hero]) })}</p>
+                </div>
+              )}
+              <AdviseSection value={telling} onChange={(patch) => setTelling((cur) => ({ ...cur, ...patch }))} minor={typed.age !== null && isMinor(typed.age)} hero={name.trim() || t('your character')} />
               {library && startChoice('cn-start-sheet')}
               {legends.length > 0 && <p className="help"><Icon name="flag" size={14} /> {t('Remembered in this world: {legend}', { legend: legends[legends.length - 1]! })}</p>}
             </div>
@@ -810,7 +860,7 @@ function Pips({ value, limit = 5 }: { value: number; limit?: number }) {
  * most one move for each rank and none above the tier a story can start with, so the list here is
  * never longer than three.
  */
-function GiftEditor({ gift, setGift, remove }: { gift: Gift; setGift: (fn: (g: Gift) => void) => void; remove: () => void }) {
+function GiftEditor({ gift, setGift, remove, disciplines }: { gift: Gift; setGift: (fn: (g: Gift) => void) => void; remove: () => void; disciplines: { id: string; name: string }[] }) {
   const top = (rank: number) => Math.max(1, GIFT_AT_START.tier(rank));
   const room = GIFT_AT_START.moves(gift.rank);
   const setRank = (v: number) => setGift((g) => {
@@ -823,7 +873,7 @@ function GiftEditor({ gift, setGift, remove }: { gift: Gift; setGift: (fn: (g: G
   return (
     <>
       <div className="card stack">
-        <GiftFields gift={gift} prefix="cn-gift" onChange={(patch) => setGift((g) => { Object.assign(g, patch); })} onToggleKind={(k) => setGift((g) => toggleKind(g, k))} />
+        <GiftFields gift={gift} prefix="cn-gift" onChange={(patch) => setGift((g) => { Object.assign(g, patch); })} onToggleKind={(k) => setGift((g) => toggleKind(g, k))} disciplines={disciplines} />
         <div className="gf-row">
           <div className="grow">
             <span className="label">{t('Rank ((power))')}</span>

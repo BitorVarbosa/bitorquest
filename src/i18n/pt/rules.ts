@@ -404,4 +404,5 @@ export default {
   'Moves beyond what a power of that rank starts with were left out.': 'As técnicas além do que um poder desse nível tem no início ficaram de fora.',
   'Moves were lowered to the tier a story can start with.': 'Reduzimos as técnicas para o grau com que uma história pode começar.',
   'The rank of your power was lowered to fit the points.': 'Reduzimos o nível do seu poder para caber nos pontos.',
+  'The rank of your power was raised to {value}: a ward works from that rank.': 'O nível do seu poder subiu para {value}: uma proteção vale a partir desse nível.',
 } satisfies Record<string, string>;

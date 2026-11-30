@@ -9,6 +9,8 @@ import { castOf, exitsFrom } from '../../game/cards';
 import { SERVICE_NAME } from '../../game/llm/models';
 import { fightersForDisplay, type Blocker, type Session } from '../../game/session';
 import { currentScene, sceneTitle } from '../../game/story';
+import { storyTextSoFar } from '../../game/llm/parse';
+import { cleanSample } from '../../game/telling';
 import type { GameEvent, Person, Story, Turn } from '../../game/types';
 import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
@@ -584,6 +586,10 @@ export function Play() {
   /** A passage picked in the log (to keep as true, or to correct), and the sheet open for it. */
   const [picked, setPicked] = useState<Picked | null>(null);
   const [fact, setFact] = useState<'keep' | 'wrong' | null>(null);
+  /** Going back from a passage did not work (a transcript missing from storage): said until another passage is picked. */
+  const [backFailed, setBackFailed] = useState(false);
+  /** A passage's voice was just made the story's writing sample: said until another passage is picked. */
+  const [sampled, setSampled] = useState(false);
   const [to, setTo] = useState<string | null>(route.query.get('to'));
   const log = useRef<HTMLDivElement>(null);
   /** Where the view is being held, until the reader scrolls by hand. */
@@ -739,11 +745,25 @@ export function Play() {
   const asidesAfter = (n: number) => (scene.asides ?? []).filter((x) => x.after === n).map((x) => <AsideView key={`aside-${x.at}`} aside={x} you={you} fresh={x.at > opened.current.at} />);
   // Passages of finished turns can be picked, to keep as true or to correct, while nothing is under way.
   const still = !s.busy && !holding && !s.blocker;
-  const pickIn = (n: number): Pickable | undefined => (still ? {
-    at: picked?.n === n ? picked.i : null,
-    on: (i, text, whom, said) => setPicked(picked?.n === n && picked.i === i ? null : { n, i, text, who: whom, ...(said !== undefined ? { said } : {}) }),
-    bar: <PassageBar onKeep={() => setFact('keep')} onWrong={() => setFact('wrong')} />,
-  } : undefined);
+  // Going back to before a turn on screen (decision 109): in every style, the same dice, and undone until the next turn.
+  const backTo = (n: number) => (s.canGoBackBefore(n) ? () => a.goBack(n - 1, true) : undefined);
+  // A passage's voice as the story's writing sample (decision 110): the whole reply of its turn, in the contract's shape.
+  const sampleFrom = (n: number) => () => {
+    // Any turn on screen: those of the scene being played, and the end of the one before it.
+    const turn = s.story.scenes.slice(-2).flatMap((sc) => sc.turns).find((x) => x.n === n);
+    const sample = turn ? cleanSample({ name: t('{title}, turn {n}', { title: story.title, n }), text: storyTextSoFar(turn.shaped ?? turn.reply), own: true }) : undefined;
+    setPicked(null);
+    if (sample && s.updateSettings({ sample })) setSampled(true);
+  };
+  const pickIn = (n: number): Pickable | undefined => {
+    if (!still) return undefined;
+    const back = backTo(n);
+    return {
+      at: picked?.n === n ? picked.i : null,
+      on: (i, text, whom, said) => { setBackFailed(false); setSampled(false); setPicked(picked?.n === n && picked.i === i ? null : { n, i, text, who: whom, ...(said !== undefined ? { said } : {}) }); },
+      bar: <PassageBar onKeep={() => setFact('keep')} onWrong={() => setFact('wrong')} onBack={back ? () => { setPicked(null); void back().then((done) => setBackFailed(!done)); } : undefined} onSample={sampleFrom(n)} />,
+    };
+  };
   // Under the newest turn, once it is read: tell it again, or go back to another telling.
   const takes = still && s.unread === 0 && !story.over && !!s.lastTurn;
 
@@ -835,6 +855,17 @@ export function Play() {
             {s.budgetWarning && !s.blocker && !a.usingDemo && (
               <div className="notes"><span className="note note-warn"><Icon name="coins" size={14} /><span><T text="<b>80%</b> of today’s limit used · {spent} of {cap}" vars={{ spent: money(a.spentToday(), 2), cap: money(a.settings.dailyCap, 2) }} /></span></span></div>
             )}
+            {s.wentBack && s.canChange && !s.blocker && !s.live && (
+              <div className="alert went-back" role="status">
+                <Icon name="rewind" />
+                <div className="stack-s">
+                  <div><b>{tn(s.wentBack.turns, 'You went back {n} turn.', 'You went back {n} turns.')}</b><p>{t('Until your next turn, you can put everything back as it was.')}</p></div>
+                  <button type="button" className="btn btn-fit" onClick={() => a.undoGoingBack()}><Icon name="undo" size={16} />{t('Undo going back')}</button>
+                </div>
+              </div>
+            )}
+            {sampled && <div className="alert" role="status"><Icon name="quill" /><div><b>{t('The story now takes the voice of that passage')}</b><p>{t('The narrator keeps its voice from the next turn. Settings, Writing style, to change it.')}</p></div></div>}
+            {backFailed && <div className="alert alert-err" role="alert"><Icon name="warn" /><div><b>{t('The story could not be taken back')}</b><p>{t('Nothing was changed. An earlier scene may be missing from this device’s storage.')}</p></div></div>}
             {s.notice && <div className="alert notice" role="status"><Icon name="info" /><div><b>{t('The engine says')}</b><p>{s.notice}</p></div></div>}
             {s.blocker && <BlockerCard blocker={s.blocker} session={s} />}
             {combat?.awaiting === 'down' && !s.busy && s.unread === 0 && <Fate session={s} />}
@@ -850,7 +881,7 @@ export function Play() {
         <StoryMenu page="story" onClose={() => setSheet(null)} dot={waiting ? 'people' : undefined} />
       )}
       {sheet === 'vitals' && <VitalsSheet story={story} onClose={() => setSheet(null)} />}
-      {fact && picked && <FactSheet session={s} picked={picked} mode={fact} onClose={() => { setFact(null); setPicked(null); }} />}
+      {fact && picked && <FactSheet session={s} picked={picked} mode={fact} onClose={() => { setFact(null); setPicked(null); }} onBack={backTo(picked.n)} />}
     </div>
   );
 }

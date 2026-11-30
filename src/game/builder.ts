@@ -15,6 +15,8 @@ import { m, t, tn } from '../i18n';
 import { cleanDisciplines, cleanRelics } from './arts';
 import { APPEARANCE_MAX, LOOK_MAX, clip } from './cards';
 import { cleanAge, cleanBuild, cleanTemperament, isMinor, parseHeight, setDetails } from './details';
+import { cleanLaws } from './laws';
+import { cleanScales, scaleIn } from './scales';
 import { cleanMoney } from './money';
 import { clipNotes, digestRequest, docRead, estimateReading, noteRequest, notesAreEnough, type DocState } from './ingest';
 import {
@@ -49,6 +51,11 @@ export interface WorldDraft {
   costs: Partial<Record<StepId | 'questions' | 'reading', number>>;
   /** When the world comes from a document: what is left of it to read, and the notes taken so far. The text goes as it is read. */
   document?: DocState;
+  /**
+   * The laws as the player left them at review (laws.ts). Unset until they change them: until then the laws are
+   * the box's and those the glossary step found, so building that step again never loses an edit.
+   */
+  laws?: string[];
   /** Where the build stands. building: steps are being asked for. paused: stopped by the player. failed: a step did not go through. review: all seven are done. */
   state: 'input' | 'building' | 'paused' | 'failed' | 'review';
   failed?: { step: StepId | 'questions' | 'reading'; kind: LlmErrorKind | 'budget' | 'unusable'; message: string };
@@ -186,7 +193,9 @@ function cleanRules(raw: StepOut['rules'], input: BuildInput): Cleaned<'rules'> 
   const disciplines = input.table.powers === 'gift' ? cleanDisciplines(raw.disciplines).map((d) => ({ ...d, move: { name: d.move.name, text: d.move.text, fight: d.move.fight ?? 'none' as const } })) : [];
   // The money of the world: cleaned, at most three. A builder that said nothing gives the world plain silver; an empty list is a world without money.
   const money = Array.isArray(raw.money) ? cleanMoney(raw.money, slug) : null;
-  return { data: { level, path_cap, common_folk: word(raw.common_folk, 30, 'Human'), ancestries, disciplines, money: (money ?? []).map((c) => ({ ...c, of: c.of ?? null })) }, notes };
+  // Power scales (decision 112), for a world where some are far beyond others; most have none.
+  const scales = cleanScales(raw.scales);
+  return { data: { level, path_cap, common_folk: word(raw.common_folk, 30, 'Human'), ancestries, disciplines, money: (money ?? []).map((c) => ({ ...c, of: c.of ?? null })), scales: scales ?? null }, notes };
 }
 
 function cleanGlossary(raw: StepOut['glossary']): Cleaned<'glossary'> {
@@ -194,7 +203,8 @@ function cleanGlossary(raw: StepOut['glossary']): Cleaned<'glossary'> {
   if (core.length < 60) throw new Unusable(m('The description of the world for the narrator came back empty.'));
   const ids = new Ids();
   const factions = (raw.factions ?? []).filter((f) => f?.name?.trim()).slice(0, 6).map((f) => ({ id: ids.take(String(f.id ?? ''), f.name, 'power'), name: word(f.name, 48), standing: word(f.standing, 40, 'unknown') }));
-  return { data: { core, factions }, notes: [] };
+  // The laws the step read in the player's text: kept with the step, and offered at review (draftLaws).
+  return { data: { core, factions, laws: cleanLaws(raw.laws) }, notes: [] };
 }
 
 const INNER: PlaceKind[] = ['settlement', 'district', 'building', 'site', 'room'];
@@ -309,7 +319,7 @@ function cleanPeople(raw: StepOut['people'], sk: StepOut['skeleton'], st: StepOu
       card: word(p.card, 340, word(p.role, 340, word(p.name, 40))), secret: p.secret ? word(p.secret, 260) || null : null,
       look: word(p.look, LOOK_MAX), appearance: p.appearance ? word(p.appearance, APPEARANCE_MAX) || null : null,
       wish: p.wish ? word(p.wish, 160) || null : null,
-      attitude: word(p.attitude, 24, 'Neutral'), why: p.why ? word(p.why, 80) || null : null,
+      attitude: word(p.attitude, 24, 'Neutral'), why: p.why ? word(p.why, 80) || null : null, tie: p.tie ? word(p.tie, 80) || null : null, scale: p.scale ?? null,
       values: (Array.isArray(p.values) ? p.values : []).map((v) => word(v, 28)).filter(Boolean).slice(0, 4),
       bond: unsureLove ? 'friendship' as const : bond,
       fighter: FIGHTERS.includes(p.fighter) ? p.fighter : 'no' as const, fights_at_range: !!p.fights_at_range, travels_with_you: withYou,
@@ -412,6 +422,11 @@ export function cleanStep<K extends StepId>(step: K, raw: StepOut[K], done: Part
 
 // ---------- Putting the world together ----------
 
+/** The laws a draft's world will have: the player's at review, or else the box's and those the glossary step found. */
+export function draftLaws(draft: WorldDraft): string[] {
+  return draft.laws !== undefined ? cleanLaws(draft.laws) : cleanLaws([...(draft.input.laws ?? []), ...(draft.steps.glossary?.laws ?? [])]);
+}
+
 /** The world a finished draft describes. Throws when a step is missing. */
 export function assemble(draft: WorldDraft): World {
   const s = draft.steps;
@@ -455,6 +470,10 @@ export function assemble(draft: WorldDraft): World {
       // Someone who starts at the protagonist's side is already trusted: that is the stage at which people travel together.
       kind: p.bond, bond: p.travels_with_you ? COMPANION_BOND : 0, attitude: p.attitude, ...(p.why ? { attitudeWhy: p.why } : {}),
       ...(p.wish ? { wish: p.wish } : {}),
+      // A tie to the first hero lives in a field of its own (decision 111): a stranger's copy drops it, and nothing else needs rewriting.
+      ...(p.tie ? { tie: p.tie } : {}),
+      // Their power scale, in a world with scales (decision 112).
+      ...(scaleIn({ rules: { scales: cleanScales(ru.scales) } as World['rules'] }, p.scale) ? { scale: scaleIn({ rules: { scales: cleanScales(ru.scales) } as World['rules'] }, p.scale)! } : {}),
       values: p.values, valuesKnown: [], grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 },
       fight: fightStats(p.fighter, p.fights_at_range), aliases: [],
       ...(teachesOf(p.craft, table.powers).length ? { teaches: teachesOf(p.craft, table.powers) } : {}),
@@ -497,8 +516,9 @@ export function assemble(draft: WorldDraft): World {
     id: draft.id, name: sk.name, accent: ACCENTS[sk.colour] ?? ACCENTS.slate, pitch: sk.pitch, core: gl.core,
     // How people are named (a draft kept by an earlier build has nothing said of it).
     ...(sk.names?.trim() ? { names: sk.names.trim() } : {}),
+    ...(draftLaws(draft).length ? { laws: draftLaws(draft) } : {}),
     places, routes, people, factions, startPlace: st.start_place,
-    rules: { powers: table.powers, pathCap: ru.path_cap, style: table.style, destinyPerChapter: DESTINY_BY_STYLE[table.style], level: ru.level },
+    rules: { powers: table.powers, pathCap: ru.path_cap, style: table.style, destinyPerChapter: DESTINY_BY_STYLE[table.style], level: ru.level, ...(cleanScales(ru.scales) ? { scales: cleanScales(ru.scales)! } : {}) },
     ancestries, fronts, seeds, ...(disciplines.length ? { disciplines } : {}), ...(relics.length ? { relics } : {}),
     // The money of the world (a draft kept by an earlier build says nothing of it, and the world has silver).
     ...(Array.isArray(ru.money) ? { money: cleanMoney(ru.money, slug) } : {}),
@@ -606,6 +626,13 @@ export class WorldBuilder {
     const clean = name.trim().slice(0, 48);
     if (!sk || !clean || this.busy || clean === sk.name) return;
     sk.name = clean;
+    this.keep();
+  }
+
+  /** Change the world's laws at review. Like its name, they need no rebuilding. */
+  setLaws(laws: string[]): void {
+    if (this.busy) return;
+    this.draft.laws = cleanLaws(laws);
     this.keep();
   }
 

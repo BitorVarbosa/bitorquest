@@ -182,7 +182,7 @@ describe('several powers in play', () => {
     expect(s.lastTurn!.engineNote).toContain('uses their own power (Rubber Body)');
   });
 
-  it('forgetting, raising and the narrator’s word on each are per power; a rewind takes them all back', async () => {
+  it('forgetting, raising and the narrator’s word on each are per power; going back past them takes them all back', async () => {
     const h = await twoPowers();
     const s = h.session;
     const me = () => s.story.protagonist;
@@ -201,7 +201,12 @@ describe('several powers in play', () => {
     expect(note).toContain('power: Robin\'s Armament Haki has grown since the scene began. POWER Armament Haki (a discipline learned), rank 2 of 4.');
     expect(note).toContain('power: Robin\'s own power has grown since the scene began. POWER Rubber Body, rank 3 of 4.');
     expect(note).not.toMatch(/power:[a-z]+:/);
+    // Back to just before that turn: they were done before it, and stay.
     expect(await s.rewindTo(1)).toBe(true);
+    expect(me().sheet.gift!.moves).toHaveLength(2);
+    expect(me().sheet.arts![0]!.power.moves).toEqual([]);
+    // Back past them.
+    expect(await s.rewindTo(0)).toBe(true);
     expect(me().sheet).toEqual(before);
   });
 
@@ -289,6 +294,7 @@ describe('disciplines: powers that are taught, or awaken', () => {
     expect(s.lastTurn!.engineNote).toContain('Bram Tolliver will not, yet');
     expect(me().found ?? []).toEqual([]);
     bram.bond = 25;
+    const unshown = structuredClone({ sheet: me().sheet, found: me().found ?? [] });
     await s.submit('Bram, teach me Iron Will.');
     expect(s.lastTurn!.engineNote).toContain('teach: Bram Tolliver agrees, and shows Robin the beginnings of Iron Will');
     expect(me().found).toEqual([{ id: 'iron_will', by: 'bram' }]);
@@ -298,7 +304,6 @@ describe('disciplines: powers that are taught, or awaken', () => {
     expect(s.notice).toBe('You have already been shown Iron Will. Learn it on the Character screen.');
     expect(canLearnDiscipline(s.story, 'iron_will')).toBe('xp');
     me().xp = 12;
-    const before = structuredClone({ sheet: me().sheet, found: me().found, xp: me().xp });
     expect(s.learnDiscipline('iron_will')).toBe(true);
     expect(s.learnDiscipline('iron_will')).toBe(false);
     expect(me().xp).toBe(2);
@@ -308,9 +313,14 @@ describe('disciplines: powers that are taught, or awaken', () => {
     // Held, it is no longer offered.
     expect(disciplinesTaughtHere(s.story, s.scene.placeId)).toEqual([]);
     await s.submit('I look around.');
-    // Back to just after the turn before the learning: the learning is taken back with the turn after it.
-    expect(await s.rewindTo(s.lastTurn!.n - 1)).toBe(true);
-    expect({ sheet: me().sheet, found: me().found, xp: me().xp }).toEqual(before);
+    const after = s.lastTurn!.n;
+    // Back to just before that turn: the learning was done before it, and stays.
+    expect(await s.rewindTo(after - 1)).toBe(true);
+    expect(me().xp).toBe(2);
+    expect(me().sheet.arts).toEqual([disciplineArt(s.story.world.disciplines!.find((d) => d.id === 'iron_will')!)]);
+    // Back past it, to before Bram taught it: both are taken back, and the experience comes back.
+    expect(await s.rewindTo(after - 2)).toBe(true);
+    expect({ sheet: me().sheet, found: me().found ?? [], xp: me().xp }).toEqual({ ...unshown, xp: 12 });
   });
 
   it('one that cannot be taught is refused by its practitioner, and awakens only after being brought down', async () => {

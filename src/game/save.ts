@@ -16,10 +16,18 @@ import { GIFT_IN_PLAY, cleanArts, cleanGift } from '../engine';
 import { t } from '../i18n';
 import { buildPacket } from './cards';
 import { tidyDetails } from './details';
+import { cleanLaws } from './laws';
+import { holdScales } from './scales';
+import { cleanNotes, cleanSample } from './telling';
 import { putAwayScenes } from './story';
 import type { SceneArchive, Story } from './types';
 
-export const SAVE_VERSION = 3;
+/**
+ * 4 (decision 112): a power of one's own may have a ward and its way through. An older copy of the app cleans a power
+ * down to the kinds it knows and would save the story back without the ward, so it must refuse the story instead, as it
+ * refuses any newer file.
+ */
+export const SAVE_VERSION = 4;
 export const FILE_FORMAT = 'bitor-quest-story';
 
 export type SaveProblem =
@@ -141,6 +149,8 @@ export function upgrade(raw: unknown): Loaded {
       story.chapters = [];
       (story as { version: number }).version = 3;
     }
+    // 3 to 4 changes nothing that is there: wards are new.
+    if (story.version < 4) (story as { version: number }).version = 4;
     // A power of the protagonist's own is held to what the rules allow, wherever the file came from:
     // texts cut to length, the rank and the tiers in range, as for one a model proposed.
     const sheet = isObject(story.protagonist) ? (story.protagonist.sheet as unknown) : null;
@@ -156,6 +166,20 @@ export function upgrade(raw: unknown): Loaded {
     // Ages, heights, builds and temperaments are held to their shapes before anything reads them, and
     // refused nowhere. A temperament that is a list is left as it is: an undo record kept with an
     // earlier turn may point into it, and the readers filter it.
+    // A writing sample and the player's wishes reach the narrator word for word too (telling.ts): held to their shape.
+    if (isObject(story.settings)) {
+      const sample = cleanSample(story.settings.sample);
+      if (sample) story.settings.sample = sample; else delete story.settings.sample;
+      const notes = cleanNotes(story.settings.notes);
+      if (notes) story.settings.notes = notes; else delete story.settings.notes;
+    }
+    // Laws reach every request word for word, and a story can come from a file: they are held to their shape (laws.ts).
+    if (isObject(story.world) && story.world.laws !== undefined) {
+      const laws = cleanLaws(story.world.laws);
+      if (laws.length) story.world.laws = laws; else delete story.world.laws;
+    }
+    // Power scales (decision 112) are read into every fight and check: held to the ones there are, and to the world's highest.
+    if (isObject(story.world) && isObject(story.world.rules)) holdScales(story.world, isObject(story.protagonist) ? story.protagonist : undefined);
     const people = isObject(story.world) && isObject(story.world.people) ? Object.values(story.world.people) : [];
     for (const p of people) if (isObject(p)) tidyDetails(p, 'keep');
     if (isObject(story.protagonist)) tidyDetails(story.protagonist as unknown as Record<string, unknown>, 'keep');

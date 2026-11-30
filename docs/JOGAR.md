@@ -76,7 +76,11 @@ seu custa alguns centavos, uma vez só.
    sua campanha, um livro de cenário). Diga quem você quer interpretar e como a mesa deve funcionar
    (quão mortal, com quais poderes, com ou sem romance), e escolha o português como língua da
    história. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
-   preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Depois você cria
+   preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Você também pode
+   escrever as **leis** do mundo, o que é sempre verdade lá ("Não existe magia", "Os mortos continuam
+   mortos"): o narrador as recebe palavra por palavra a cada turno de toda história ali. As leis da sua
+   descrição são encontradas durante a construção e aparecem quando você lê o resultado; para um mundo
+   construído antes, o cartão dele em Mundos pode encontrá-las por menos de um centavo. Depois você cria
    um personagem para ele: o construtor propõe uma ficha (com a sua idade, altura e físico, e algumas
    linhas sobre quem você é, que o narrador lê em todas as cenas), as regras a conferem, e você pode
    mudar qualquer parte. A história não começa sem a idade do seu
@@ -86,9 +90,14 @@ seu custa alguns centavos, uma vez só.
    descrita uma vez e não fica guardada). Dá para fazer o mesmo depois, no perfil, com o lápis. A
    história então abre com algumas linhas sobre quem você é, onde está e por quê, antes de tudo. Num
    mundo em que você já jogou, você escolhe como a nova história começa: como o mundo foi construído,
-   com a abertura, os companheiros e os laços do primeiro herói, ou como um estranho que chega onde o
-   mundo começou, sem ninguém conhecer você e nada começado. O que no mundo ainda fala do primeiro herói é
-   reescrito antes, em geral por menos de um centavo.
+   com a abertura, os companheiros e os laços do primeiro herói; como um estranho que chega onde o
+   mundo começou, sem ninguém conhecer você e nada começado; ou **do seu jeito**, onde e como dizem as
+   suas palavras sobre o seu personagem. Do seu jeito, o construtor de mundos escreve a abertura para
+   você: onde você começa, quem do mundo você já conhece, até três pessoas ligadas a você (uma irmã, um
+   velho mestre) e algumas situações por perto, com o preço à vista antes de qualquer gasto. Um mundo é
+   escrito para ser compartilhado: o laço de alguém com o primeiro herói ("a sua irmã mais nova") fica à
+   parte, e cai para um estranho ou para um começo do seu jeito; o que mais no mundo ainda fala do
+   primeiro herói é reescrito antes, em geral por menos de um centavo.
 
 ## Um turno
 
@@ -120,7 +129,13 @@ guardada, e as setas voltam a uma anterior sem custo.
 **Mantendo os fatos em ordem.** Toque numa linha da história para **guardá-la como verdade**, ou para
 dizer que **está errada** e o que é verdade no lugar. Ela fica no cartão da pessoa ou do lugar de que
 trata (ou da história), e o narrador a respeita daí em diante. O que você guardou aparece nos
-perfis, no códice e no diário, onde você pode deixar de lado.
+perfis, no códice e no diário, onde você pode deixar de lado. Quando uma linha está errada, você
+também escolhe como a história segue: **Contar de novo com isto** (o turno mais recente, contado de
+novo com a sua correção: os mesmos dados e resultados), **Corrigir e começar uma nova cena aqui** (um
+turno anterior: a cena é registrada com a sua correção e uma nova começa no mesmo lugar, sem o trecho
+errado), **Voltar para antes disto** ou **Seguir em frente**. O que você escreve também pode ser **uma
+lei deste mundo**: ela exclui algo para todos, nunca cita ninguém, nem você, e nunca decide um dado. As
+leis de uma história são só dela: as Configurações as mostram, e você pode mudá-las lá.
 
 **Deixar o tempo passar.** Basta dizer na história: "acampamos aqui até o Tobin voltar", "espero a
 tempestade passar". Um descanso de algumas horas simplesmente acontece. Para algo mais longo, o jogo
@@ -128,6 +143,36 @@ pergunta antes se deve deixar os dias passarem (essa pergunta não custa nada). 
 o período, e o encerra antes se algo que a história já estabeleceu chegar mais cedo: uma semana de
 espera com um dragão previsto para dois dias termina depois de dois dias. Não dá para esperar no meio
 de uma luta, nem de algo em andamento.
+
+## Como é contada
+
+O jeito de o narrador escrever é seu para moldar: em **Aconselhar o narrador**, na tela do personagem,
+quando a história começa (fechado até você abrir: uma história se joga bem sem isso); na tela de
+criação do mundo, como o padrão de toda história começada nele; e nas Configurações de uma história
+("Narrativa", "Tom e conteúdo"), a qualquer momento.
+
+- **Estilo de escrita**: Simples, Claro ou Literário. Ou, em vez disso, **uma amostra de escrita**: um
+  trecho de que você gosta da voz, a página de um livro ou um trecho de uma história sua (toque nele,
+  depois em **Mais**, **Usar como amostra de escrita**). O narrador toma a voz dele, as palavras, o
+  ritmo e o humor, e nada mais: nenhuma das pessoas, dos lugares ou dos acontecimentos. A sua história
+  continua na segunda pessoa e no presente, e continua dizendo com clareza o que aconteceu. As amostras
+  ficam só neste aparelho, trinta no máximo, e nunca num mundo que você compartilha; o arquivo de uma
+  história leva a dela. Uma amostra deixa cada turno mais longo em mais ou menos o tamanho dela: lida
+  do cache no Claude, sai barata lá, mas é paga por inteiro na Venice e na NanoGPT. A tela diz quantos
+  tokens.
+- **Os seus desejos**, algumas linhas cada: **como é contada** ("fale sem rodeios, com a palavra de
+  todo dia para as coisas") e **o que você quer da história** ("um mistério com reviravolta, e tempo
+  para explorar"). As sugestões embaixo só preenchem as caixas. Os desejos moldam as palavras e o que o
+  mundo traz à frente. Nunca mudam o que os dados decidem nem uma regra do jogo, e nada neles põe
+  alguém com menos de 18 anos num romance. O que você quer da história também é lido quando um mundo é
+  construído, quando um lugar é preenchido e para um começo do seu jeito.
+- **Romance**, **violência** (leve, moderada ou explícita) e **o que deixar de fora**: o que a história
+  nunca deve incluir, com as suas palavras.
+
+Uma mudança numa história molda o que é escrito dali em diante, não o que já existe. Ela manda ao
+narrador as instruções dele de novo, uma vez, a preço cheio, no turno seguinte, e não pode ser feita
+enquanto um turno está em andamento. Com o Claude como narrador, as políticas de uso da Anthropic
+valem, digam o que disserem estes campos.
 
 ## As regras em uma página
 
@@ -146,8 +191,8 @@ de uma luta, nem de algo em andamento.
   Armadura quando você se esquivava ou forçava passagem, metade no estilo História. Um perigo nunca
   tira o seu último ponto de vida. Quando nenhum dado salvaria, o jogo pergunta antes de você tentar.
 - **Estilo de mesa**, escolhido para cada história: História (ninguém morre pelos dados), Aventura
-  (o perigo é real, abrandado uma vez por capítulo), Brutal (o que os dados disserem vale, e não há
-  como voltar).
+  (o perigo é real, abrandado uma vez por capítulo), Brutal (o que os dados disserem vale; voltar
+  atrás continua aí, se você quiser usar).
 - **Poderes**, definidos pelo mundo: nenhum; Foco (seis caminhos, técnicas aprendidas uma a uma, com
   quem as ensina ou ousando tentar); Extremo (escolas inteiras de poder, amplas e caras); ou Dom (um
   poder só seu, descrito com as suas palavras).
@@ -170,6 +215,23 @@ de uma luta, nem de algo em andamento.
 
   Cuidado com quem sela o seu poder por um turno. E cuidado com um ladrão: se ele vencer você, toma
   o seu poder até você vencê-lo de volta, ou até ele morrer.
+- **Uma proteção.** Um poder só seu pode ser uma proteção ("o meu corpo vira fumaça", "nenhuma lâmina
+  me corta"). A partir do nível 2, golpes e armas comuns não fazem nada a você, a não ser de quem
+  pratica o que a atravessa, uma das disciplinas do mundo, escolhida com o poder; sem nada escolhido,
+  fazem metade do dano. Poderes sempre atravessam, e enquanto o seu poder está selado, tudo o mais
+  também.
+- **Escalas de poder**, num mundo de deuses, kaijus, mechas ou de um sobre-humano entre pessoas
+  comuns: Pequena, Comum, Sobre-humana, Titânica e Divina, cada uma dez vezes a anterior. Contra alguém
+  uma escala abaixo, os seus golpes fazem dez vezes o dano e os dele fazem a você um décimo, e uma
+  escala mais alta sempre faz algum dano passar. Uma luta que você não pode vencer contra alguém de
+  escala mais alta não acontece: se você a começa, o jogo pede outro caminho; se a pessoa começa, você
+  escapa depois de um golpe, ferido como por um perigo grave: três dados, metade no estilo
+  História, nunca o seu último ponto de vida. Uma disputa de força ou de resistência contra alguém de outra escala não
+  precisa de dado: a escala mais alta vence, e o seu estilo de mesa abranda uma derrota como abranda
+  qualquer teste que nenhum dado salvaria. Você escolhe a escala do seu herói na tela do personagem,
+  sem custo, até o que o mundo permite, e a tela Personagem a mostra. Um mundo construído para isso já
+  tem escalas; qualquer mundo pode recebê-las no cartão dele em Mundos, para as histórias começadas
+  depois.
 - **Dinheiro** é do mundo: cada mundo dá nome ao seu (pode ter vários, ou nenhum). Diga na
   história o que você compra, vende, dá ou troca; o preço é definido pelas regras a partir do que
   algo assim costuma custar. Amigos cobram menos, e pechinchar (um teste) pode baixar o preço. O que
@@ -270,7 +332,8 @@ a valer na hora, mas palavras guardadas antes não são conferidas de novo.
 O mundo em que você joga tem coisas em movimento: uma conspiração, um recrutamento forçado, algo que
 desperta sob a colina. Elas avançam, estágio por estágio, quer você olhe ou não, e você fica sabendo
 delas pelo que se comenta nas cidades. O que você faz pode atrasá-las ou acabar com elas. Situações
-que você deixa para trás se resolvem sozinhas, e as pessoas partem, se mudam e morrem.
+que você deixa para trás se resolvem sozinhas, primeiro a que ficou mais tempo esquecida, e as pessoas
+de onde aconteceu comentam como acabou. As pessoas partem, se mudam e morrem.
 
 Tramas e situações são ofertas, não ordens. Se você se afasta de uma, a história vai com você: ninguém
 fica lembrando você dela. Só pressiona o que é urgente: um perigo diante de você, uma luta, algo em
@@ -288,11 +351,15 @@ uma página para ler ou imprimir, no diário ou na lista de histórias.
 
 ## Voltar na história
 
-Exceto no estilo Brutal, você pode voltar a história ao início de uma cena anterior (Diário,
-"Voltar até aqui"). A história segue dali como se os turnos seguintes não tivessem acontecido: o que
-foi feito, o que foi gasto dentro da história, o que as pessoas sabem. A história como estava fica
-guardada em uma cópia separada, então nada se perde. O dinheiro já pago pelos turnos seguintes não
-volta.
+Em qualquer estilo você pode voltar a história: para antes de qualquer trecho na página da história
+(toque nele, depois em **Mais**, **Voltar para antes disto**), ou ao início de uma cena anterior
+(Diário, "Voltar até aqui"). A história segue dali como se os turnos seguintes não tivessem
+acontecido: o que foi feito, o que foi gasto dentro da história, o que as pessoas sabem. O que você
+fez entre os turnos logo antes daquele turno (um fato guardado, experiência gasta) continua. Os mesmos
+dados voltam, então voltar nunca compra uma rolagem nova, e as palavras que você digitou para o
+primeiro turno desfeito esperam na caixa. Até o seu próximo turno, **Desfazer a volta** põe tudo de
+volta como estava. O dinheiro já pago pelos turnos seguintes não volta. No estilo Brutal também: é
+melhor um atalho que você escolhe não usar do que uma história de que você não gostou.
 
 ## Os seus dados
 

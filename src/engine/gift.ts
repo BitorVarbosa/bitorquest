@@ -24,6 +24,8 @@ import { ART_SOURCES, EFFECT_KINDS, GIFT_KINDS, TAKING_KINDS, type Art, type Eff
 
 /** The highest rank a gift may have when a story starts, and the highest it can reach in play. */
 export const GIFT_RANK_START = 3;
+/** The rank a ward works from (decision 112): below it, it wards off nothing. */
+export const WARD_RANK = 2;
 export const GIFT_RANK_MAX = 4;
 /** How many kinds of fight effect one gift can produce. */
 export const GIFT_KINDS_MAX = 2;
@@ -188,7 +190,9 @@ export function cleanGift(raw: unknown, limits: GiftLimits = GIFT_IN_PLAY): Gift
     moves.push({ id, name: moveName, tier, text: cut(m.text, GIFT_TEXT.moveText), ...(fight ? { fight } : {}) });
   }
   for (const m of moves) if (!m.id) m.id = nextMoveId(moves);
-  return { name, text, limit: cut(r.limit, GIFT_TEXT.limit), rank, kinds, moves };
+  // A ward's way through is a discipline of the world, by id: checked against the world where it is used (heroWard).
+  const through = kinds.includes('ward') && typeof r.through === 'string' && /^[a-z0-9_]{1,40}$/.test(r.through) ? r.through : '';
+  return { name, text, limit: cut(r.limit, GIFT_TEXT.limit), rank, kinds, moves, ...(through ? { through } : {}) };
 }
 
 /** A use of a power that worked once and can be kept as a move: what was tried, and how the referee rated it. */

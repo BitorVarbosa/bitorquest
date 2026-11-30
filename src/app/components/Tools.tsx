@@ -4,6 +4,7 @@
 import { useState, type CSSProperties } from 'react';
 import { factsAbout } from '../../game/cards';
 import { modelInfo } from '../../game/llm/models';
+import { transcriptChars } from '../../game/llm/requests';
 import { FACTS_MAX, type Session } from '../../game/session';
 import { fold } from '../../game/speakers';
 import { currentScene } from '../../game/story';
@@ -43,7 +44,7 @@ export function TakeBar({ session }: { session: Session }) {
   const takes = turn.takes ?? [turn.reply];
   const at = Math.max(0, takes.indexOf(turn.reply));
   const canTake = block === null;
-  const canSwitch = takes.length > 1 && (block === null || block === 'brutal');
+  const canSwitch = takes.length > 1 && block === null;
   if (!canTake && !canSwitch) return null;
   const cost = price(takeCost(turn));
   const again = () => { setAsking(false); void session.anotherTake(note); setNote(''); };
@@ -85,17 +86,28 @@ export function TakeBar({ session }: { session: Session }) {
 /** A passage the player has picked in the log: its text and, for a spoken line, who spoke it and the words alone. */
 export interface Picked { n: number; i: number; text: string; who: string | null; said?: string }
 
-/** Under a picked passage: keep it as true, or say it is wrong. */
-export function PassageBar({ onKeep, onWrong }: { onKeep: () => void; onWrong: () => void }) {
+/**
+ * Under a picked passage: keep it as true, or say it is wrong; and under More, go back to before its turn
+ * (decision 109), when that can be done, or take its voice as the story's writing sample (decision 110).
+ */
+export function PassageBar({ onKeep, onWrong, onBack, onSample }: { onKeep: () => void; onWrong: () => void; onBack?: () => void; onSample?: () => void }) {
+  const [more, setMore] = useState(false);
+  const extra = !!(onBack || onSample);
   return (
     <div className="pick-bar" role="group" aria-label={t('This passage')}>
       <button type="button" className="btn btn-fit" onClick={onKeep}><Icon name="pin" size={16} />{t('Keep this')}</button>
       <button type="button" className="btn btn-fit" onClick={onWrong}><Icon name="edit" size={16} />{t('That’s wrong')}</button>
+      {extra && !more && <button type="button" className="btn btn-quiet btn-fit" onClick={() => setMore(true)} aria-expanded={false}><Icon name="more" size={16} />{t('More')}</button>}
+      {more && onBack && <button type="button" className="btn btn-fit" onClick={onBack}><Icon name="rewind" size={16} />{t('Go back to before this')}</button>}
+      {more && onSample && <button type="button" className="btn btn-fit" onClick={onSample}><Icon name="quill" size={16} />{t('Use as writing sample')}</button>}
     </div>
   );
 }
 
-/** Who and what a fact can be about, here: the story, the place, and the named people of the scene. */
+/** The About choice that makes what the player writes a law of this world, not a fact. */
+const LAW = ':law';
+
+/** Who and what a fact can be about, here: the story, the place, and the named people of the scene; and a law of this world. */
 function aboutChoices(story: Story): { id: string; label: string; person?: Person }[] {
   const scene = currentScene(story);
   const place = story.world.places[scene.placeId];
@@ -104,7 +116,20 @@ function aboutChoices(story: Story): { id: string; label: string; person?: Perso
     { id: '', label: t('The story') },
     ...(place ? [{ id: place.id, label: place.name }] : []),
     ...people.map((p) => ({ id: p.id, label: p.short || p.name, person: p })),
+    { id: LAW, label: t('A law of this world') },
   ];
+}
+
+/** What writing the scene up is expected to cost: the last write-up's cost, or about what its transcript is to read. */
+function cutCost(story: Story, model: string): number {
+  for (let i = story.scenes.length - 1; i >= 0; i--) {
+    for (const turn of [...story.scenes[i]!.turns].reverse()) {
+      const u = turn.usage.filter((x) => x.role === 'scribe').pop();
+      if (u) return u.cost;
+    }
+  }
+  const m = modelInfo(model);
+  return ((transcriptChars(currentScene(story)) / 4 + 3000) * m.input + 700 * m.output) / 1_000_000;
 }
 
 /**
@@ -121,20 +146,84 @@ function guessAbout(story: Story, picked: Picked): string {
   return named?.id ?? '';
 }
 
-/** Keep a passage as true, or correct it. The words are the player's to change. */
-export function FactSheet({ session, picked, mode, onClose }: { session: Session; picked: Picked; mode: 'keep' | 'wrong'; onClose: () => void }) {
+/** How the story goes on after "That's wrong" (decision 109). */
+type Way = 'again' | 'scene' | 'back' | 'on';
+
+/**
+ * Keep a passage as true, or correct it, as a fact or a law of this world; and after "That's wrong", how the
+ * story goes on: told again (the newest turn), a new scene at the same place (an older turn of the scene), back
+ * to before it, or on as it is. The words are the player's to change.
+ */
+export function FactSheet({ session, picked, mode, onClose, onBack }: {
+  session: Session; picked: Picked; mode: 'keep' | 'wrong'; onClose: () => void;
+  /** Take the story back to before the picked turn, when that can be done (the app's goBack). */
+  onBack?: () => Promise<boolean>;
+}) {
+  const a = useApp();
+  const price = usePrice();
   const story = session.story;
   const [about, setAbout] = useState(() => guessAbout(story, picked));
   const [text, setText] = useState(mode === 'keep' ? picked.text.slice(0, FACTS_MAX.chars) : '');
   const [problem, setProblem] = useState<string | null>(null);
+  const [way, setWay] = useState<Way>('on');
+  const [working, setWorking] = useState(false);
   const choices = aboutChoices(story);
-  const save = () => {
-    const why = session.keepFact(about, text, mode === 'wrong');
+  const law = about === LAW;
+  const scene = currentScene(story);
+  const turn = session.lastTurn;
+  const newest = !!turn && turn.n === picked.n;
+  const ways: Way[] = mode === 'keep' ? ['on'] : [
+    ...(newest && session.retakeBlock === null ? ['again' as const] : []),
+    // An older turn of the scene being played: the passage is still in what the narrator reads.
+    ...(!newest && scene.turns.some((x) => x.n === picked.n) && !scene.combat ? ['scene' as const] : []),
+    ...(onBack ? ['back' as const] : []),
+    'on' as const,
+  ];
+  const chosen = ways.includes(way) ? way : 'on';
+  const after = story.totals.turns - picked.n;
+  const keep = (wrong: boolean) => (law ? session.addLaw(text, wrong) : session.keepFact(about, text, wrong));
+  const save = async () => {
+    if (chosen === 'again') {
+      // The take is told on the story page: the sheet closes as soon as it is under way.
+      const why = session.retellProblem(law ? null : about, text);
+      if (why) { setProblem(why); return; }
+      onClose();
+      void session.retellWith(law ? null : about, text);
+      return;
+    }
+    setWorking(true);
+    let why: string | null = null;
+    try {
+      if (chosen === 'back') {
+        // Back first, then the correction: what is kept afterwards is not taken back with the turn.
+        why = (await onBack!()) ? keep(false) : t('The story could not be taken back. Nothing was changed.');
+      } else if (chosen === 'scene') {
+        // Checked before the correction is kept, so that it is never kept twice by trying again.
+        why = session.cutProblem() ?? keep(true);
+        if (!why) why = await session.cutScene();
+      } else why = keep(mode === 'wrong');
+    } catch {
+      // Whatever failed, the sheet can still be closed or tried again.
+      why = t('Something went wrong');
+    } finally {
+      setWorking(false);
+    }
     if (why) setProblem(why); else onClose();
   };
+  const WAYS: Record<Way, { title: string; text: string; price?: string; button: string; icon: 'refresh' | 'story' | 'rewind' | 'check' }> = {
+    again: { title: t('Tell it again with this'), text: t('The same dice and results, told again with your correction.'), price: turn ? price(takeCost(turn)) : '', button: t('Tell it again'), icon: 'refresh' },
+    scene: { title: t('Correct and start a new scene here'), text: t('This scene is written up with your correction, and a new one begins at the same place, without the wrong passage. Nothing is taken back.'), price: price(cutCost(story, a.models().scribe)), button: t('Start a new scene'), icon: 'story' },
+    back: { title: t('Go back to before this'), text: `${after > 0 ? t('This turn and the {n} after it are taken back, with the same dice.', { n: after }) : t('This turn is taken back, with the same dice.')} ${t('You can undo it until your next turn.')}`, button: t('Go back'), icon: 'rewind' },
+    on: { title: t('Keep going'), text: t('The narrator is told at your next action and goes on from your version without mentioning the mistake.'), button: t('Correct it'), icon: 'check' },
+  };
+  const shown = WAYS[chosen];
   return (
-    <Modal title={mode === 'keep' ? t('Keep this as true') : t('What is wrong?')} onClose={onClose} foot={
-      <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={save}><Icon name={mode === 'keep' ? 'pin' : 'check'} size={18} />{mode === 'keep' ? t('Keep it') : t('Correct it')}</button>
+    <Modal title={mode === 'keep' ? t('Keep this as true') : t('What is wrong?')} onClose={() => { if (!working) onClose(); }} foot={
+      <button type="button" className="btn btn-primary" disabled={!text.trim() || working} onClick={() => void save()}>
+        <Icon name={mode === 'keep' ? 'pin' : shown.icon} size={18} />
+        {working ? (chosen === 'scene' ? t('Writing the scene up…') : t('Working…')) : mode === 'keep' ? t('Keep it') : shown.button}
+        {!working && shown.price && <span className="take-p">· {shown.price}</span>}
+      </button>
     }>
       <p className="fact-intro">
         <Icon name="info" size={16} />
@@ -144,23 +233,43 @@ export function FactSheet({ session, picked, mode, onClose }: { session: Session
       </p>
       {mode === 'wrong' && <blockquote className="fact-quote">{picked.text}</blockquote>}
       <div className="f">
-        <label className="label" htmlFor="fact-text">{mode === 'keep' ? t('What stays true') : t('What is true instead')}</label>
-        <textarea className="input" id="fact-text" rows={3} maxLength={FACTS_MAX.chars} value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }}
-          placeholder={mode === 'keep' ? t('A line of the story, in as few words as it needs') : t('For example: Mira’s hair is red, not black')} />
+        <label className="label" htmlFor="fact-text">{law ? t('The law') : mode === 'keep' ? t('What stays true') : t('What is true instead')}</label>
+        <textarea className="input" id="fact-text" rows={3} maxLength={FACTS_MAX.chars} value={text} disabled={working} onChange={(e) => { setText(e.target.value); setProblem(null); }}
+          placeholder={law ? t('For example: There is no magic.') : mode === 'keep' ? t('A line of the story, in as few words as it needs') : t('For example: Mira’s hair is red, not black')} />
         <p className="help">{t('{n} characters at most. Keep only what matters: each one is sent whenever it applies.', { n: FACTS_MAX.chars })}</p>
       </div>
       <div className="f">
         <span className="label" id="fact-about">{t('About')}</span>
         <div className="chips chips-wrap" role="group" aria-labelledby="fact-about">
           {choices.map((c) => (
-            <button key={c.id || 'story'} type="button" className={`chip${c.person ? ` ${who(c.person)}` : ''}`} aria-pressed={about === c.id} onClick={() => setAbout(c.id)}>
-              <span>{c.person ? <Avatar person={c.person} size="s" /> : <Icon name={c.id ? 'pin' : 'story'} size={14} />}{c.label}</span>
+            <button key={c.id || 'story'} type="button" className={`chip${c.person ? ` ${who(c.person)}` : ''}`} aria-pressed={about === c.id} disabled={working} onClick={() => { setAbout(c.id); setProblem(null); }}>
+              <span>{c.person ? <Avatar person={c.person} size="s" /> : <Icon name={c.id === LAW ? 'lock' : c.id ? 'pin' : 'story'} size={14} />}{c.label}</span>
             </button>
           ))}
         </div>
-        <p className="help">{about === '' ? t('Sent with every scene of the story.') : t('Sent whenever {name} is in the scene.', { name: choices.find((c) => c.id === about)?.label ?? '' })}</p>
+        <p className="help">{law
+          ? t('Always true in this story, for everyone, and sent word for word with every turn. A law rules something out: it never names anyone, you included, and never makes anything certain to succeed. It changes this story only, never its world.')
+          : about === '' ? t('Sent with every scene of the story.') : t('Sent whenever {name} is in the scene.', { name: choices.find((c) => c.id === about)?.label ?? '' })}</p>
       </div>
-      {mode === 'wrong' && <p className="help">{t('The narrator is told at your next action and goes on from it without mentioning the mistake, and the record of this scene follows your correction.')}</p>}
+      {ways.length > 1 && (
+        <div className="f">
+          <span className="label" id="fact-way">{t('Then')}</span>
+          <div className="stack-s" role="radiogroup" aria-labelledby="fact-way">
+            {ways.map((w) => (
+              <button key={w} type="button" role="radio" aria-checked={chosen === w} className={`choice${chosen === w ? ' is-on' : ''}`} disabled={working} onClick={() => setWay(w)}>
+                <span className="dotmark" aria-hidden="true" />
+                <span className="grow">
+                  <span className="choice-t">{WAYS[w].title}</span>
+                  <span className="choice-d" style={{ display: 'block' }}>{WAYS[w].text}</span>
+                  {/* Under the words, not beside them: "free in the demo" in Portuguese would squeeze them into a column. */}
+                  {WAYS[w].price && <span className="choice-d" style={{ display: 'block' }}><Icon name="coins" size={12} /> {WAYS[w].price}</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {mode === 'wrong' && ways.length === 1 && <p className="help">{t('The narrator is told at your next action and goes on from it without mentioning the mistake, and the record of this scene follows your correction.')}</p>}
       {problem && <p className="help t-err" role="alert">{problem}</p>}
     </Modal>
   );

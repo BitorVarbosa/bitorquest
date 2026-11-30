@@ -256,6 +256,16 @@ describe('a character with a gift', () => {
     expect(changes).toContain('The rank of your power was lowered to fit the points.');
   });
 
+  it('a ward works from rank 2: one proposed at rank 1 is raised, and fitting the points never lowers it below 2 (decision 112)', () => {
+    const smoke = (rank: number) => rubber({ name: 'Smoke Body', kinds: ['ward', 'guard'], rank, moves: [] });
+    const low = repair(draft({ gift: smoke(1) }), RULES);
+    expect(low.draft.gift!.rank).toBe(2);
+    expect(low.changes).toContain('The rank of your power was raised to 2: a ward works from that rank.');
+    const dear = repair(draft({ attributes: { strength: 5, skill: 5, resistance: 5, armor: 0, firepower: 0 }, gift: smoke(3) }), RULES);
+    expect(check(dear.draft, RULES).ok).toBe(true);
+    expect(dear.draft.gift!.rank).toBe(2);
+  });
+
   it('a gift proposed for a world without them is taken away, and a nameless one is given a name', () => {
     const focus: CreationRules = { ...RULES, powers: 'focus', pathCap: 3 };
     const there = repair(draft(), focus);
@@ -643,7 +653,7 @@ describe('a gift growing between turns', () => {
     expect(other.session.raiseGift()).toBe(false);
   });
 
-  it('a rewind takes back what was done to the power between turns, and the experience comes back', async () => {
+  it('going back past what was done to the power between turns takes it back, and the experience comes back', async () => {
     const h = await gifted();
     const s = h.session;
     const me = () => s.story.protagonist;
@@ -657,7 +667,11 @@ describe('a gift growing between turns', () => {
     expect(s.story.pendingUndo).toHaveLength(3);
     await s.submit('I look around.');
     expect(me().sheet.gift!.moves.map((m) => m.name)).toEqual(['Balloon', 'Sling']);
+    // Back to just before that turn: done before it, it stays.
     expect(await s.rewindTo(1)).toBe(true);
+    expect(me().sheet.gift!.moves.map((m) => m.name)).toEqual(['Balloon', 'Sling']);
+    // Back past it.
+    expect(await s.rewindTo(0)).toBe(true);
     expect({ gift: me().sheet.gift, worked: me().worked, xp: me().xp }).toEqual(before);
     expect(s.story.tellNext).toBeUndefined();
     // Awakening is taken back the same way.
@@ -667,6 +681,8 @@ describe('a gift growing between turns', () => {
     expect(g.session.awaken({ name: 'Glass Hands', text: 'Whatever I hold turns to glass.', limit: '', kinds: [] })).toBe(true);
     await g.session.submit('I look around.');
     expect(await g.session.rewindTo(1)).toBe(true);
+    expect(g.session.story.protagonist.sheet.gift?.name).toBe('Glass Hands');
+    expect(await g.session.rewindTo(0)).toBe(true);
     expect(g.session.story.protagonist.sheet.gift).toBeUndefined();
     expect(g.session.story.protagonist.xp).toBe(10);
   });

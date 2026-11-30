@@ -12,7 +12,9 @@ import { ABOUT_MAX, APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
 import { BudgetReached } from './builder';
 import { HERO_KEY, ageEditProblem, ageOf, cleanAge, cleanBuild, isMinor, loveToFriendship, parseHeight, setDetails, type Details } from './details';
 import { STARTING_MONEY, currenciesOf, startingIn } from './money';
+import type { OwnOpening } from './ownStart';
 import { strangerWorld } from './stranger';
+import { heroScales, holdScales, type Scale } from './scales';
 import { characterRequest, type CharacterOut } from './llm/architect';
 import { costOf } from './llm/models';
 import type { ModelChoice } from './llm/requests';
@@ -135,9 +137,14 @@ export interface StartOptions {
    * How the story begins in its world (decision 108): as the world was built, its first hero's start, with its
    * opening, companions and ties; or as a stranger, where the world began, with nobody known and nothing begun.
    */
-  start?: 'first' | 'stranger';
-  /** For a stranger's start: the world as they find it (stranger.ts), with what spoke of the first hero rewritten. The clean copy alone when absent. */
+  start?: 'first' | 'stranger' | 'own';
+  /**
+   * For a stranger's start or one of the player's own: the world as they find it (stranger.ts), with what spoke of the
+   * first hero rewritten, and for their own start, that start written in (ownStart.ts). The clean copy alone when absent.
+   */
   world?: World;
+  /** For a start of the player's own (decision 111): how the story opens, written for this hero. */
+  own?: OwnOpening;
 }
 
 /**
@@ -198,7 +205,7 @@ const FIRST_DAY = 1;
  */
 export function startSeed(
   template: WorldTemplate,
-  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> },
+  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale },
   opts: StartOptions,
 ): StorySeed {
   const rules = creationRules(template.world);
@@ -214,7 +221,10 @@ export function startSeed(
   // The story plays in its own copy of the world, with the table style chosen for this story.
   // A stranger finds the world as a newcomer does (stranger.ts); anyone else, as it was built for its first hero.
   const stranger = opts.start === 'stranger';
-  const world = structuredClone(stranger ? opts.world ?? strangerWorld(template.world, settings.language) : template.world);
+  // A start of the player's own: a stranger's clean copy, with this hero's start written into it (ownStart.ts).
+  const own = opts.start === 'own' ? opts.own ?? null : null;
+  const fresh = stranger || opts.start === 'own';
+  const world = structuredClone(fresh ? opts.world ?? strangerWorld(template.world, settings.language) : template.world);
   world.rules.style = settings.style;
   world.rules.destinyPerChapter = DESTINY_BY_STYLE[settings.style];
   // Nobody more than the table allows starts at the protagonist's side.
@@ -229,6 +239,8 @@ export function startSeed(
   const minor = isMinor(age);
   if (minor) settings.romance = false;
   loveToFriendship(world, FIRST_DAY, minor);
+  // Power scales as the world has them now (decision 112): the library may have lowered or switched them off since its people were made.
+  holdScales(world);
   // Earlier heroes of this world, as it remembers them.
   if (opts.legends?.length) world.legends = [...(world.legends ?? []), ...opts.legends.map((x) => clip(x, 200))].slice(-3);
 
@@ -248,7 +260,7 @@ export function startSeed(
   const wealth = has('wealth') ? 'wealthy' : has('poor') ? 'poor' : 'usual';
   const coins = first ? startingIn(wealth, first) : 0;
   const destiny = world.rules.destinyPerChapter;
-  const hour = Math.max(0, Math.min(23, Math.round(template.opening.hour ?? 9)));
+  const hour = Math.max(0, Math.min(23, Math.round(own?.hour ?? template.opening.hour ?? 9)));
   const protagonist: Protagonist = {
     name: character.draft.name.trim(), line: character.draft.line.trim() || tl(l, 'someone of {world}', { world: template.world.name }),
     ancestry: ancestryOf(character.draft, rules).name, level: levelName(rules.level), sheet,
@@ -257,6 +269,8 @@ export function startSeed(
     ...(character.look?.trim() ? { look: clip(character.look, LOOK_MAX) } : {}),
     ...(character.appearance?.trim() ? { appearance: clip(character.appearance, APPEARANCE_MAX) } : {}),
     ...(character.about?.trim() ? { about: clip(character.about, ABOUT_MAX) } : {}),
+    // Their power scale (decision 112): free, up to the highest the world allows a starting hero.
+    ...(character.scale && character.scale !== 'ordinary' && heroScales(template.world).includes(character.scale) ? { scale: character.scale } : {}),
   };
   // What a stranger could take up where they arrive: a situation planted there, or in a place inside it.
   const hereNow = stranger ? (world.seeds ?? []).find((s) => !s.over && (s.placeId === world.startPlace || world.places[s.placeId]?.parent === world.startPlace))?.title ?? null : null;
@@ -264,14 +278,18 @@ export function startSeed(
   setDetails(protagonist, { age, height: character.height ?? null, build: character.build ?? null }, FIRST_DAY, HERO_KEY);
   return {
     id: opts.id,
-    title: (opts.title ?? (stranger ? template.world.name : template.opening.title)).trim() || template.world.name,
+    title: (opts.title ?? (own?.title || (fresh ? template.world.name : template.opening.title))).trim() || template.world.name,
     world,
     protagonist,
     clock: { day: FIRST_DAY, minute: hour * 60 },
-    chapter: { n: 1, title: (stranger ? '' : template.opening.chapter.trim()) || tl(l, stranger ? 'Arrival' : 'Chapter One'), fromDay: FIRST_DAY },
+    chapter: { n: 1, title: (own ? own.chapter : fresh ? '' : template.opening.chapter.trim()) || tl(l, stranger ? 'Arrival' : 'Chapter One'), fromDay: FIRST_DAY },
     chapters: [],
     // A stranger has no task given them: the world offers, and the player leads.
-    threads: !stranger && template.opening.thread.trim() ? [{ id: 'main', title: template.opening.thread.trim(), kind: 'main', status: 'open', next: null, clues: [], since: FIRST_DAY }] : [],
+    threads: (() => {
+      // Their own start sets its own task, or none for a player who would rather wander.
+      const main = own ? own.thread ?? '' : stranger ? '' : template.opening.thread.trim();
+      return main ? [{ id: 'main', title: main, kind: 'main' as const, status: 'open' as const, next: null, clues: [], since: FIRST_DAY }] : [];
+    })(),
     commitments: [],
     events: [],
     summary: '',
@@ -279,10 +297,12 @@ export function startSeed(
     sceneNumber: 1,
     turnsBefore: 0,
     seed: opts.seed,
-    ...(stranger
+    ...(own
+      ? { opening: own.line, openingUrgent: own.urgent }
+      : stranger
       ? { opening: `${protagonist.name} has just arrived at ${world.places[world.startPlace]?.name ?? world.name}, a stranger here: nobody knows them yet, and nobody has asked anything of them.${hereNow ? ` Here, something is going on that they could take up: ${hereNow}.` : ''}`, openingUrgent: false }
       : template.opening.line.trim() ? { opening: template.opening.line.trim() } : {}),
-    ...(!stranger && template.opening.line.trim() && typeof template.opening.urgent === 'boolean' ? { openingUrgent: template.opening.urgent } : {}),
+    ...(!fresh && template.opening.line.trim() && typeof template.opening.urgent === 'boolean' ? { openingUrgent: template.opening.urgent } : {}),
     ...(opts.premise?.trim() ? { premise: clip(opts.premise, PREMISE_MAX) } : {}),
     ...(opts.start ? { start: opts.start } : {}),
   };

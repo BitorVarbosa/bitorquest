@@ -22,6 +22,8 @@ const GIFT_SOURCE: Record<ArtSource, string> = { taught: 'learned', item: 'from 
 import { disciplinesTaughtHere } from '../arts';
 import { castOf, clip, exitsFrom, frontsAt, teachableHere, withinReach } from '../cards';
 import { ADULT, ageIn, ageNumberIn, ageOf, boundIn, cleanAge, isMinor, isNumberWord, kindShown, looksYoung, minorNumberIn, saysMinorAge, smallestAgeNumber, type DetailsHolder } from '../details';
+import { lawsForBuilder, lawsForReferee, lawsOf } from '../laws';
+import { SCALE_NAME, stepOf } from '../scales';
 import { amountLabel, hasMoney, moneyOf, purseOf } from '../money';
 import { resolveSpeaker } from '../speakers';
 import type { Person, Scene, Story } from '../types';
@@ -175,9 +177,11 @@ export function asideRequest(story: Story, scene: Scene, question: string, model
 }
 
 /** A person as the referee is given them. In a world of gifts, also the power they have (for a copy or a theft to be aimed at). */
-function personTag(p: Person, gift = false, sceneId = ''): string {
+function personTag(p: Person, gift = false, sceneId = '', heroStep: number | null = null): string {
   const power = gift && p.count === 1 && p.power && p.power.takenIn !== sceneId ? `has a power: ${p.power.name}` : '';
-  const bits = [p.inParty ? 'party' : '', p.bond > 0 ? `bond ${p.bond}` : '', p.attitude.toLowerCase(), power].filter(Boolean).join(', ');
+  // In a world with power scales (decision 112): someone's scale where it is not the character's.
+  const scale = heroStep !== null && stepOf(p) !== heroStep ? `${SCALE_NAME[p.scale ?? 'ordinary']} scale` : '';
+  const bits = [p.inParty ? 'party' : '', p.bond > 0 ? `bond ${p.bond}` : '', p.attitude.toLowerCase(), power, scale].filter(Boolean).join(', ');
   // Someone made for the scene has none of these (people of the world always have an attitude).
   return `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''}${bits ? ` (${bits})` : ''}`;
 }
@@ -244,7 +248,13 @@ export function refereeRequest(
     ...(fight ? [fight] : []),
     `PLACE [${scene.placeId}] ${place?.name ?? ''}, ${clockLabel(story.clock)}`,
     `WAYS OUT ${exitsFrom(story, scene.placeId).map((e) => `[${e.place.id}] ${e.place.name}`).join('; ') || 'none'}`,
-    `PEOPLE HERE ${cast.map((x) => personTag(x, mode === 'gift', scene.id)).join('; ') || 'nobody'}`,
+    `PEOPLE HERE ${cast.map((x) => personTag(x, mode === 'gift', scene.id, story.world.rules.scales ? stepOf(p) : null)).join('; ') || 'nobody'}`,
+    // Power scales (decision 112): a contest of force across them is decided by the scales, so it must be rated as one.
+    ...(story.world.rules.scales && cast.some((x) => stepOf(x) !== stepOf(p))
+      ? [`POWER SCALES ${p.name} is ${SCALE_NAME[p.scale ?? 'ordinary']}; a scale beside someone here is theirs, each ten times the one before. A contest of force with one of them (wrestling, holding, pushing, lifting against them, breaking free) is a check on strength or resistance, with opposed_by.`]
+      : []),
+    // The world's laws (decision 109): an attempt one rules out is impossible before anything is told.
+    lawsForReferee(lawsOf(story.world)),
     before ? `JUST BEFORE ${clip(before.slice(-tail), tail)}` : '',
     ...(asked
       ? [
@@ -326,6 +336,8 @@ export function scribeRequest(
     ...(looks.length ? [`LOOKS (as the scene began)\n${looks.join('\n')}`] : []),
     // What the player corrected in the telling of this scene: the records follow the correction, not the telling.
     ...(fixed.length ? [`CORRECTIONS the player made to the telling of this scene (they are true; the transcript is wrong where it differs)\n${fixed.join('\n')}`] : []),
+    // The world's laws (decision 109): where the transcript breaks one, the telling was wrong, as with a correction.
+    ...(lawsOf(story.world).length ? [`${lawsForBuilder(lawsOf(story.world))} Where the transcript breaks one, the telling is wrong: record what the law allows.`] : []),
     // The scribe's records are read by the player and kept with the story: they are in the story's language.
     ...(story.settings.language === 'pt' ? ['LANGUAGE The story is told in Brazilian Portuguese: write every text you return in it. Ids stay as they are given.'] : []),
     ...(chapterEnds

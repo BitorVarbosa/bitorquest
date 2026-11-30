@@ -6,7 +6,7 @@ import { mockTransport } from '../src/game/llm/mock';
 import { mockArchitect } from '../src/game/llm/mockArchitect';
 import type { ModelChoice } from '../src/game/llm/requests';
 import type { LlmRequest, LlmResponse, Transport } from '../src/game/llm/transport';
-import { Session, type Budget, type SceneStore } from '../src/game/session';
+import { Session, type Budget, type GoneBack, type SceneStore } from '../src/game/session';
 import { newStory } from '../src/game/story';
 import type { SceneArchive, Story, StorySettings, UsageEntry, WorldTemplate } from '../src/game/types';
 import { creationRules } from '../src/game/world';
@@ -38,6 +38,8 @@ export interface Harness {
   kept: Map<string, SceneArchive>;
   /** The story as it was last handed to storage, and how often that happened. */
   saved: { story: Story | null; times: number };
+  /** What going back let go of, each time it was handed to storage (null: let go). */
+  backs: (GoneBack | null)[];
 }
 
 /** Storage for scene transcripts, in memory. It takes and hands out copies, as real storage does. */
@@ -90,11 +92,13 @@ export function harness(opts: { cap?: number; paging?: boolean; models?: ModelCh
   const story = opts.story ?? newStory(glassRoadSeed(), now());
   const scenes = memoryScenes(opts.kept);
   const saved: Harness['saved'] = { story: null, times: 0 };
+  const backs: Harness['backs'] = [];
   const session = new Session(story, {
     transport, models: () => opts.models ?? BALANCED, budget, now, paging: () => opts.paging ?? false, scenes,
     save: (s) => { saved.story = structuredClone(s); saved.times += 1; },
+    keepBack: (_id, back) => { backs.push(back ? structuredClone(back) : null); },
   });
-  return { session, requests, responses, usage, narrator, narratorErrors, refuse, referee, scribe, architect, architectErrors, wait: (s) => { t += s * 1000; }, clock: now, kept: scenes.kept, saved };
+  return { session, requests, responses, usage, narrator, narratorErrors, refuse, referee, scribe, architect, architectErrors, wait: (s) => { t += s * 1000; }, clock: now, kept: scenes.kept, saved, backs };
 }
 
 /** The text of a request up to (not including) message index `upTo`, as the cache sees it. */

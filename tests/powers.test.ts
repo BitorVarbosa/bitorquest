@@ -300,13 +300,14 @@ describe('what is done between turns is taken back by a rewind', () => {
     const me = () => s.story.protagonist;
     me().xp = 12;
     me().found = [{ id: 'sure_footing', by: 'osk' }];
+    const start = { skill: me().sheet.skill, abilities: [...me().sheet.abilities], found: structuredClone(me().found), dice: s.story.rng.state };
     await s.begin();
-    const after1 = { skill: me().sheet.skill, xp: me().xp, abilities: [...me().sheet.abilities], found: structuredClone(me().found), dice: s.story.rng.state, hp: me().sheet.hp };
     // Between turns: raise Skill, then learn (whatever the die says).
     expect(s.raiseAttribute('skill')).toBe(true);
     const learned = s.learn('sure_footing')!;
     expect(me().xp).toBe(1);
     expect(s.story.pendingUndo).toHaveLength(2);
+    const grown = { skill: me().sheet.skill, xp: me().xp, abilities: [...me().sheet.abilities] };
     await s.submit('I look through the ledger.');
     expect(s.story.pendingUndo).toBeUndefined(); // the turn's record carries them now
     // And once more after the newest turn, with nothing played since.
@@ -314,12 +315,18 @@ describe('what is done between turns is taken back by a rewind', () => {
     const dressing = me().items.find((i) => i.heal)!;
     s.useItem(dressing.id);
     expect(me().items.some((i) => i.heal)).toBe(false);
+    // Back to just before turn 2 was sent: what was done before it stays, what was done after it is gone.
     expect(await s.rewindTo(1)).toBe(true);
-    expect({ skill: me().sheet.skill, xp: me().xp, abilities: me().sheet.abilities, found: me().found, dice: s.story.rng.state })
-      .toEqual({ skill: after1.skill, xp: 12, abilities: after1.abilities, found: after1.found, dice: after1.dice });
+    expect({ skill: me().sheet.skill, xp: me().xp, abilities: me().sheet.abilities }).toEqual(grown);
     expect(me().items.find((i) => i.heal)!.qty).toBe(1);
+    expect(s.story.pendingUndo).toHaveLength(2);
+    // Back past them: the experience comes back, the raise goes, and the dice are as they were.
+    expect(await s.rewindTo(0)).toBe(true);
+    expect({ skill: me().sheet.skill, xp: me().xp, abilities: me().sheet.abilities, found: me().found, dice: s.story.rng.state })
+      .toEqual({ skill: start.skill, xp: 12, abilities: start.abilities, found: start.found, dice: start.dice });
     expect(s.story.pendingUndo).toBeUndefined();
     // The same choices meet the same die.
+    await s.begin();
     expect(s.raiseAttribute('skill')).toBe(true);
     expect(s.learn('sure_footing')).toEqual(learned);
   });

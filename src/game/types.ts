@@ -4,6 +4,7 @@
 // (SceneArchive) and are read back only to rewind into them or to export the story.
 import type { Ancestry, Art, AttackEvent, BondTier, Clock, Combat, CombatEvent, EffectKind, Found, Gift, PowerLevel, PowersMode, Sheet, TableStyle, TestResult, Worked } from '../engine';
 import type { Undo } from './patch';
+import type { Scale } from './scales';
 
 // ---------- World ----------
 
@@ -157,6 +158,10 @@ export interface Person {
   away?: { how: 'left' | 'dead'; why: string; day: number };
   /** Something of their own that they want and cannot manage alone. It is asked of the protagonist when the bond becomes Close, and becomes a personal thread. */
   wish?: string;
+  /** How they are tied to the protagonist, from the protagonist's side ("your younger sister"): decision 111. A stranger's copy has none. */
+  tie?: string;
+  /** Their power scale, in a world with scales (decision 112). Absent: the world's ordinary. */
+  scale?: Scale;
   /** The id of the thread their wish became, once they asked. */
   quest?: string;
   kind: BondKind;
@@ -286,6 +291,11 @@ export interface World {
     powers: PowersMode; pathCap: number; style: TableStyle; destinyPerChapter: number;
     /** How many points a character starts with. A world that does not say is played by Champions. */
     level?: PowerLevel;
+    /**
+     * Power scales (scales.ts, decision 112), for a world where some are far beyond others: the highest anyone has, and the
+     * highest a starting hero may choose. Absent in most worlds, where everyone is ordinary.
+     */
+    scales?: { highest: Scale; hero: Scale };
   };
   /** The peoples a character of this world can belong to. The first is the common one, with no traits. A world with none has only that. */
   ancestries?: Ancestry[];
@@ -306,6 +316,11 @@ export interface World {
   money?: Currency[];
   /** How heroes of earlier stories in this world are remembered in it, one line each (three at most). */
   legends?: string[];
+  /**
+   * Laws of this world, in the player's own words (laws.ts, decision 109): what is always true here, for everyone.
+   * Kept as written and sent word for word; eight at most. A story keeps its own copy.
+   */
+  laws?: string[];
   /**
    * Set in a stranger's copy of a world whose texts could not be rewritten: the hero they were written for. The
    * narrator is told that the new hero is not them (worldCore).
@@ -376,7 +391,7 @@ export interface WorldTemplate {
   /** The name they gave that character, when they gave one. */
   name?: string;
   /** What the table agreed on when it was built; the defaults for stories started in it. */
-  table: Omit<StorySettings, 'style'>;
+  table: Omit<StorySettings, 'style' | 'sample'>;
   /** How its first story opens: a title, the first chapter's title, the thread it starts with, and a line for the narrator. */
   opening: {
     title: string; chapter: string; thread: string; line: string; /** The hour of the day the first scene opens, 0 to 23. */ hour: number;
@@ -466,6 +481,8 @@ export interface Item {
 export interface Protagonist {
   name: string;
   line: string;
+  /** Their power scale, chosen free as the story began, in a world with scales (decision 112). Absent: the ordinary. */
+  scale?: Scale;
   ancestry: string;
   level: string;
   sheet: Sheet;
@@ -598,6 +615,8 @@ export interface Turn {
   suggestions: string[];
   /** Every telling of this turn, in order, once the player has asked for another take: each reply exactly as received. The one kept is the one equal to `reply`. */
   takes?: string[];
+  /** The player typed this turn's words (not a button, the map or the opening): going back to before it puts them back in the box. */
+  typed?: true;
   /**
    * What another take needs to tell the turn again with the same results: how many of the beats are the
    * engine's (the action, the dice), whether it opened its scene, and whether the engine moved the
@@ -679,6 +698,12 @@ export interface Scene {
   /** The number of the turn that opened this scene by taking the protagonist here (a journey). Absent when the scene was opened between turns. */
   openedBy?: number;
   /**
+   * Ended by the player's "Correct and start a new scene here" (decision 109), not by the story: the next scene
+   * goes on with it at the same place. Not counted toward the chapter's length, and its experience is given at the
+   * next scene's end, which carries its count on.
+   */
+  cut?: true;
+  /**
    * Set once the scene has ended and its transcript is in storage: how many turns it held, their
    * numbers, and what they cost. From then on `turns`, `asides` and `packet` may be empty in memory.
    */
@@ -736,6 +761,13 @@ export interface StorySettings {
   ending?: 'ending' | 'endless';
   /** With an ending: about how many chapters before the final one. */
   length?: 'short' | 'medium' | 'long';
+  /**
+   * A passage whose voice the narrator takes (telling.ts, decision 110): from the player's library, or (own) a passage of
+   * this story. It replaces the writing style's rule. Never in a world or a world file. At most 2,400 characters.
+   */
+  sample?: { name: string; text: string; own: boolean };
+  /** The player's wishes for how it is told and what they want from the story (decision 110), 300 characters each. Read by models, never parsed. */
+  notes?: { telling: string; story: string };
 }
 
 export interface Story {
@@ -791,7 +823,7 @@ export interface Story {
   /** Who the player said they would play, in their own words, as they wrote it when the story began. Read by later requests that write for this hero. */
   premise?: string;
   /** How the story began in its world (decision 108): as the world was built, or as a stranger. Absent in a story kept before this. */
-  start?: 'first' | 'stranger';
+  start?: 'first' | 'stranger' | 'own';
   /**
    * What was changed between turns since the last one (experience spent, an ability learned, an item
    * used), written backwards, oldest first. A turn's own record puts this list back when the turn is
@@ -813,5 +845,5 @@ export interface Story {
   /** The story cannot be taken back further than to just after this turn: where it began, or where the game started keeping undo records for it. */
   rewindFloor: number;
   /** The save format. See save.ts for what changed between versions. */
-  version: 3;
+  version: 4;
 }

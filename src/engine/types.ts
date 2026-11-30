@@ -37,8 +37,12 @@ export type EffectKind = (typeof EFFECT_KINDS)[number];
  */
 export const TAKING_KINDS = ['copy', 'steal'] as const;
 export type TakingKind = (typeof TAKING_KINDS)[number];
-/** The kinds a power of one's own may have: two of these. */
-export const GIFT_KINDS = [...EFFECT_KINDS, ...TAKING_KINDS] as const;
+/**
+ * The kinds a power of one's own may have: two of these. `ward` (decision 112) is neither a fight effect nor a taking:
+ * ordinary blows and weapons do nothing to its holder, except from those who practise its way through (`Gift.through`);
+ * with none, they do half. It works from rank 2, and a seal suspends it.
+ */
+export const GIFT_KINDS = [...EFFECT_KINDS, ...TAKING_KINDS, 'ward'] as const;
 export type GiftKind = (typeof GIFT_KINDS)[number];
 
 /** A signature move of a gift: something the character has made their own and can do at will, for energy. */
@@ -69,6 +73,8 @@ export interface Gift {
   /** The kinds of thing this power can do to others: fight effects, and for a power of one's own copying or taking another's. Two at most. */
   kinds: GiftKind[];
   moves: GiftMove[];
+  /** For a ward: the id of the world's discipline whose practitioners get through it. Without one, the ward only halves blows. */
+  through?: string;
 }
 
 /** Where a power beyond the one a character has by nature came from. */

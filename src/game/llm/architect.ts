@@ -6,11 +6,14 @@
 // from the prompt cache. The model writes names and descriptions; it never writes a number the rules
 // depend on (it says someone is "able" in a fight, and code turns that into numbers).
 import { z } from 'zod';
-import { EFFECT_KINDS, GIFT_KINDS, GIFT_RANK_START, POWER_LEVELS, SKILLS, STARTING_TIER, allAbilities, levelName, traitsFor, type PowerLevel, type PowersMode } from '../../engine';
+import { EFFECT_KINDS, GIFT_KINDS, GIFT_RANK_START, POWER_LEVELS, SKILLS, STARTING_TIER, allAbilities, levelName, traitsFor, type CharacterDraft, type PowerLevel, type PowersMode } from '../../engine';
 import { frontLine } from '../cards';
+import { lawsForBuilder, lawsOf } from '../laws';
+import { cleanNotes } from '../telling';
+import { SCALES, SCALE_NAME, type Scale } from '../scales';
 import { WORTHS, WORTH_WORDS } from '../money';
 import { ACCENTS, type AccentName } from '../world';
-import type { Story, World } from '../types';
+import type { Story, StorySettings, World } from '../types';
 import { modelInfo } from './models';
 import type { ModelChoice } from './requests';
 import type { LlmRequest, MessageParams } from './transport';
@@ -22,7 +25,7 @@ export const BUILD_STEPS: { id: StepId; title: string; tokens: number }[] = [
   { id: 'skeleton', title: 'Regions and map', tokens: 1150 },
   { id: 'fronts', title: 'What moves the world', tokens: 800 },
   { id: 'rules', title: 'Rules for this world', tokens: 450 },
-  { id: 'glossary', title: 'Names and glossary', tokens: 550 },
+  { id: 'glossary', title: 'Names and glossary', tokens: 650 },
   { id: 'start', title: 'Starting area', tokens: 1400 },
   // About 26 tokens of it for each person's age, height, build and temperament.
   { id: 'people', title: 'People', tokens: 3220 },
@@ -52,6 +55,8 @@ export interface TableSettings {
   /** Whether stories in this world build to an ending, and about how long they run: the default for each story begun in it. */
   ending?: 'ending' | 'endless';
   length?: 'short' | 'medium' | 'long';
+  /** The player's wishes (decision 110): the default for each story begun in this world; "story" is read by the build. */
+  notes?: { telling: string; story: string };
 }
 
 export interface BuildInput {
@@ -66,6 +71,8 @@ export interface BuildInput {
   /** The protagonist's name, when the player gave one. */
   name: string;
   table: TableSettings;
+  /** Laws the player wrote in the box under the description (laws.ts): always true here, kept word for word. */
+  laws?: string[];
 }
 
 export interface Question {
@@ -178,6 +185,10 @@ export const RulesOut = z.object({
     worth: z.enum(WORTHS).describe(`How much one is worth: ${WORTH_WORDS}.`),
     of: id().nullable().describe('Only for a coin of the same money as another listed here (a knut of the galleon, a copper of the silver mark): that one’s id. Null for a money of its own.'),
   })).describe('The money of this world, the one ordinary people use first: one, or two or three where the setting has several that matter (an empire’s coin and a guild’s scrip, or coins of three metals). An empty list only when the setting has no money at all.'),
+  scales: z.object({
+    highest: z.enum(SCALES).describe('The highest power scale anyone in the world has.'),
+    hero: z.enum(SCALES).describe('The highest a starting hero may have: usually ordinary, unless the premise asks for more.'),
+  }).nullable().describe('Power scales, only for a world where some beings are far beyond others, ten times over or more: gods, giants and kaiju, mecha, a superhuman among ordinary people. Each scale is ten times the one before: small, ordinary (everyday people), superhuman, titan, godlike. Null for most worlds, where everyone is ordinary.'),
 });
 
 export const GlossaryOut = z.object({
@@ -187,6 +198,7 @@ export const GlossaryOut = z.object({
     name: z.string(),
     standing: z.string().describe('How the protagonist stands with them at the start, in one or two words: "in good standing", "unknown", "wary".'),
   })).describe('Three to five powers of the world that the protagonist will deal with.'),
+  laws: z.array(z.string()).describe('The laws the player’s text above states, if any: what is always true in this world, for everyone ("There is no magic", "The dead stay dead"), each copied in the text’s own words as one sentence of at most 160 characters, eight at most. A law rules something out; it names nobody and makes nothing certain. Leave out ordinary facts, customs that can be broken, and any law the LAWS line already says. Empty when the text states none, or only names a setting.'),
 });
 
 export const StartOut = z.object({
@@ -223,6 +235,8 @@ export const PeopleOut = z.object({
     wish: z.string().nullable().describe('For three or four of them: something of their own that they want badly and cannot manage alone, in one sentence. They ask it of the protagonist once the two have grown close, and it becomes a personal quest. Null for the rest.'),
     attitude: z.string().describe('How they feel about the protagonist at the start, in one or two words.'),
     why: z.string().nullable().describe('Why, in a few words, or null.'),
+    tie: z.string().nullable().describe('How they are tied to the protagonist, if at all, in a few words from the protagonist’s side: "your younger sister", "owes you money", "your old teacher". Null for most people. Nothing else about them speaks of the protagonist.'),
+    scale: z.enum(SCALES).nullable().describe('Only in a world with power scales: this person’s scale, when it is not ordinary. Null for most.'),
     values: z.array(z.string()).describe('Two or three things they care about, a word or two each.'),
     bond: bondKind,
     fighter: z.enum(['no', 'weak', 'able', 'dangerous']).describe('How they would do in a fight.'),
@@ -322,7 +336,8 @@ export const CharacterOut = z.object({
     text: z.string().describe('What it is and what it covers, in one or two short sentences: at most 160 characters.'),
     limit: z.string().describe('Its weakness or its price, in one sentence: at most 100 characters.'),
     rank: z.number().describe('1 to 3: how far it reaches as the story starts.'),
-    kinds: z.array(z.enum(GIFT_KINDS)).describe('One or two things it can do: damage (hurt someone), guard (shield oneself), stagger (make someone lose an action), dazzle (spoil someone’s attack), heal (mend oneself); or, for a power that works on other people’s powers, copy (take on someone’s power for a while) or steal (take it from them for a while).'),
+    kinds: z.array(z.enum(GIFT_KINDS)).describe('One or two things it can do: damage (hurt someone), guard (shield oneself), stagger (make someone lose an action), dazzle (spoil someone’s attack), heal (mend oneself); or, for a power that works on other people’s powers, copy (take on someone’s power for a while) or steal (take it from them for a while); or ward, only when the premise plainly asks for it (a body of smoke, blades pass through): ordinary blows and weapons do nothing to them, except from those who practise its way through.'),
+    through: z.string().nullable().describe('Only with a ward: the id of a discipline of this world whose practitioners get through it (as Haki gets through a body of smoke). Null when none does: the ward then only halves blows.'),
     moves: z.array(z.object({
       name: z.string(),
       text: z.string().describe('One line: what the character does.'),
@@ -379,6 +394,7 @@ export const ExpandOut = z.object({
     attitude: z.string().describe('How they take to a stranger, in one or two words.'),
     values: z.array(z.string()),
     bond: bondKind,
+    scale: z.enum(SCALES).nullable().describe('Only in a world with power scales: this person’s scale, when it is not ordinary. Null for most.'),
     fighter: z.enum(['no', 'weak', 'able', 'dangerous']),
     fights_at_range: z.boolean(),
     craft: z.object({
@@ -405,6 +421,7 @@ export const ExpandOut = z.object({
     obstacle: z.string(),
     if_ignored: z.string(),
     secret: z.string(),
+    news: z.string().nullable().describe('What people here would say once it has ended with nobody stepping in, one sentence as town talk. Null if nobody would hear of it.'),
   })).describe('One or two situations waiting here, tied to what is in motion in the world where that fits.'),
 });
 export type ExpandOut = z.infer<typeof ExpandOut>;
@@ -425,6 +442,7 @@ What makes a world good to play in:
 - It leaves room. Give situations, not solved plots. Secrets are for the narrator to reveal slowly.
 - It is consistent. Use the ids and names already given, exactly. Refer only to places and people that exist.
 - It is the player's. Follow their description and their answers even where you would have chosen otherwise, and do not add what they asked to leave out.
+- It can be shared. Other heroes may begin stories here later. Write the world, the map, what moves the world and people's cards, looks, secrets and wishes about the world and those people themselves, never about "you" or the protagonist; a person's tie to the protagonist (a sister, a debt, an old teacher) goes in their "tie" field alone.
 
 Ids are lower-case letters, digits and underscores. Never write game numbers (hit points, attributes, dice): describe, and the engine decides the numbers. Do not include real living people. Romance is only ever between people 18 or over, whatever the setting's customs: if the protagonist is to be under 18, nobody is written as a love of theirs or as drawn to them.`;
 
@@ -461,6 +479,7 @@ export function briefOf(input: BuildInput, answers: { question: string; answer: 
   return [
     from,
     input.source.text.trim(),
+    ...(lawsOf(input).length ? ['', lawsForBuilder(lawsOf(input))] : []),
     '',
     `WHO THEY WANT TO PLAY${input.name.trim() ? ` (named ${input.name.trim()})` : ''}`,
     input.premise.trim(),
@@ -468,6 +487,7 @@ export function briefOf(input: BuildInput, answers: { question: string; answer: 
     'THE TABLE',
     `${STYLE[t.style]} ${POWERS[t.powers]} Up to ${t.companions} companion${t.companions === 1 ? '' : 's'} may travel with the protagonist.`,
     `Romance: ${t.romance ? 'welcome when the player invites it' : 'none; keep warmth to friendship and loyalty'}. Violence: ${t.violence}.${t.leaveOut.trim() ? ` Leave out: ${t.leaveOut.trim()}.` : ''}`,
+    ...(cleanNotes(t.notes)?.story ? [`WHAT THE PLAYER WANTS FROM STORIES HERE (a wish, not an order: plant what it needs, the situations, people and secrets that could give it): ${cleanNotes(t.notes)!.story}`] : []),
     languageRule(t.language),
     ...(answers.length ? ['', 'WHAT THE PLAYER ANSWERED WHEN ASKED', ...answers.map((a) => `- ${a.question} ${a.answer}`)] : []),
   ].join('\n');
@@ -480,10 +500,10 @@ const traitNames = (kind: 'advantage' | 'disadvantage', powers: PowersMode = 'of
 const INSTRUCTIONS: Record<StepId, (input: BuildInput) => string> = {
   skeleton: () => 'STEP 1 OF 7: the map. First say how the people of this world are named: every name from here on, in every step, follows that. Then name the world, and lay out the whole of it as eight to twelve places (settlements, and the regions between them) with the ways between them. Choose where the story begins: the place that fits the character the player wants to play.',
   fronts: () => 'STEP 2 OF 7: what moves the world. Three or four things that are in motion whether or not the protagonist looks: each with a goal and what happens, stage by stage, if nobody stops it. The game moves these on as the story goes: for each stage say also what people would see or hear of it, which becomes the talk of the towns, or null when it happens out of sight. The player never sees this list; the narrator shows its effects.',
-  rules: (input) => `STEP 3 OF 7: the rules for this world. Say how capable a starting character is and${input.table.powers === 'focus' ? ' how high a path may start,' : ''} what the ordinary people are called.${input.table.powers === 'gift' ? ' Powers here are personal; if the setting also has powers that many people share and train (a sense, a fighting art, an energy many practise), write up to four as disciplines, and mark any that cannot be taught. Otherwise the list of disciplines is empty.' : ''} Name the money of this world (or say it has none). If other peoples live here that a character could belong to, describe up to three, each as one to three traits from these lists (the number is what the trait costs or gives back; an ancestry may cost at most 3).\nAdvantages: ${traitNames('advantage')}.\nDrawbacks: ${traitNames('disadvantage')}.`,
-  glossary: () => 'STEP 4 OF 7: what the narrator must always know. Write the short description of the world that will be in front of the narrator on every turn, and name the powers the protagonist will deal with.',
+  rules: (input) => `STEP 3 OF 7: the rules for this world. Say how capable a starting character is and${input.table.powers === 'focus' ? ' how high a path may start,' : ''} what the ordinary people are called.${input.table.powers === 'gift' ? ' Powers here are personal; if the setting also has powers that many people share and train (a sense, a fighting art, an energy many practise), write up to four as disciplines, and mark any that cannot be taught. Otherwise the list of disciplines is empty.' : ''} Name the money of this world (or say it has none). Where some beings are far beyond others, ten times over or more (gods, kaiju, mecha, a superhuman among ordinary people), give the world power scales; most worlds have none. If other peoples live here that a character could belong to, describe up to three, each as one to three traits from these lists (the number is what the trait costs or gives back; an ancestry may cost at most 3).\nAdvantages: ${traitNames('advantage')}.\nDrawbacks: ${traitNames('disadvantage')}.`,
+  glossary: () => 'STEP 4 OF 7: what the narrator must always know. Write the short description of the world that will be in front of the narrator on every turn, and name the powers the protagonist will deal with. Then copy out any laws the player’s text states, word for word.',
   start: () => 'STEP 5 OF 7: the starting area. Inside the place where the story begins, lay out eight to twelve places where the first sessions will be played, with the ways between them, and say where the first scene opens. A way that leads out of the starting place to another place on the map may be given too, by that place’s id.',
-  people: (input) => `STEP 6 OF 7: the people. Twelve to sixteen named people around the protagonist and the starting area, each in a place that exists, each wanting something. Name each one the way step 1 says the people of their place are named, no two alike. Their card is who they are and how they talk; how they look goes in "look" (and, for those at the protagonist's side or described by the player, in "appearance"): where the player described someone's looks, keep to it. ${NO_AGES_IN_TEXT} Include people who could become friends, rivals${input.table.romance ? ', loves (18 or over)' : ''} and enemies.${input.table.powers === 'focus' ? ' Two or three of them practise a path and could teach it to someone they came to trust: abilities are learned from people.' : ''}${input.table.powers === 'gift' ? ' Powers here are personal: give a power of their own to those the setting would give one (as many or as few as it has), and fill "power" for each of them; the game puts it on their card, so do not repeat it there. If the world has disciplines, two or three people practise one: fill "discipline" with its id, including someone who could teach it to the protagonist one day.' : ''}${input.table.companions > 0 ? ` At most ${input.table.companions} may start at the protagonist’s side; it is fine if none does.` : ' Nobody starts at the protagonist’s side.'} Then up to five groups of unnamed people who fill the places.`,
+  people: (input) => `STEP 6 OF 7: the people. Twelve to sixteen named people around the protagonist and the starting area, each in a place that exists, each wanting something. Name each one the way step 1 says the people of their place are named, no two alike. Their card is who they are and how they talk; how they look goes in "look" (and, for those at the protagonist's side or described by the player, in "appearance"): where the player described someone's looks, keep to it. ${NO_AGES_IN_TEXT} Include people who could become friends, rivals${input.table.romance ? ', loves (18 or over)' : ''} and enemies.${input.table.powers === 'focus' ? ' Two or three of them practise a path and could teach it to someone they came to trust: abilities are learned from people.' : ''}${input.table.powers === 'gift' ? ' Powers here are personal: give a power of their own to those the setting would give one (as many or as few as it has), and fill "power" for each of them; the game puts it on their card, so do not repeat it there. If the world has disciplines, two or three people practise one: fill "discipline" with its id, including someone who could teach it to the protagonist one day. Where a discipline is what gets through a power that turns blows aside (as Haki gets through a body of smoke), the most dangerous fighters practise it.' : ''}${input.table.companions > 0 ? ` At most ${input.table.companions} may start at the protagonist’s side; it is fine if none does.` : ' Nobody starts at the protagonist’s side.'} Then up to five groups of unnamed people who fill the places.`,
   seeds: (input) => 'STEP 7 OF 7: how it begins. Title the first story and its first chapter, say what the protagonist is trying to do as it opens and how the first scene opens, and plant five to seven situations near the starting place for the story to find. The world goes on without the protagonist: for each situation say what people would say once it has ended with nobody stepping in, and where a situation or a stage of what is in motion takes a named person away, say who and where to.' + (input.table.powers === 'gift' ? ' Powers here are personal: also place up to two items of power where the story can find them, each bound up with one of these situations or carried by a named person. Most worlds are better with one or two than with none, and the player should have to earn them.' : ''),
 };
 
@@ -505,7 +525,7 @@ function common(models: ModelChoice, maxTokens: number): Pick<MessageParams, 'mo
 
 /** What the demo builder is told, in place of reading the request. Never sent anywhere. */
 export interface ArchitectHints {
-  step: StepId | 'questions' | 'character' | 'expand' | 'notes' | 'digest';
+  step: StepId | 'questions' | 'character' | 'expand' | 'notes' | 'digest' | 'own';
   /** For 'notes' and 'digest': the text being read. */
   part?: string;
   /** For 'expand': the place being filled in, and the names already taken in the world. */
@@ -560,6 +580,7 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
   const text = [
     `THE WORLD: ${world.name}`,
     world.core,
+    ...(lawsOf(world).length ? [lawsForBuilder(lawsOf(world))] : []),
     ...(world.names ? [`How people are named here: ${world.names}`] : []),
     '',
     `WHO THE PLAYER WANTS TO PLAY${input.name.trim() ? ` (named ${input.name.trim()})` : ''}`,
@@ -574,6 +595,9 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
       : world.rules.powers === 'extreme' ? '- Powers here are schools, bought as advantages: the White School (light), the Black School (dark) and the Elemental School (fire, water, air, earth). Owning one is commanding everything in it. No paths, and no abilities to list.'
         : world.rules.powers === 'gift' ? `- Powers here are personal. If the premise gives the character a power, write it as "gift": its name, what it is, its weakness or price, a rank from 1 to ${GIFT_RANK_START} that costs 1 point a level, one or two kinds of thing it does in a fight, and at most one signature move for each rank (tier 1 or 2, never above the rank). The rank is how far the power reaches: 1 arm’s length, 2 one person or a room, 3 several people or a building. What the power does all the time in a fight belongs in the attributes and not in a move: a hardened body is armor, a blast thrown from afar is firepower, great strength is strength. Say under reasons, in "paths", why the power is written as it is. If the premise gives them no power, "gift" is null. No paths, and no abilities to list.`
           : '- This world has no powers: no paths, no abilities.',
+    ...(world.rules.powers === 'gift'
+      ? [`- A ward works from rank 2. Its way through ("through") is the id of one of this world's disciplines, ${(world.disciplines ?? []).length ? (world.disciplines ?? []).map((x) => `[${x.id}] ${x.name}`).join('; ') : 'of which it has none'}; or null, and the ward then only halves blows.`]
+      : []),
     `- A skill costs 2 points. Skills: ${SKILLS.join(', ')}.`,
     `- Advantages (cost in brackets): ${traitNames('advantage', world.rules.powers)}.`,
     `- Drawbacks (points given back in brackets): ${traitNames('disadvantage')}.`,
@@ -593,13 +617,28 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
 /** What filling in one place usually takes, in tokens: what is read and what is written (about 26 tokens of it for each person's age, height, build and temperament). */
 const EXPAND_TOKENS = { read: 2200, written: 1430 };
 
+/** What filling in a place reads: a world, its hero, the story's settings and day, and what the story has said so far, if any. */
+export interface ExpandContext {
+  world: World;
+  hero: { name: string; line: string };
+  settings: StorySettings;
+  day: number;
+  summary?: string;
+  events?: { placeId: string; text: string }[];
+}
+
 /**
  * Fill in a sketched place: one request, made the first time a story goes there. It is told the world
  * in brief, where the place lies, what is in motion there, who the protagonist is and what the story
  * has said so far, so that what it writes fits both the world and the story.
  */
 export function expandRequest(story: Story, placeId: string, models: ModelChoice): LlmRequest {
-  const w = story.world;
+  return expandRequestFor({ world: story.world, hero: story.protagonist, settings: story.settings, day: story.clock.day, summary: story.summary, events: story.events }, placeId, models);
+}
+
+/** The same, before a story exists: for a story that begins in a place still a sketch (a start of the player's own). */
+export function expandRequestFor(ctx: ExpandContext, placeId: string, models: ModelChoice): LlmRequest {
+  const w = ctx.world;
   const place = w.places[placeId];
   if (!place) throw new Error(`unknown place ${placeId}`);
   const line = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -610,12 +649,13 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
   }).filter(Boolean);
   const fronts = (w.fronts ?? []).filter((f) => f.touches.includes(placeId));
   const name = place.name.toLowerCase();
-  const said = story.events.filter((e) => e.placeId === placeId || e.text.toLowerCase().includes(name)).slice(-5).map((e) => e.text);
+  const said = (ctx.events ?? []).filter((e) => e.placeId === placeId || e.text.toLowerCase().includes(name)).slice(-5).map((e) => e.text);
   const taken = [...Object.values(w.people).map((p) => p.name), ...Object.values(w.places).map((p) => p.name)];
-  const s = story.settings;
+  const s = ctx.settings;
   const text = [
     `THE WORLD: ${w.name}`,
     line(w.core, 1500),
+    ...(lawsOf(w).length ? [lawsForBuilder(lawsOf(w))] : []),
     '',
     'THE MAP',
     ...top.map((p) => `[${p.id}] ${p.name}: ${line(p.brief, 140)}`),
@@ -624,8 +664,8 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
     ...(ways.length ? [`Ways from it: ${ways.join('; ')}.`] : []),
     ...(fronts.length ? ['In motion here:', ...fronts.map((f) => `- ${f.name}: ${line(f.goal, 180)} ${line(frontLine(f).slice(`IN MOTION ${f.name}. `.length), 320)}`)] : []),
     '',
-    `THE PROTAGONIST: ${story.protagonist.name}, ${story.protagonist.line}. They arrive here for the first time on day ${story.clock.day}.`,
-    ...(story.summary ? [`The story so far: ${line(story.summary, 500)}`] : []),
+    `THE PROTAGONIST: ${ctx.hero.name}, ${ctx.hero.line}. They arrive here for the first time on day ${ctx.day}.`,
+    ...(ctx.summary ? [`The story so far: ${line(ctx.summary, 500)}`] : []),
     ...(said.length ? ['What the story has already said about this place (keep to it):', ...said.map((t) => `- ${line(t, 200)}`)] : []),
     '',
     ...(w.names ? [`HOW PEOPLE ARE NAMED IN THIS WORLD: ${line(w.names, 900)}`] : []),
@@ -633,9 +673,12 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
     '',
     `FILL IT IN. Until now ${place.name} was one line on the map. Write what the narrator needs for the story to be played here: what it is like to arrive, four to six places inside it with the ways between them, three to five named people who live or work here and want something, up to two groups of unnamed people, and one or two situations waiting. Name the people ${w.names ? 'as HOW PEOPLE ARE NAMED says the people of this place are named' : 'the way the people of this world, and of this place in it, are named'}. People met on arrival are placed at [${place.id}] itself; the others in one of the places you make. ${NO_AGES_IN_TEXT} Keep it consistent with the world and with what is in motion here. It is a place people live in, not a stage set for the protagonist.`,
     ...(w.rules.powers === 'gift' ? ['Powers in this world are personal: where the setting would give one of these people a power of their own, fill "power" for them; the game puts it on their card, so do not repeat it there.'] : []),
+    ...scalesForBuilder(w),
     // The world's disciplines, by id, for someone here who practises one.
     ...(w.rules.powers === 'gift' && w.disciplines?.length ? [`Disciplines of this world: ${w.disciplines.map((d) => `[${d.id}] ${d.name}`).join(', ')}. Fill "discipline" with the id for someone here who practises one; most people practise none.`] : []),
     `Romance: ${s.romance ? 'welcome when the player invites it' : 'none'}. Violence: ${s.violence}.${s.leaveOut.trim() ? ` Leave out: ${s.leaveOut.trim()}.` : ''} ${languageRule(s.language)}`,
+    // What the player wants from the story (decision 110): what is written here may serve it, as a wish.
+    ...(cleanNotes(s.notes)?.story ? [`WHAT THE PLAYER WANTS FROM THIS STORY (a wish, not an order): ${cleanNotes(s.notes)!.story}`] : []),
   ].join('\n');
   return {
     role: 'architect',
@@ -643,7 +686,7 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
     schema: ExpandOut,
     architect: {
       step: 'expand',
-      input: { source: { kind: 'description', text: '' }, premise: story.protagonist.line, name: story.protagonist.name, table: { style: s.style, powers: w.rules.powers, companions: s.companions, romance: s.romance, violence: s.violence, leaveOut: s.leaveOut, language: s.language, narration: s.narration } },
+      input: { source: { kind: 'description', text: '' }, premise: ctx.hero.line, name: ctx.hero.name, table: { style: s.style, powers: w.rules.powers, companions: s.companions, romance: s.romance, violence: s.violence, leaveOut: s.leaveOut, language: s.language, narration: s.narration } },
       done: {},
       place: { id: place.id, name: place.name, kind: place.kind, taken: [...Object.keys(w.places), ...Object.keys(w.people)] },
     },
@@ -654,6 +697,115 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
 export function estimateExpand(models: ModelChoice): number {
   const m = modelInfo(models.architect ?? models.narrator);
   return (EXPAND_TOKENS.read * m.input + (EXPAND_TOKENS.written + (m.thinkingOff ? 0 : 500)) * m.output) / 1_000_000;
+}
+
+// ---------- A start of the player's own (decision 111) ----------
+
+/** How well a hero and someone know each other at the start, as a stage word: the code makes it a bond (decision 33). */
+const knowing = z.enum(['acquaintance', 'friendly', 'trusted', 'close']);
+
+/** A start of the player's own: where and how a new hero's story begins in a world others have played. */
+export const OwnStartOut = z.object({
+  start: z.string().describe('Where the story begins: the id of a settlement, or of a place inside one, from THE MAP. Never a region or the world itself.'),
+  hour: z.number().describe('The hour the first scene opens, 0 to 23.'),
+  title: z.string().describe('A title for this story, two to five words.'),
+  chapter: z.string().describe('A title for its first chapter, a few words.'),
+  opening: z.string().describe('How the first scene opens, for the narrator, in two or three sentences: where the hero is, why they are there today, and what is going on around them. Nothing has happened to them yet.'),
+  urgent: z.boolean().describe('True only when the premise asks to begin in an emergency the hero must answer at once (an attack under way, a fire).'),
+  thread: z.string().nullable().describe('What the hero sets out to do, in one sentence: the story’s main thread. Null when the player would rather wander, or the premise gives no goal.'),
+  factions: z.array(z.object({ id: z.string(), standing: z.string().describe('One or two words: "unknown", "in good standing", "wanted".') })).describe('How this hero stands with each of the POWERS at the start.'),
+  known: z.array(z.object({
+    id: z.string().describe('The id of someone in PEOPLE.'),
+    stage: knowing,
+    kind: bondKind,
+    attitude: z.string().describe('How they feel about the hero now, in one or two words.'),
+    why: z.string().nullable(),
+    travels_with_you: z.boolean().describe('True only for someone who starts the story at the hero’s side.'),
+  })).describe('Up to five people of PEOPLE the hero already knows, only as the premise says or plainly implies. A hero new to a place knows few or none.'),
+  people: z.array(ExpandOut.shape.people.element.extend({
+    tie: z.string().describe('How they are tied to the hero, from the hero’s side, in a few words: "your sister", "your old teacher".'),
+    stage: knowing,
+    travels_with_you: z.boolean(),
+  })).describe('Up to three new people the premise ties the hero to (family, a teacher, a rival), each at the start (its id) or another place of THE MAP. None when the premise names nobody.'),
+  situations: z.array(ExpandOut.shape.seeds.element).describe('Up to three situations near the new start for the story to find, tied to what is in motion where that fits, each with what people would say once it ends with nobody stepping in.'),
+  fronts: z.array(z.string()).describe('The ids of things IN MOTION that also touch the new start.'),
+});
+export type OwnStartOut = z.infer<typeof OwnStartOut>;
+
+/** What a start of the player's own is told of the new hero: who they are, their age when it is known, their sheet and their power scale. */
+export interface OwnHero { name: string; line: string; about: string; premise: string; age?: number | null; draft?: CharacterDraft; scale?: Scale }
+
+/** For a request that writes people into a world with power scales (decision 112): which there are, and that most people are ordinary. */
+function scalesForBuilder(w: World): string[] {
+  const top = w.rules.scales?.highest;
+  return top ? [`POWER SCALES in this world: from Ordinary up to ${SCALE_NAME[top]}, each ten times the one before. Give someone a scale only when they are plainly far beyond ordinary people; most people are ordinary.`] : [];
+}
+
+/** A hero's sheet in a line, for a request that writes their start: what they are good at and their power. */
+function sheetOf(d: CharacterDraft): string {
+  const a = d.attributes;
+  const gift = d.gift ? `; their power: ${d.gift.name}, rank ${d.gift.rank} (${d.gift.text})` : '';
+  return `Strength ${a.strength}, Skill ${a.skill}, Resistance ${a.resistance}, Armor ${a.armor}, Firepower ${a.firepower} (0 is an ordinary person, 5 the best)${d.skills.length ? `; skills: ${d.skills.join(', ')}` : ''}${gift}.`;
+}
+
+/** What a start of the player's own usually takes, in tokens: the world in brief read, the start written. */
+const OWN_TOKENS = { read: 5000, written: 2000 };
+
+/**
+ * A start of the player's own (decision 111): one request on the builder's model. It reads the world in brief (the
+ * core, the laws, the map one line a place, the powers, what is in motion, the people one line each) with the new
+ * hero, the player's own words and what they want from the story, and writes where the story begins and how. The
+ * world given is the clean copy a stranger would find (stranger.ts): nobody knows the hero yet.
+ */
+export function ownStartRequest(world: World, hero: OwnHero, settings: StorySettings, models: ModelChoice): LlmRequest {
+  const w = world;
+  const line = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+  const places = Object.values(w.places).filter((p) => p.kind !== 'world' && p.kind !== 'room').slice(0, 80);
+  const named = Object.values(w.people).filter((p) => p.count === 1 && p.tier !== 'extra' && !p.away).slice(0, 50);
+  const wish = cleanNotes(settings.notes)?.story;
+  const text = [
+    `THE WORLD: ${w.name}`,
+    line(w.core, 1500),
+    ...(lawsOf(w).length ? [lawsForBuilder(lawsOf(w))] : []),
+    ...(w.names ? [`How people are named here: ${line(w.names, 600)}`] : []),
+    '',
+    'THE MAP, one line a place ("in" names the place it is inside):',
+    ...places.map((p) => `[${p.id}] ${p.name}, a ${p.kind}${p.parent && w.places[p.parent] && w.places[p.parent]!.kind !== 'world' ? ` in [${p.parent}]` : ''}: ${line(p.brief, 110)}`),
+    '',
+    `POWERS: ${w.factions.map((f) => `[${f.id}] ${f.name}`).join('; ') || 'none'}`,
+    ...scalesForBuilder(w),
+    ...((w.fronts ?? []).length ? ['IN MOTION:', ...(w.fronts ?? []).map((f) => `[${f.id}] ${f.name}: ${line(f.goal, 140)}`)] : []),
+    '',
+    'PEOPLE, one line each:',
+    ...named.map((p) => `[${p.id}] ${p.name}, ${line(p.role, 60)}, at [${p.placeId}]`),
+    '',
+    `THE NEW HERO: ${hero.name}, ${hero.line}.${typeof hero.age === 'number' ? ` Age ${hero.age}${hero.age < 18 ? ': under 18, so nobody is written as a love of theirs or as drawn to them' : ''}.` : ''}${hero.scale && hero.scale !== 'ordinary' ? ` Power scale: ${SCALE_NAME[hero.scale]}.` : ''}`,
+    ...(hero.draft ? [`Their sheet: ${sheetOf(hero.draft)}`] : []),
+    ...(hero.about.trim() ? [`Who they are: ${line(hero.about.trim(), 400)}`] : []),
+    ...(hero.premise.trim() ? [`The player's own words on who they play: ${line(hero.premise.trim(), 1200)}`] : []),
+    ...(wish ? [`WHAT THE PLAYER WANTS FROM THIS STORY (a wish, not an order): ${wish}`] : []),
+    `THE TABLE: ${STYLE[settings.style]} Up to ${settings.companions} companion${settings.companions === 1 ? '' : 's'} may start at the hero's side. Romance: ${settings.romance ? 'welcome when the player invites it' : 'none'}. Violence: ${settings.violence}.${settings.leaveOut.trim() ? ` Leave out: ${settings.leaveOut.trim()}.` : ''}`,
+    languageRule(settings.language),
+    '',
+    `BEGIN THEIR STORY. Others have played in this world; this hero is new to it, and begins where and how the player's words say. Choose where they begin: a settlement, or a place inside one, from THE MAP, never a region or the world itself; where the premise names no place, the one that suits it best. Say who in PEOPLE they already know, only as the premise says or plainly implies, and who starts at their side. Add up to three new people the premise ties them to, and up to three situations near the start for the story to find. Use the ids given, exactly; anything new gets an id of its own. ${NO_AGES_IN_TEXT}`,
+  ].join('\n');
+  return {
+    role: 'architect',
+    params: { ...common(models, OWN_TOKENS.written * 2), messages: [user(text)] },
+    schema: OwnStartOut,
+    architect: {
+      step: 'own',
+      input: { source: { kind: 'description', text: '' }, premise: hero.premise || hero.line, name: hero.name, table: { style: settings.style, powers: w.rules.powers, companions: settings.companions, romance: settings.romance, violence: settings.violence, leaveOut: settings.leaveOut, language: settings.language, narration: settings.narration } },
+      done: {},
+      world: w,
+    },
+  };
+}
+
+/** What a start of the player's own is expected to cost with these models, in dollars (without a place filled in). */
+export function estimateOwnStart(models: ModelChoice): number {
+  const m = modelInfo(models.architect ?? models.narrator);
+  return (OWN_TOKENS.read * m.input + (OWN_TOKENS.written + (m.thinkingOff ? 0 : 500)) * m.output) / 1_000_000;
 }
 
 /** What a build is expected to cost with these models: a typical figure and a range, in dollars. Shown before anything is spent. */

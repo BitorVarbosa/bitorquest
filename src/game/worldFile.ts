@@ -4,6 +4,9 @@
 // must pass the same check as every other world before it is put in the library.
 import { t } from '../i18n';
 import { tidyDetails } from './details';
+import { cleanLaws } from './laws';
+import { holdScales } from './scales';
+import { cleanNotes } from './telling';
 import { SaveError } from './save';
 import type { StorySettings, World, WorldTemplate } from './types';
 import { checkWorld } from './world';
@@ -17,7 +20,9 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T
 
 /** The world as the text of a file. Nothing about the player is in it: no key, no stories, no spending. */
 export function worldToFile(template: WorldTemplate, now: number): string {
-  return JSON.stringify({ format: WORLD_FILE_FORMAT, version: WORLD_FILE_VERSION, exported: now, world: template });
+  // A writing sample is someone's text, kept on the player's device: a world never carries one (decision 110).
+  const { sample: _sample, ...table } = template.table as WorldTemplate['table'] & { sample?: unknown };
+  return JSON.stringify({ format: WORLD_FILE_FORMAT, version: WORLD_FILE_VERSION, exported: now, world: { ...template, table } });
 }
 
 /** Read a world file. Throws SaveError, with the reason in words (the interface language: the player is shown it), when it cannot be used. */
@@ -44,6 +49,11 @@ export function worldFromFile(file: string): WorldTemplate {
   if (!Array.isArray(w.factions)) w.factions = [];
   if (typeof w.accent !== 'string' || !/^#[0-9a-f]{6}$/i.test(w.accent)) w.accent = '#8a97a8'; // a colour is drawn straight into styles: only a plain one is taken
   if (typeof w.pitch !== 'string') w.pitch = '';
+  // What reaches the narrator every turn is held to its length and shape: the core as a built world's is, the laws by laws.ts.
+  w.core = (w.core as string).slice(0, 1500);
+  if (w.laws !== undefined) { const laws = cleanLaws(w.laws); if (laws.length) w.laws = laws; else delete w.laws; }
+  // Power scales are read into fights, cards and the library's sheet: held to the ones there are, and to the world's highest.
+  holdScales(w as unknown as World);
   let found: string[];
   try { found = checkWorld(w as unknown as World); } catch { throw new SaveError('damaged', t('That world file is incomplete.')); }
   if (found.length) throw new SaveError('damaged', t('That world cannot be used: {problem}.', { problem: found[0] ?? '' }));
@@ -60,6 +70,7 @@ export function worldFromFile(file: string): WorldTemplate {
     language: oneOf(table.language, ['en', 'pt'] as const, 'en'),
     companions: typeof table.companions === 'number' ? Math.max(0, Math.min(3, Math.round(table.companions))) : 2,
     suggestions: table.suggestions !== false,
+    ...(cleanNotes(table.notes) ? { notes: cleanNotes(table.notes)! } : {}),
   };
   const hour = typeof opening.hour === 'number' && Number.isFinite(opening.hour) ? Math.max(0, Math.min(23, Math.round(opening.hour))) : 9;
   return {

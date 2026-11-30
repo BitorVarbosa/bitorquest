@@ -53,4 +53,6 @@ export default {
   'This cannot be undone. Export it first if you may want it back.': 'Isto não pode ser desfeito. Exporte antes, se houver chance de querer de volta.',
   'Delete': 'Apagar',
   'Keep it': 'Manter',
+  '{n} turn played. Choose the scene in the journal; until your next turn, going back can be undone.': '{n} turno jogado. Escolha a cena no diário; até o seu próximo turno, dá para desfazer a volta.',
+  '{n} turns played. Choose the scene in the journal; until your next turn, going back can be undone.': '{n} turnos jogados. Escolha a cena no diário; até o seu próximo turno, dá para desfazer a volta.',
 } satisfies Record<string, string>;

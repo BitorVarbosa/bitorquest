@@ -6,13 +6,15 @@
 // screen, so leaving the screen does not stop it, and a draft is saved after every step.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { POWER_LEVELS, levelName } from '../../engine';
-import { BUILD_STEPS, estimateBuild, type BuildInput, type StepId, type WorldBuilder } from '../../game/builder';
+import { BUILD_STEPS, draftLaws, estimateBuild, type BuildInput, type StepId, type WorldBuilder } from '../../game/builder';
 import { docRead, estimateReading, type DocState } from '../../game/ingest';
 import { modelInfo } from '../../game/llm/models';
 import { countsOf } from '../../game/world';
 import { m, num, t, tn } from '../../i18n';
 import { useApp } from '../app';
 import { ENDING_DEFAULT, EndingChoice } from '../components/Ending';
+import { LawsEditor, LawsHelp } from '../components/Laws';
+import { WorldWishes } from '../components/Telling';
 import { STARTS, rollStart } from '../starts';
 import { DOC_ACCEPT, openDocument } from '../documents';
 import type { IconName } from '../icons';
@@ -33,7 +35,7 @@ const PREMISE_MAX = 4000;
 const STYLES = {
   story: { name: m('Story'), text: m('Defeat is a setback, never the end. Destiny points are generous. A failed roll becomes a success at a cost.') },
   adventure: { name: m('Adventure'), text: m('A death test is softened once per chapter. A few destiny points per chapter. Failure leaves a way forward.') },
-  brutal: { name: m('Brutal'), text: m('Death is permanent. No destiny points. No rewinding.') },
+  brutal: { name: m('Brutal'), text: m('Death is permanent. No destiny points. Going back is still there, to use or not.') },
 } as const;
 const POWERS = {
   off: { name: m('Off ((powers))'), text: m('No powers. People get by on skill, gear and nerve.') },
@@ -84,6 +86,8 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
   const [input, setInput] = useState<BuildInput>(() => (draft ? structuredClone(draft.input) : blankInput(a.settings.language)));
   const [other, setOther] = useState<Record<string, boolean>>({});
   const [spoilers, setSpoilers] = useState(false);
+  /** The core, what the narrator is always told of the world, shown beside the laws: a spoiler of its own. */
+  const [core, setCore] = useState(false);
   const [again, setAgain] = useState<StepId | null>(null);
   // A document chosen in this visit: its text was taken out of the file on this device and waits here until the draft takes it.
   const [picked, setPicked] = useState<DocState | null>(null);
@@ -270,6 +274,13 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                   <p className="help">{t('The world builder works from what its model already knows of the setting. Say which era or version you mean if it matters; it can also ask.')}</p>
                 </div>
               )}
+              {/* Laws (decision 109): the player's own words, kept apart and sent word for word, so that none is lost on the way. */}
+              <div className="f">
+                <span className="label" id="wn-laws">{t('Laws')} <span className="t-2">· {t('optional')}</span></span>
+                <p className="help">{t('What is always true here, word for word. The narrator is given them exactly as you write them, with every turn of every story in this world. Laws you wrote in the description are found when the world is built, and you can look them over before you accept it.')}</p>
+                <LawsEditor laws={input.laws ?? []} onChange={(laws) => set({ laws })} />
+                <LawsHelp />
+              </div>
             </div>
             <aside className="card wn-side">
               <div className="card-h"><span className="card-t"><Icon name="info" size={16} />{t('How it works')}</span></div>
@@ -379,6 +390,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                   <input className="input" id="wn-leave" type="text" maxLength={200} placeholder={t('For example: spiders, harm to animals')} autoComplete="off" value={input.table.leaveOut} onChange={(e) => setTable({ leaveOut: e.target.value })} />
                   <p className="help">{t('Anything the story should never include, in your own words.')}</p>
                 </div>
+                <WorldWishes notes={input.table.notes} romance={input.table.romance} onChange={(notes) => setTable({ notes })} />
               </div>
               <div className="card wn-set">
                 <div className="card-h"><span className="card-t"><Icon name="story" size={16} />{t('Narration')}</span></div>
@@ -604,6 +616,24 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                 </section>
 
                 <section className="sec">
+                  <div className="sec-h"><h2>{t('Laws of this world')}</h2></div>
+                  <div className="card stack">
+                    <p className="t-sm t-2">{t('Always true here, for everyone, and given to the narrator word for word with every turn: those you wrote, and those found in your description. Change them freely: nothing is built again.')}</p>
+                    <LawsEditor laws={draftLaws(draft)} disabled={builder.busy} onChange={(laws) => builder.setLaws(laws)} />
+                    <LawsHelp />
+                    {core ? (
+                      <div className="stack-s">
+                        <p className="label">{t('What the narrator is always told of this world')}</p>
+                        <p className="t-sm wn-core">{world.core}</p>
+                        <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(false)}><Icon name="eye-off" size={16} />{t('Hide again')}</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(true)}><Icon name="eye" size={16} />{t('Show what the narrator is told (spoilers)')}</button>
+                    )}
+                  </div>
+                </section>
+
+                <section className="sec">
                   <div className="sec-h"><h2>{t('Regions · {n}', { n: sk.regions.length })}</h2>{acts('skeleton')}</div>
                   <ul className="card card-flush wn-regions">
                     {[...sk.regions].sort((x, y) => Number(y.id === sk.start) - Number(x.id === sk.start)).map((r) => (
@@ -696,7 +726,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
 
                 <div className="alert">
                   <Icon name="lock" />
-                  <div><b>{t('An accepted world never changes.')}</b><p>{t('Each story works on its own copy, so you can start as many stories here as you like and none of them touches the world.')}</p></div>
+                  <div><b>{t('An accepted world never changes, but for its laws.')}</b><p>{t('Each story works on its own copy, so you can start as many stories here as you like and none of them touches the world. Its laws can be changed on its card in your library, for the stories begun afterwards.')}</p></div>
                 </div>
               </div>
             </div>

@@ -6,7 +6,8 @@
 // those words), a few hundred times each, and puts the result into words that match the "Fights:" word on
 // every card. The dice are its own, seeded from the hero's numbers: never the story's (decisions 27 and
 // 48), and the same sheet always gives the same words. Worked out again only when the numbers change.
-import { abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant } from '../engine';
+import { WARD_RANK, abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant } from '../engine';
+import { SCALE_STEP } from './scales';
 import { fightStats, type FighterLevel } from './world';
 import type { Story } from './types';
 
@@ -32,7 +33,21 @@ export function heroFighter(story: Story, full = false): NewCombatant {
     costs: Object.fromEntries(command.map((a) => [a.id, abilityCost(a, mode)])),
     // The moves of a gift are not in the library: the fighter carries what each one is.
     ...(moves.length ? { own: Object.fromEntries(moves.map((a) => [a.id, a])) } : {}),
+    // Their power scale (decision 112), their ward if their power has one, and the disciplines they practise (a way through someone else's).
+    ...(p.scale ? { scale: SCALE_STEP[p.scale] } : {}),
+    ...(heroWard(story) ? { ward: heroWard(story)! } : {}),
+    ...((s.arts ?? []).some((a) => a.source === 'taught') ? { trains: (s.arts ?? []).filter((a) => a.source === 'taught').map((a) => a.id) } : {}),
   };
+}
+
+/**
+ * The protagonist's ward (decision 112): their own power's, from rank 2, in a world of gifts, with its way through when
+ * that is a discipline of the world (else it only halves). Null when they have none that works.
+ */
+export function heroWard(story: Story): { through: string | null } | null {
+  const g = story.protagonist.sheet.gift;
+  if (story.world.rules.powers !== 'gift' || !g || !g.kinds.includes('ward') || g.rank < WARD_RANK) return null;
+  return { through: g.through && (story.world.disciplines ?? []).some((d) => d.id === g.through) ? g.through : null };
 }
 
 /** The fighters the hero is measured against, in the words the cards use. */
@@ -71,7 +86,8 @@ export function standingLine(story: Story): string {
   const had = known.get(key);
   if (had !== undefined) return had;
   const words = MEASURED.map((level) => {
-    const foe: NewCombatant = { id: `measure_${level}`, name: level, side: 'foe', ...fightStats(level) };
+    // Of the hero's own scale: a card names a scale only where it differs from the hero's (cards.ts fightsLine).
+    const foe: NewCombatant = { id: `measure_${level}`, name: level, side: 'foe', ...fightStats(level), ...(hero.scale ? { scale: hero.scale } : {}) };
     return standingWords(winChance([hero, foe], makeRng(hashOf(`${key}|${level}`)), RUNS));
   });
   const line = `STANDING one against one, by "Fights:": weak, ${words[0]}; able, ${words[1]}; dangerous, ${words[2]}.`;

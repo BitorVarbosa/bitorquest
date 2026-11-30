@@ -195,18 +195,11 @@ export function Home() {
               <Icon name="copy" className="t-2" />
               <span className="grow"><span className="row-t">{t('Duplicate')}</span><span className="row-s">{t('Play another way from this point. The copy is a story of its own.')}</span></span>
             </button>
-            {manage.data.settings.style === 'brutal' ? (
-              <div className="row is-off">
-                <Icon name="rewind" className="t-2" />
-                <span className="grow"><span className="row-t">{t('Rewind to an earlier scene')}</span><span className="row-s">{t('Not in this story: it is played in the Brutal style, where what happened stays.')}</span></span>
-              </div>
-            ) : (
-              <button className="row" onClick={() => open(manage.id, 'journal/story')}>
-                <Icon name="rewind" className="t-2" />
-                <span className="grow"><span className="row-t">{t('Rewind to an earlier scene')}</span><span className="row-s">{tn(manage.turns, '{n} turn played. Choose the scene in the journal; the turns after it are kept as a copy.', '{n} turns played. Choose the scene in the journal; the turns after it are kept as a copy.')}</span></span>
-                <Icon name="right" size={18} className="t-2" />
-              </button>
-            )}
+            <button className="row" onClick={() => open(manage.id, 'journal/story')}>
+              <Icon name="rewind" className="t-2" />
+              <span className="grow"><span className="row-t">{t('Rewind to an earlier scene')}</span><span className="row-s">{tn(manage.turns, '{n} turn played. Choose the scene in the journal; until your next turn, going back can be undone.', '{n} turns played. Choose the scene in the journal; until your next turn, going back can be undone.')}</span></span>
+              <Icon name="right" size={18} className="t-2" />
+            </button>
             <button className="row" onClick={() => void downloadBook(manage.id, manage.title)}>
               <Icon name="journal" className="t-2" />
               <span className="grow"><span className="row-t">{t('Read it as a book')}</span><span className="row-s">{t('The whole story as one page to read or print, saved as a file.')}</span></span>

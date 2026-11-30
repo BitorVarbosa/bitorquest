@@ -224,9 +224,9 @@ function StorySoFar({ session, story, now, charged, estimated }: { session: Sess
   const rewind = async () => {
     if (!asking) return;
     setWorking(true);
-    const kept = await a.rewindStory(asking.point.keep);
+    const done = await a.goBack(asking.point.keep);
     setWorking(false);
-    if (kept) { setAsking(null); go('play'); } else setFailed(true);
+    if (done) { setAsking(null); go('play'); } else setFailed(true);
   };
   const place = (id: string) => story.world.places[id]?.name ?? t('Somewhere');
   const ended = story.scenes.filter((sc) => sc.ended && sc.summary).reverse();
@@ -340,22 +340,19 @@ function StorySoFar({ session, story, now, charged, estimated }: { session: Sess
 
         <section className="sec">
           <div className="sec-h"><h2>{t('Going back')}</h2></div>
-          {!session.canRewind ? (
-            <div className="alert"><Icon name="lock" /><div><b>{t('No rewinding in this story')}</b><p>{t('It is played in the Brutal style: what happened stays.')}</p></div></div>
-          ) : (
-            <div className="alert">
-              <Icon name="rewind" />
-              <div>
-                <b>{t('Rewinding is allowed in this story')}</b>
-                <p>
-                  {points.size > 0
-                    ? t('You can go back to the start of any scene marked “Rewind to here”. The turns after it are kept as a separate copy.')
-                    : t('You can go back to the start of a scene once a turn has been played in it. The turns after it are kept as a separate copy.')}
-                  {story.rewindFloor > 0 && story.scenes.some((sc) => sc.ended && !points.has(sc.id)) && ` ${t('Scenes from before this story could be rewound have no such mark.')}`}
-                </p>
-              </div>
+          <div className="alert">
+            <Icon name="rewind" />
+            <div>
+              <b>{t('You can go back, in any style')}</b>
+              <p>
+                {points.size > 0
+                  ? t('Go back to the start of any scene marked “Rewind to here”, or to before any passage on the story page, under More. The same dice come back.')
+                  : t('You can go back to the start of a scene once a turn has been played in it, or to before any passage on the story page, under More. The same dice come back.')}
+                {' '}{t('Until your next turn, “Undo going back” puts everything back as it was.')}
+                {story.rewindFloor > 0 && story.scenes.some((sc) => sc.ended && !points.has(sc.id)) && ` ${t('Scenes from before this story could be rewound have no such mark.')}`}
+              </p>
             </div>
-          )}
+          </div>
         </section>
       </div>
 
@@ -371,7 +368,7 @@ function StorySoFar({ session, story, now, charged, estimated }: { session: Sess
           </p>
           <div className="alert alert-ok">
             <Icon name="ok-circle" />
-            <div><b>{t('Nothing is lost')}</b><p>{t('The story as it is now, with every turn after that point, is kept as a separate copy in your stories. Rewinding costs nothing.')}</p></div>
+            <div><b>{t('You can undo it')}</b><p>{t('Until your next turn, “Undo going back” on the story page puts the story back as it is now. Going back costs nothing.')}</p></div>
           </div>
           {failed && <div className="alert alert-err" role="alert"><Icon name="warn" /><div><b>{t('The story could not be taken back')}</b><p>{t('Nothing was changed. An earlier scene may be missing from this device’s storage.')}</p></div></div>}
         </Modal>

@@ -278,4 +278,13 @@ export default {
   'NanoGPT rejected the request.': 'A NanoGPT recusou o pedido.',
   'The request did not reach NanoGPT.': 'O pedido não chegou à NanoGPT.',
   'NanoGPT sent an empty answer.': 'A NanoGPT enviou uma resposta vazia.',
+  'Write the law first.': 'Escreva a lei primeiro.',
+  'This story has {n} laws already: let one go first, in its settings.': 'Esta história já tem {n} leis: deixe uma de lado primeiro, nas configurações dela.',
+  'There is nothing in this scene to write up yet.': 'Ainda não há nada nesta cena para registrar.',
+  'This turn cannot be told again now.': 'Este turno não pode ser contado de novo agora.',
+  'Far beyond you in power: {names}. This fight cannot be won: find another way.': 'Muito acima de você em poder: {names}. Esta luta não pode ser vencida: encontre outro caminho.',
+  'Far beyond you in power: {names}. No fight: one blow lands, your ward turns it aside, and you get away.': 'Muito acima de você em poder: {names}. Sem luta: um golpe acerta, a sua proteção o desvia, e você escapa.',
+  'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit point.': 'Muito acima de você em poder: {names}. Sem luta: um golpe acerta e você escapa, −{n} ponto de vida.',
+  'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit points.': 'Muito acima de você em poder: {names}. Sem luta: um golpe acerta e você escapa, −{n} pontos de vida.',
+  'Far beyond you in power: {names}. No fight: one blow lands and you get away, at the end of your strength: rest before anything like this again.': 'Muito acima de você em poder: {names}. Sem luta: um golpe acerta e você escapa, no limite das suas forças: descanse antes de qualquer coisa assim de novo.',
 } satisfies Record<string, string>;

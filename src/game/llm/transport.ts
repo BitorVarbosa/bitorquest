@@ -49,6 +49,8 @@ export interface MockHints {
   epilogue?: boolean;
   /** Texts of a world that spoke of its first hero are being rewritten for a stranger (stranger.ts). */
   rewrite?: { key: string; text: string }[];
+  /** The laws are being looked for in a world's description, beside the summary the narrator is given (findLaws.ts). */
+  findLaws?: { description: string; core: string };
   /** Another take of a turn: how many tellings it has had. The demo narrator writes something else for each. */
   take?: number;
   /** What is under way that takes several efforts, by its label, or null. */
@@ -60,6 +62,12 @@ export interface MockHints {
   held: string | null;
   turn: number;
 }
+
+/** The hints of a request that is not a turn (a rewrite, finding laws), for the demo transport to add to. */
+export const NO_TURN: MockHints = {
+  you: '', input: '', place: '', opening: false, outcome: null, checkLabel: null, cast: [], exits: [], abilities: [], attemptable: [], teachable: [], threads: [],
+  fight: null, fightOver: null, moment: null, aside: false, clarified: false, movedTo: null, held: null, turn: 0,
+};
 
 export interface LlmRequest {
   role: Role;

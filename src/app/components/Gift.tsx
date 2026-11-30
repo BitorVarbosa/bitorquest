@@ -15,6 +15,7 @@ export const KIND_INFO: Record<GiftKind, { name: string; text: string }> = {
   heal: { name: m('Heal'), text: m('Gives you hit points back.') },
   copy: { name: m('Copy'), text: m('Takes on the power of someone near you, until the scene ends. A test each time.') },
   steal: { name: m('Steal'), text: m('Takes someone’s power from them, and you hold it until the scene ends. A test each time.') },
+  ward: { name: m('Ward'), text: m('Ordinary blows and weapons do nothing to you, except from those who practise its way through; with none, they do half. Works from rank 2.') },
 };
 
 /** What an effect does in a fight, in words, with the number the rules give it. */
@@ -88,9 +89,11 @@ export function KindChips({ kinds, onToggle }: { kinds: GiftKind[]; onToggle: (k
 }
 
 /** What a power is, in the player's words: its name, what it covers, its limit, and its kinds. `prefix` keeps the ids apart when two forms are on a page. */
-export function GiftFields({ gift, prefix, onChange, onToggleKind }: {
-  gift: Pick<Gift, 'name' | 'text' | 'limit' | 'kinds'>; prefix: string;
-  onChange: (patch: Partial<Pick<Gift, 'name' | 'text' | 'limit'>>) => void; onToggleKind: (kind: GiftKind) => void;
+export function GiftFields({ gift, prefix, onChange, onToggleKind, disciplines = [] }: {
+  gift: Pick<Gift, 'name' | 'text' | 'limit' | 'kinds' | 'through'>; prefix: string;
+  onChange: (patch: Partial<Pick<Gift, 'name' | 'text' | 'limit' | 'through'>>) => void; onToggleKind: (kind: GiftKind) => void;
+  /** The world's disciplines: one of them may be a ward's way through. */
+  disciplines?: { id: string; name: string }[];
 }) {
   return (
     <>
@@ -109,6 +112,16 @@ export function GiftFields({ gift, prefix, onChange, onToggleKind }: {
         <p className="help">{t('A weakness, or what it costs you. The narrator makes it matter.')}</p>
       </div>
       <KindChips kinds={gift.kinds} onToggle={onToggleKind} />
+      {gift.kinds.includes('ward') && (
+        <div className="f">
+          <label className="label" htmlFor={`${prefix}-through`}>{t('What gets through the ward')}</label>
+          <select className="input" id={`${prefix}-through`} value={gift.through ?? ''} onChange={(e) => onChange({ through: e.target.value || undefined })}>
+            <option value="">{t('Nothing: it only halves blows')}</option>
+            {disciplines.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <p className="help">{t('Those who practise it hit you as anyone hits anyone. Powers always get through.')}</p>
+        </div>
+      )}
     </>
   );
 }

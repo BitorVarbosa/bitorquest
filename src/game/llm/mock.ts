@@ -12,7 +12,7 @@
 // per token) and are labelled as such wherever they are shown.
 import type Anthropic from '@anthropic-ai/sdk';
 import { approxTokens } from '../cards';
-import { mockArchitect } from './mockArchitect';
+import { lawsInWords, mockArchitect } from './mockArchitect';
 import { serviceOf, type TokenUsage } from './models';
 import type { EpilogueOut, RefereeOut, ScribeOut } from './schemas';
 import { LlmError, type LlmRequest, type LlmResponse, type MockHints, type SendOptions, type Transport } from './transport';
@@ -410,6 +410,12 @@ export function mockTransport(options: MockOptions = {}): Transport & { options:
       } else if (req.role === 'scribe' && h.picture) {
         // A picture put into words: the demo cannot see it, so it says so and keeps to the caption.
         text = `${h.picture.note.trim() || 'travel-worn, a wide hat, quick eyes'}\n(The demo cannot see pictures.) With your own key, this would say how ${h.picture.who} looks in the picture: build, face, hair, clothes, what they carry and the impression they give.${h.picture.note.trim() ? ` You added: ${h.picture.note.trim()}.` : ''}`;
+      } else if (req.role === 'scribe' && h.findLaws) {
+        // The demo finds laws by their first words, and calls one the summary does not say word for word left out.
+        const laws = lawsInWords(h.findLaws.description);
+        const core = h.findLaws.core.toLowerCase();
+        parsed = { laws, contradicted: laws.filter((l) => !core.includes(l.replace(/[.!?]+$/, '').toLowerCase())) };
+        text = JSON.stringify(parsed);
       } else if (req.role === 'scribe' && h.rewrite) {
         // Texts that spoke of a world's first hero, made to speak of nobody: the demo only changes "your" and "the protagonist",
         // and leaves any other text as it was, as a model is told to.

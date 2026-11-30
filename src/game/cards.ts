@@ -8,7 +8,8 @@ import { CHAPTERS_SENT, chaptersForPacket } from './chapters';
 import { BUILD_MAX, TEMPERAMENT_MAX, TEMPERAMENT_WORD_MAX, ageOf, bodyOf, heightLabel, kindShown, temperamentOf, type DetailsHolder } from './details';
 import { hasMoney, purseWords } from './money';
 import { frontDue } from './fronts';
-import { standingLine } from './standing';
+import { heroWard, standingLine } from './standing';
+import { SCALE_NAME, type Scale } from './scales';
 import { RELICS_MAX, fighterLevelOf, neighbours, numbersLevel } from './world';
 import type { Commitment, Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story, Thread } from './types';
 
@@ -285,8 +286,10 @@ export const asksIn = (p: Person): boolean => !!p.pendingMoment && p.bond >= 60 
 /** How someone stands with the protagonist, for their card. The kind is the one that may be shown (a love is a friendship for anyone under 18, and in a story with no romance). */
 export function bondLine(story: Story, p: Person): string {
   // Someone made for a scene has no attitude (people of the world always have one).
-  if (p.bond <= 0) return p.attitude ? `no bond; ${p.attitude.toLowerCase()}` : 'no bond';
-  return `${kindShown(story, p)}, ${stageName(p.bond)} (${p.bond}/100); ${p.attitude.toLowerCase()}`;
+  // A tie to the protagonist (decision 111) is said beside the bond: "kinship (your younger sister)".
+  const tie = p.tie?.trim() ? ` (${p.tie.trim()})` : '';
+  if (p.bond <= 0) return p.attitude ? `no bond${tie}; ${p.attitude.toLowerCase()}` : `no bond${tie}`;
+  return `${kindShown(story, p)}${tie}, ${stageName(p.bond)} (${p.bond}/100); ${p.attitude.toLowerCase()}`;
 }
 
 /** What the player kept as true about someone or something ("" for the story as a whole), newest first. */
@@ -349,7 +352,7 @@ export function temperamentLine(p: Person): string {
  * their full appearance is told; after that a few words stand in for it.
  */
 export function personCard(story: Story, p: Person, scene?: { placeId: string; cast: string[] }, full = false): string {
-  if (p.count > 1) return `${clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd)} ${fightsLine(p)}`;
+  if (p.count > 1) return `${clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd)} ${fightsLine(p, story.protagonist.scale)}`;
   // Companions and the story's major people have more to them (goals, a secret): they get the larger card.
   const budget = p.inParty || p.tier === 'major' ? BUDGET.personParty : BUDGET.personNamed;
   const head = `[${p.id}] ${p.name}${p.role ? ` — ${p.role}` : ''}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(story, p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
@@ -374,7 +377,7 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   // about them, each with a budget of its own for the same reason. Every card has them, a card for
   // someone named in passing too: an age must reach the narrator wherever the person does.
   const looks = looksText(p, full);
-  return [clip(parts.join(' '), budget), fightsLine(p), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
+  return [clip(parts.join(' '), budget), fightsLine(p, story.protagonist.scale), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
 }
 
 /**
@@ -384,10 +387,12 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
  * own, never cut: STANDING on the YOU line is told in the same words, and neither "no" nor someone who keeps
  * out of fights ever harms the protagonist by force (the contract).
  */
-export function fightsLine(p: Person): string {
+export function fightsLine(p: Person, hero?: Scale): string {
   const f = p.fight;
-  if (f && !f.fights) { const level = numbersLevel(f); return level === 'no' ? 'Fights: no.' : `Fights: ${level}, keeps out of fights.`; }
-  return `Fights: ${fighterLevelOf(f)}.`;
+  // A power scale is said only where it differs from the protagonist's (decision 112).
+  const scale = (p.scale ?? 'ordinary') !== (hero ?? 'ordinary') ? `, ${SCALE_NAME[p.scale ?? 'ordinary']}` : '';
+  if (f && !f.fights) { const level = numbersLevel(f); return level === 'no' ? `Fights: no${scale}.` : `Fights: ${level}${scale}, keeps out of fights.`; }
+  return `Fights: ${fighterLevelOf(f)}${scale}.`;
 }
 
 /** What the protagonist carries, for the narrator: things that matter to the story first, the rest after, and a count of what does not fit. */
@@ -436,7 +441,9 @@ export function protagonistCard(story: Story, full = false): string {
   const traitLine = clip([traits.drawbacks.length ? `Drawbacks ${traits.drawbacks.join('; ')}.` : '', traits.advantages.length ? `Advantages ${traits.advantages.join('; ')}.` : ''].filter(Boolean).join(' '), BUDGET.traits);
   // The purse, in the world's own money. A world without money says so once, in the narrator's contract.
   const purse = hasMoney(story.world) ? clip(`Purse ${purseWords(story)}.`, BUDGET.purse) : '';
-  return [sheet, about, traitLine, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
+  // Their power scale, when it is not the ordinary (decision 112): cards say others' only where it differs from this.
+  const scale = p.scale && p.scale !== 'ordinary' ? `Scale: ${SCALE_NAME[p.scale]}.` : '';
+  return [sheet, about, traitLine, scale, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
 }
 
 /** Where a power the protagonist holds came from, for the narrator. */
@@ -463,7 +470,12 @@ export function powerLine(story: Story, id: string = OWN_POWER): string | null {
   const held = powerById(story.protagonist.sheet, id);
   if (!held) return null;
   const g = held.gift;
-  return clip(`POWER ${g.name}${powerOrigin(story, held)}, rank ${g.rank} of 4. ${g.text}${g.limit ? ` Limit: ${g.limit}` : ''}`, held.art ? BUDGET.powerMore : BUDGET.power);
+  const line = clip(`POWER ${g.name}${powerOrigin(story, held)}, rank ${g.rank} of 4. ${g.text}${g.limit ? ` Limit: ${g.limit}` : ''}`, held.art ? BUDGET.powerMore : BUDGET.power);
+  // A ward is a rule, with a segment of its own that the budget never cuts (decision 112).
+  const ward = held.art ? null : heroWard(story);
+  if (!ward) return line;
+  const through = ward.through ? story.world.disciplines?.find((d) => d.id === ward.through)?.name : undefined;
+  return `${line} Ward: ordinary blows and weapons ${through ? `do nothing to you; ${through} gets through` : 'do you half harm'}.`;
 }
 
 /** Every power the protagonist holds, a line each: the one by nature first. Empty outside a world of gifts. */

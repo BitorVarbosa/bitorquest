@@ -9,6 +9,7 @@
 // is added to still passes `checkWorld`, or it is refused and the place stays a sketch.
 import { Ids, Unusable, clamp, word } from './builder';
 import { cleanAge, isMinor, setDetails } from './details';
+import { scaleIn } from './scales';
 import type { ExpandOut } from './llm/architect';
 import { PATHS } from '../engine';
 import type { Person, Place, PlaceKind, Route, Seed, World } from './types';
@@ -114,30 +115,7 @@ export function cleanExpansion(raw: ExpandOut, world: World, placeId: string, da
     const hueAt = Object.values(world.people).filter((p) => p.count === 1 && p.tier !== 'extra').length;
     const people: Person[] = [];
     (Array.isArray(raw.people) ? raw.people : []).filter((p) => typeof p?.name === 'string' && p.name.trim()).slice(0, 6).forEach((p, i) => {
-      const secret = p.secret ? word(p.secret, 260) : '';
-      const kind = BONDS.includes(p.bond) ? p.bond : 'friendship';
-      const age = cleanAge(p.age);
-      const person: Person = {
-        id: ids.take(String(p.id ?? ''), p.name, 'person'), name: word(p.name, 40), short: word(p.short, 16, p.name.trim().split(/\s+/).slice(-1)[0]!.slice(0, 16)),
-        role: word(p.role, 60, 'Someone of this place'), hue: HUES[(hueAt + i) % HUES.length]!, tier: p.tier === 'major' ? 'major' : 'recurring', count: 1,
-        card: word(p.card, 340, word(p.role, 340, word(p.name, 40))), ...(secret ? { secret } : {}),
-        ...(word(p.look, 90) ? { look: word(p.look, 90) } : {}),
-        placeId: where(p.place), inParty: false, pinned: false, met: false, unknown: true,
-        // A love needs a known age of 18 or over, whatever the answer says: nobody under 18 is anyone's
-        // love, and an age left out or written so it cannot be read could be any age.
-        kind: kind === 'romance' && (age === null || isMinor(age)) ? 'friendship' : kind, bond: 0, attitude: word(p.attitude, 24, 'Neutral'),
-        values: (Array.isArray(p.values) ? p.values : []).map((v) => word(v, 28)).filter(Boolean).slice(0, 4), valuesKnown: [],
-        grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 },
-        fight: fightStats(FIGHTERS.includes(p.fighter) ? p.fighter : 'no', !!p.fights_at_range), aliases: [],
-        ...(p.craft && (PATHS as readonly string[]).includes(p.craft.path) && p.craft.mastery in MASTERY && teachesOf(p.craft, world.rules.powers).length ? { teaches: teachesOf(p.craft, world.rules.powers) } : {}),
-        // A power of their own, in a world of gifts: its tier is the code's to set, from how able they are.
-        ...(world.rules.powers === 'gift' && personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no') ? { power: personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no')! } : {}),
-        // A discipline of the world they practise, when the world has it.
-        ...(world.rules.powers === 'gift' && typeof p.discipline === 'string' && (world.disciplines ?? []).some((d) => d.id === p.discipline) ? { trains: p.discipline } : {}),
-      };
-      // Their age as a birth day counted from the day the place is written, their height, build and temperament.
-      setDetails(person, { age, height: p.height_cm ?? null, build: p.build ?? null, temperament: p.temperament ?? [] }, day, person.id);
-      people.push(person);
+      people.push(personOf(p, ids, where, HUES[(hueAt + i) % HUES.length]!, day, world));
     });
     for (const c of (Array.isArray(raw.crowds) ? raw.crowds : []).filter((x) => typeof x?.name === 'string' && x.name.trim()).slice(0, 3)) {
       const level = FIGHTERS.includes(c.fighter) ? c.fighter : 'no';
@@ -149,11 +127,7 @@ export function cleanExpansion(raw: ExpandOut, world: World, placeId: string, da
       });
     }
 
-    const seedIds = new Ids((world.seeds ?? []).map((s) => s.id));
-    const seeds: Seed[] = (Array.isArray(raw.seeds) ? raw.seeds : []).filter((s) => typeof s?.title === 'string' && s.title.trim()).slice(0, 2).map((s) => ({
-      id: seedIds.take(String(s.id ?? ''), s.title, 'seed'), title: word(s.title, 60), placeId: where(s.place),
-      wants: word(s.wants, 200), obstacle: word(s.obstacle, 160), ifIgnored: word(s.if_ignored, 160), secret: word(s.secret, 200),
-    }));
+    const seeds = seedsOf(raw.seeds, world, where, 2);
 
     return {
       placeId, day, card: word(raw.card, 420).length >= 20 ? word(raw.card, 420) : host.card,
@@ -164,6 +138,51 @@ export function cleanExpansion(raw: ExpandOut, world: World, placeId: string, da
     if (err instanceof Unusable) throw err;
     throw new Unusable('The answer was not in the shape that was asked for.');
   }
+}
+
+/**
+ * A person a model wrote, for a place filled in or for a start of the player's own, cleaned against the world:
+ * unknown to the protagonist and not met, with the rules' numbers for how they fight, and their age counted from `day`.
+ * `ids` keeps every id new to the world; `where` turns a place the model named into one that exists.
+ */
+export function personOf(p: ExpandOut['people'][number], ids: Ids, where: (id: unknown) => string, hue: string, day: number, world: World): Person {
+  const secret = p.secret ? word(p.secret, 260) : '';
+  const kind = BONDS.includes(p.bond) ? p.bond : 'friendship';
+  const age = cleanAge(p.age);
+  const person: Person = {
+    id: ids.take(String(p.id ?? ''), p.name, 'person'), name: word(p.name, 40), short: word(p.short, 16, p.name.trim().split(/\s+/).slice(-1)[0]!.slice(0, 16)),
+    role: word(p.role, 60, 'Someone of this place'), hue: hue, tier: p.tier === 'major' ? 'major' : 'recurring', count: 1,
+    card: word(p.card, 340, word(p.role, 340, word(p.name, 40))), ...(secret ? { secret } : {}),
+    ...(word(p.look, 90) ? { look: word(p.look, 90) } : {}),
+    placeId: where(p.place), inParty: false, pinned: false, met: false, unknown: true,
+    // A love needs a known age of 18 or over, whatever the answer says: nobody under 18 is anyone's
+    // love, and an age left out or written so it cannot be read could be any age.
+    kind: kind === 'romance' && (age === null || isMinor(age)) ? 'friendship' : kind, bond: 0, attitude: word(p.attitude, 24, 'Neutral'),
+    values: (Array.isArray(p.values) ? p.values : []).map((v) => word(v, 28)).filter(Boolean).slice(0, 4), valuesKnown: [],
+    grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 },
+    fight: fightStats(FIGHTERS.includes(p.fighter) ? p.fighter : 'no', !!p.fights_at_range), aliases: [],
+    ...(p.craft && (PATHS as readonly string[]).includes(p.craft.path) && p.craft.mastery in MASTERY && teachesOf(p.craft, world.rules.powers).length ? { teaches: teachesOf(p.craft, world.rules.powers) } : {}),
+    // A power of their own, in a world of gifts: its tier is the code's to set, from how able they are.
+    ...(world.rules.powers === 'gift' && personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no') ? { power: personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no')! } : {}),
+    // Their power scale, in a world with scales (decision 112).
+    ...(scaleIn(world, p.scale) ? { scale: scaleIn(world, p.scale)! } : {}),
+    // A discipline of the world they practise, when the world has it.
+    ...(world.rules.powers === 'gift' && typeof p.discipline === 'string' && (world.disciplines ?? []).some((d) => d.id === p.discipline) ? { trains: p.discipline } : {}),
+  };
+  // Their age as a birth day counted from the day the place is written, their height, build and temperament.
+  setDetails(person, { age, height: p.height_cm ?? null, build: p.build ?? null, temperament: p.temperament ?? [] }, day, person.id);
+  return person;
+}
+
+/** Situations a model wrote, cleaned against the world, `max` at most, each with an outcome when one was given (so that it can end by itself). */
+export function seedsOf(raw: unknown, world: World, where: (id: unknown) => string, max: number): Seed[] {
+  const seedIds = new Ids((world.seeds ?? []).map((s) => s.id));
+  return (Array.isArray(raw) ? (raw as ExpandOut['seeds']) : []).filter((s) => typeof s?.title === 'string' && s.title.trim()).slice(0, max).map((s) => ({
+    id: seedIds.take(String(s.id ?? ''), s.title, 'seed'), title: word(s.title, 60), placeId: where(s.place),
+    wants: word(s.wants, 200), obstacle: word(s.obstacle, 160), ifIgnored: word(s.if_ignored, 160), secret: word(s.secret, 200),
+    // What people say once it ends with nobody stepping in: a situation with this can end by itself (decision 61).
+    ...(typeof s.news === 'string' && word(s.news, 220) ? { news: word(s.news, 220) } : {}),
+  }));
 }
 
 /**

@@ -275,11 +275,10 @@ describe('three hundred turns', () => {
     expect(await s.rewindTo(far.keep)).toBe(false);
     expect(json(s.story)).toBe(was);
     h.kept.set(lost, copy);
-    // Under the Brutal style what happened stays.
+    // Under the Brutal style too (decision 109): going back is free in every style, and the same dice come back.
     s.updateSettings({ style: 'brutal' });
-    expect(s.canRewind).toBe(false);
-    expect(s.rewindPoints()).toHaveLength(0);
-    expect(await s.rewindTo(far.keep)).toBe(false);
+    expect(s.rewindPoints().length).toBeGreaterThan(0);
+    expect(await s.rewindTo(far.keep)).toBe(true);
   }, 60_000);
 
   it('a story exported and read back is the same story, and can still be rewound and played', async () => {
@@ -320,7 +319,7 @@ describe('three hundred turns', () => {
 
     const { story, scenes } = upgrade(v1);
     expect(json(v1)).toBe(original); // what was given is not changed
-    expect(story.version).toBe(3);
+    expect(story.version).toBe(4);
     expect(story.settings.prose).toBe('clear');
     // It had no chapter records: the chapter it is in is taken to have begun with its first scene.
     expect(story.chapters).toEqual([]);
@@ -352,7 +351,7 @@ describe('three hundred turns', () => {
     (v2 as { chapter: unknown }).chapter = { n: v2.chapter.n, title: v2.chapter.title };
     (v2 as { version: number }).version = 2;
     const { story, scenes } = upgrade(v2);
-    expect(story.version).toBe(3);
+    expect(story.version).toBe(4);
     expect(scenes).toHaveLength(0); // its transcripts were already put away
     expect(story.chapters).toEqual([]);
     expect(story.chapter).toMatchObject({ n: v2.chapter.n, title: v2.chapter.title, turnsBefore: 0 });

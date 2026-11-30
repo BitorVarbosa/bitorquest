@@ -3,11 +3,15 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { ageOf, isMinor } from '../../game/details';
 import { estimateExpand } from '../../game/llm/architect';
 import { CACHE_WRITE_1H, CACHE_WRITE_5M, MODELS, PRICES_AS_OF, SERVICE_NAME, modelInfo, roleModels, serviceOf } from '../../game/llm/models';
-import { NARRATION_WORDS, PROSE } from '../../game/llm/prompts';
+import { NARRATION_WORDS } from '../../game/llm/prompts';
 import { GIFT_RANK_MAX } from '../../engine';
 import type { StorySettings, World } from '../../game/types';
 import { useApp, type AppSettings } from '../app';
 import { EndingChoice } from '../components/Ending';
+import { LawsEditor, LawsHelp } from '../components/Laws';
+import { ProseRows, WishesFields, useClaudeNarrator } from '../components/Telling';
+import { sampleTokens } from '../../game/telling';
+import { waitProblem } from '../describing';
 import { downloadStory, fileSize } from '../files';
 import { listOf, locale, m, t, tn } from '../../i18n';
 import type { IconName } from '../icons';
@@ -36,6 +40,7 @@ const STORY_SECTIONS: SectionInfo[] = [
   { id: 'telling', label: m('Storytelling'), icon: 'story' },
   { id: 'tone', label: m('Tone and content'), icon: 'heart' },
   { id: 'world', label: m('Set by the world'), icon: 'lock' },
+  { id: 'laws', label: m('Laws of this world'), icon: 'flag' },
 ];
 
 const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
@@ -44,10 +49,10 @@ const price = (n: number) => `$${n.toFixed(2)}`;
 
 // ---------- Small controls ----------
 
-export function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T | null; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({ label, value, options, onChange, disabled = false }: { label: string; value: T | null; options: { id: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean }) {
   return (
     <div className="seg" role="group" aria-label={label}>
-      {options.map((o) => <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(o.id)}>{o.label}</button>)}
+      {options.map((o) => <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled} onClick={() => onChange(o.id)}>{o.label}</button>)}
     </div>
   );
 }
@@ -384,12 +389,21 @@ const VIOLENCE: Record<StorySettings['violence'], string> = {
 };
 const POWERS: Record<World['rules']['powers'], string> = { off: m('No powers'), focus: m('Focus'), extreme: m('Extreme'), gift: m('Gift') };
 const LENGTHS: { id: StorySettings['narration']; label: string }[] = [{ id: 'short', label: m('Short') }, { id: 'medium', label: m('Medium') }, { id: 'long', label: m('Long') }];
-const STYLES_OF_PROSE: { id: StorySettings['prose']; label: string }[] = [{ id: 'plain', label: PROSE.plain.name }, { id: 'clear', label: PROSE.clear.name }, { id: 'literary', label: PROSE.literary.name }];
+const VIOLENCE_IDS = ['mild', 'moderate', 'graphic'] as const;
+
+/** What to leave out, changed in play: handed on when the box is left. Refused (a turn is under way or held), it shows what is kept. */
+function LeaveOutField({ value, onCommit, disabled = false }: { value: string; onCommit: (text: string) => boolean; disabled?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return <input className="input" id="set-leave" type="text" maxLength={200} value={text} disabled={disabled} autoComplete="off" placeholder={t('For example: spiders, harm to animals')} onChange={(e) => setText(e.target.value)} onBlur={() => { if (text.trim() !== value.trim() && !onCommit(text.trim())) setText(value); }} />;
+}
 
 function StorySettingsTab() {
   const a = useApp();
   const s = a.session;
   const { current, jump, anchor } = useSections(STORY_SECTIONS);
+  const [lawProblem, setLawProblem] = useState<string | null>(null);
+  const claude = useClaudeNarrator();
   if (!s) {
     return (
       <section className="empty">
@@ -409,9 +423,9 @@ function StorySettingsTab() {
   const setLength = (narration: StorySettings['narration']) => {
     if (narration !== st.narration) s.updateSettings({ narration });
   };
-  const setProse = (prose: StorySettings['prose']) => {
-    if (prose !== st.prose) s.updateSettings({ prose });
-  };
+  const minor = isMinor(ageOf(story.protagonist, story));
+  // Nothing here changes while a turn is under way or a failed one waits: taking that turn back would undo the change unseen.
+  const waiting = waitProblem(s);
 
   return (
     <div className="split-l" ref={anchor}>
@@ -428,7 +442,8 @@ function StorySettingsTab() {
         </div>
 
         <Jumps sections={STORY_SECTIONS} jump={jump} />
-        <p className="help">{t('These were chosen when the story began. For now only how it ends, the length of a passage, the writing style and whether places are filled in can be changed.')}</p>
+        <p className="help">{t('The table style, the language, suggested actions and companions were chosen when the story began. Everything else here can be changed as you play.')}</p>
+        {waiting && <div className="alert" role="status"><Icon name="clock" /><div><b>{t('Nothing can be changed just now')}</b><p>{waiting}</p></div></div>}
 
         {/* Table style */}
         <Section info={sec('table')}>
@@ -448,12 +463,12 @@ function StorySettingsTab() {
         <Section info={sec('telling')}>
           <div className="sets">
             <Row label={t('Length of a passage')} help={t('The narrator aims for {words} words a reply. Longer passages cost more.', { words: t(NARRATION_WORDS[st.narration].words) })} wrap>
-              <Seg label={t('Length of a passage in this story')} value={st.narration} options={LENGTHS.map((o) => ({ ...o, label: t(o.label) }))} onChange={setLength} />
+              <Seg label={t('Length of a passage in this story')} value={st.narration} options={LENGTHS.map((o) => ({ ...o, label: t(o.label) }))} disabled={!!waiting} onChange={setLength} />
             </Row>
-            <Row label={t('Writing style')} help={t(PROSE[st.prose ?? 'clear'].help)} wrap>
-              <Seg label={t('Writing style in this story')} value={st.prose ?? 'clear'} options={STYLES_OF_PROSE.map((o) => ({ ...o, label: t(o.label) }))} onChange={setProse} />
+            <Row label={t('Writing style')} help={st.sample ? t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: sampleTokens(st.sample.text) }) : undefined} wrap>
+              <ProseRows prose={st.prose ?? 'clear'} sample={st.sample} disabled={!!waiting} onChange={(patch) => s.updateSettings(patch)} />
             </Row>
-            <div className="set set-join"><p className="help">{t('In every style the narrator must state plainly what happened and what you need to know to choose your next move, so you never have to guess. Changing the length or the style sends the narrator its instructions again once, at full price, on the next turn. After that turn they are read from the cache as before.')}</p></div>
+            <div className="set set-join"><p className="help">{t('In every style the narrator must state plainly what happened and what you need to know to choose your next move, so you never have to guess. Changing how the story is told (the length, the style or sample, your wishes, romance, violence or what to leave out) sends the narrator its instructions again once, at full price, on the next turn. After that turn they are read from the cache as before.')}</p></div>
             <Row label={t('Story language')} help={t('The language the narrator writes in.')}><Fixed>{st.language === 'pt' ? 'Português' : 'English'}</Fixed></Row>
             <Row label={t('Suggested actions')} help={t('A few things you could do next, offered after each reply.')}><Fixed>{st.suggestions ? t('On') : t('Off')}</Fixed></Row>
             <Row label={t('Companions')} help={party.length ? t('With {name} now: {names}.', { name: story.protagonist.name, names: listOf(party) }) : t('Nobody travels with {name} now.', { name: story.protagonist.name })}><Fixed>{st.companions}</Fixed></Row>
@@ -476,15 +491,26 @@ function StorySettingsTab() {
         {/* Tone and content */}
         <Section info={sec('tone')}>
           <div className="sets">
-            {/* A protagonist under 18 has no romance in their story, whatever the world's table said: the row says why it is off. */}
+            {/* A protagonist under 18 has no romance in their story, whatever the world's table said: the row says why it is off, and it stays off. */}
             <Row
-              label={t('Romance')}
+              label={t('Romance')} labelId="set-rom"
               help={st.romance ? t('Welcome when you invite it. Each person decides for themselves whether they return it. Never with anyone under 18.')
-                : isMinor(ageOf(story.protagonist, story)) ? t('This story has no romance: {name} is under 18.', { name: story.protagonist.name })
+                : minor ? t('This story has no romance: {name} is under 18.', { name: story.protagonist.name })
                   : t('This story has no romance.')}
-            ><Fixed>{st.romance ? t('On') : t('Off')}</Fixed></Row>
-            <Row label={t('Violence')} help={t(VIOLENCE[st.violence])}><Fixed>{t(cap(st.violence))}</Fixed></Row>
-            <Row label={t('Leave out')} help={st.leaveOut.trim() ? t('The narrator steers around: {text}.', { text: st.leaveOut.trim() }) : t('Nothing is listed. The narrator steers around whatever is.')}><Fixed>{st.leaveOut.trim() ? t('Listed') : t('Nothing')}</Fixed></Row>
+            ><Switch on={st.romance && !minor} labelledBy="set-rom" disabled={!!waiting || minor} onChange={(on) => s.updateSettings({ romance: on })} /></Row>
+            <Row label={t('Violence')} help={t(VIOLENCE[st.violence])} wrap>
+              <Seg label={t('Violence')} value={st.violence} options={VIOLENCE_IDS.map((k) => ({ id: k, label: t(cap(k)) }))} disabled={!!waiting} onChange={(v) => s.updateSettings({ violence: v })} />
+            </Row>
+            <Row label={t('Leave out')} htmlFor="set-leave" help={t('Anything the story should never include, in your own words.')} wrap>
+              <LeaveOutField value={st.leaveOut} disabled={!!waiting} onCommit={(text) => s.updateSettings({ leaveOut: text })} />
+            </Row>
+            {/* The player's wishes (decision 110): read by the narrator, and by whatever writes the world from now on. */}
+            <div className="set set-wrap">
+              <div className="grow stack-s">
+                <WishesFields id="set-wish" notes={st.notes} romance={st.romance && !minor} disabled={!!waiting} onChange={(notes) => s.updateSettings({ notes })} />
+                <p className="help">{t('Changes shape what is written from now on, not what already exists.')}{claude ? ` ${t('With Claude as the narrator, Anthropic’s usage policies apply whatever these say.')}` : ''}</p>
+              </div>
+            </div>
           </div>
         </Section>
 
@@ -500,6 +526,20 @@ function StorySettingsTab() {
             ><Fixed>{t(POWERS[rules.powers])}</Fixed></Row>
             <Row label={t('Destiny points')} help={t('Spend one to get back on your feet when a fight brings you down.')}><Fixed>{t('{n} a chapter', { n: rules.destinyPerChapter })}</Fixed></Row>
             <Row help={t('These belong to {world}. They cannot change once a story has begun.', { world: story.world.name })} />
+          </div>
+        </Section>
+
+        {/* The story's own copy of its world's laws (decision 109) */}
+        <Section info={sec('laws')}>
+          <div className="sets">
+            <div className="set">
+              <div className="grow stack-s">
+                <p className="help">{t('Always true in this story, for everyone, and sent word for word to the narrator with every turn. A change here is for this story only, never its world, and sends the narrator its world again once, at full price, on the next turn.')}</p>
+                <LawsEditor laws={s.laws} disabled={!!waiting} onChange={(laws) => setLawProblem(s.setLaws(laws))} />
+                <LawsHelp />
+                {lawProblem && <p className="help t-err" role="alert">{lawProblem}</p>}
+              </div>
+            </div>
           </div>
         </Section>
       </div>

@@ -309,4 +309,10 @@ export default {
   '{n} match': '{n} resultado',
   '{n} matches': '{n} resultados',
   'Show all kinds': 'Mostrar todos os tipos',
+  'You can go back, in any style': 'Você pode voltar atrás, em qualquer estilo',
+  'Go back to the start of any scene marked “Rewind to here”, or to before any passage on the story page, under More. The same dice come back.': 'Volte ao começo de qualquer cena marcada com “Voltar até aqui”, ou para antes de qualquer trecho na página da história, em Mais. Os mesmos dados voltam.',
+  'You can go back to the start of a scene once a turn has been played in it, or to before any passage on the story page, under More. The same dice come back.': 'Você pode voltar ao começo de uma cena depois que um turno for jogado nela, ou para antes de qualquer trecho na página da história, em Mais. Os mesmos dados voltam.',
+  'Until your next turn, “Undo going back” puts everything back as it was.': 'Até o seu próximo turno, “Desfazer a volta” põe tudo de volta como estava.',
+  'You can undo it': 'Dá para desfazer',
+  'Until your next turn, “Undo going back” on the story page puts the story back as it is now. Going back costs nothing.': 'Até o seu próximo turno, “Desfazer a volta” na página da história devolve a história ao que ela é agora. Voltar atrás não custa nada.',
 } satisfies Record<string, string>;

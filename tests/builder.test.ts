@@ -26,7 +26,7 @@ const INPUT: BuildInput = {
 };
 const input = (table: Partial<BuildInput['table']> = {}): BuildInput => ({ ...structuredClone(INPUT), table: { ...INPUT.table, ...table } });
 
-type Step = StepId | 'questions' | 'character' | 'expand' | 'notes' | 'digest';
+type Step = StepId | 'questions' | 'character' | 'expand' | 'notes' | 'digest' | 'own';
 
 /** A builder on the demo client, with ways to make a step fail, answer badly, or be interrupted. */
 function rig(opts: { cap?: number; input?: BuildInput; draft?: WorldDraft } = {}) {
@@ -594,7 +594,7 @@ describe('whatever a step returns, the world that is kept is sound', () => {
     expect(() => cleanStep('skeleton', null as never, {}, INPUT)).toThrow(Unusable);
     expect(() => cleanStep('skeleton', 'a string' as never, {}, INPUT)).toThrow(Unusable);
     const { draft } = built();
-    expect(() => cleanStep('glossary', { core: 'x', factions: [] }, draft.steps, INPUT)).toThrow(/came back empty/);
+    expect(() => cleanStep('glossary', { core: 'x', factions: [], laws: [] }, draft.steps, INPUT)).toThrow(/came back empty/);
     expect(() => cleanStep('start', { places: [], routes: [], start_place: '' }, draft.steps, INPUT)).toThrow(/fewer than two places/);
     expect(() => cleanStep('people', { people: [], crowds: [] }, draft.steps, INPUT)).toThrow(/Fewer than three people/);
     // An empty list of fronts, ancestries or seeds is a thin world, not a broken one.
