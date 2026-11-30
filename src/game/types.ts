@@ -137,9 +137,10 @@ export interface Person {
   /** The protagonist has met them (otherwise only heard of). */
   met: boolean;
   /**
-   * Met when the telling had them come into a scene and speak, and the narrator has not been given their
-   * full card since (the scene ended, or the protagonist left, before a turn sent it): the next card it gets
-   * for them, in a scene's packet or in a turn's note, is the full one, as for anyone met for the first time.
+   * Met, and the narrator has not been given their full card since: the telling had them come into a scene
+   * and speak (and the scene ended, or the protagonist left, before a turn sent it), or "met:" named them
+   * while they were elsewhere, or a crowded scene's packet only listed them past its cards. The next card it
+   * gets for them, in a scene's packet or in a turn's note, is the full one, as for anyone met for the first time.
    */
   cardOwed?: boolean;
   /** The protagonist has never heard of them: they are listed nowhere until they are met or named in the story. */

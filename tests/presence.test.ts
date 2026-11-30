@@ -384,6 +384,42 @@ describe('who is here', () => {
     expect(story.world.people.sela!.cardOwed).toBe(true);
   });
 
+  it('describes in full someone met for the first time past a crowded packet’s cards, with the first card that goes out for them', async () => {
+    const locals = ['Abel', 'Bram', 'Cora', 'Dunn', 'Edda'];
+    // A crowded market: five more locals, so that Sela, never met, comes just past the packet's cards when the
+    // next scene opens there. That packet only names her, under ALSO HERE, and she is met from then on.
+    const crowded = async () => {
+      const h = harness();
+      const s = h.session;
+      addLocals(h, locals);
+      Object.assign(s.story.world.people.sela!, { placeId: s.scene.placeId, appearance: BURN });
+      h.narrator.push('The lamps are lit along the market.\n===\ntime: 30\nend: scene');
+      await s.submit('I wait.');
+      expect(s.scene.cast.indexOf('sela')).toBe(8); // past the eight cards
+      expect(s.scene.packet).toContain('\nALSO HERE [sela] ');
+      expect(s.scene.packet).not.toContain('burn scar');
+      expect(s.story.world.people.sela!.met).toBe(true);
+      return h;
+    };
+    // The locals go home and the scene ends: in the next one she is among the packet's cards.
+    const thinned = async (h: H) => {
+      for (const n of locals) h.session.story.world.people[n.toLowerCase()]!.placeId = 'old_mill';
+      h.narrator.push('The stallholders pack up and go.\n===\ntime: 30\nend: scene');
+      await h.session.submit('I wait.');
+      expect(h.session.scene.packet).toContain('\n[sela] ');
+      return h.session.scene.packet;
+    };
+    // The player names her: the card that names her is the full one, and only that one.
+    const a = await crowded();
+    await a.session.submit('I ask Sela what she wants.');
+    expect(lastNote(a)).toContain('card [sela] ');
+    expect(lastNote(a)).toContain('burn scar');
+    expect(await thinned(a)).not.toContain('burn scar');
+    // Nobody names her: the next packet that gives her a card describes her in full.
+    const b = await crowded();
+    expect(await thinned(b)).toContain('burn scar');
+  });
+
   it('lists someone made for the scene without empty parts', async () => {
     const h = harness();
     const s = h.session;

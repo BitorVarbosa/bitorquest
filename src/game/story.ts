@@ -1,7 +1,7 @@
 // Starting a story and moving between scenes. Pure functions over the story object.
 import { addMinutes, clockLabel, makeRng, type Clock } from '../engine';
 import { tl } from '../i18n';
-import { buildPacket, castOf, parentChain, seedsFor } from './cards';
+import { BUDGET, buildPacket, castOf, parentChain, seedsFor } from './cards';
 import { neighbours, wayBetween } from './world';
 import type { Chapter, GameEvent, Protagonist, Scene, SceneArchive, Story, StorySettings, Thread, Commitment, World } from './types';
 
@@ -122,6 +122,9 @@ export function startScene(story: Story, placeId: string, number?: number, opene
     ...(openedBy !== undefined ? { openedBy } : {}),
   };
   scene.packet = buildPacket(story, scene, firstMet);
+  // The packet cards only the cast's first people and names the rest under ALSO HERE: someone met there
+  // for the first time has not been described, and the next card the narrator gets for them is the full one.
+  for (const id of cast.slice(BUDGET.peopleCards)) if (firstMet.has(id)) story.world.people[id]!.cardOwed = true;
   story.scenes.push(scene);
   return scene;
 }
