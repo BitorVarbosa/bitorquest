@@ -381,7 +381,7 @@ function cleanSeeds(raw: StepOut['seeds'], sk: StepOut['skeleton'], st: StepOut[
     data: {
       story_title: word(raw.story_title, 60, sk.name), chapter_title: word(raw.chapter_title, 48, 'Arrival'),
       main_thread: word(raw.main_thread, 160, clip(`Find your way as ${input.premise.trim().replace(/\.$/, '')}.`, 160)),
-      opening: word(raw.opening, 300), opening_hour: Math.round(clamp(raw.opening_hour, 0, 23, 9)), seeds, fates, relics,
+      opening: word(raw.opening, 300), opening_urgent: raw.opening_urgent === true, opening_hour: Math.round(clamp(raw.opening_hour, 0, 23, 9)), seeds, fates, relics,
     },
     notes: dropped ? [tn(dropped, '{n} thing said to become of people pointed at someone or somewhere that does not exist, and was left out.', '{n} things said to become of people pointed at someone or somewhere that does not exist, and were left out.')] : [],
   };
@@ -522,7 +522,7 @@ export function templateOf(draft: WorldDraft, now: number): WorldTemplate {
       : { kind: draft.input.source.kind, text: draft.input.source.text },
     ...(draft.input.name.trim() ? { name: draft.input.name.trim().slice(0, 40) } : {}),
     table: { ...rest, prose: 'plain', companions, suggestions: true },
-    opening: { title: se.story_title, chapter: se.chapter_title, thread: se.main_thread, line: se.opening, hour: se.opening_hour },
+    opening: { title: se.story_title, chapter: se.chapter_title, thread: se.main_thread, line: se.opening, hour: se.opening_hour, urgent: se.opening_urgent === true },
     built: now, cost: draft.usage.reduce((sum, u) => sum + u.cost, 0), simulated: draft.usage.length > 0 && draft.usage.every((u) => u.simulated), version: 1,
   };
 }

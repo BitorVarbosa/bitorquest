@@ -371,7 +371,15 @@ export interface WorldTemplate {
   /** What the table agreed on when it was built; the defaults for stories started in it. */
   table: Omit<StorySettings, 'style'>;
   /** How its first story opens: a title, the first chapter's title, the thread it starts with, and a line for the narrator. */
-  opening: { title: string; chapter: string; thread: string; line: string; /** The hour of the day the first scene opens, 0 to 23. */ hour: number };
+  opening: {
+    title: string; chapter: string; thread: string; line: string; /** The hour of the day the first scene opens, 0 to 23. */ hour: number;
+    /**
+     * True: the opening is an emergency the protagonist must answer (the premise asked for one), and it presses.
+     * False: it offers something they could take up, and presses nobody. Absent (a world built before this):
+     * it is told as it is written.
+     */
+    urgent?: boolean;
+  };
   built: number;
   /** What it cost to build, in dollars, and whether that was the demo builder's estimate. */
   cost: number;
@@ -416,6 +424,13 @@ export interface Thread {
   clues: { text: string; day: number }[];
   since: number;
   doneDay?: number;
+  /**
+   * The story day it last moved: it was begun, the narrator gave it a next step or a clue, or the player's
+   * words took it up. Its next step and clues reach the narrator that day and the next; after that it is one
+   * title among the others still open, until it moves again (cards.threadInPlay). A story kept before this
+   * gets the day it is opened on (Session).
+   */
+  movedOn?: number;
 }
 
 export interface Commitment {
@@ -425,6 +440,8 @@ export interface Commitment {
   dueLabel: string;
   dueDay: number | null;
   done: boolean;
+  /** The story day it was made on: a promise for "tonight" or "tomorrow" presses only while that is still near. Absent in a story kept before. */
+  day?: number;
 }
 
 export interface Item {
@@ -457,6 +474,13 @@ export interface Protagonist {
   /** How they look at a glance, and in full: as for a person. The player plays their personality. */
   look?: string;
   appearance?: string;
+  /**
+   * Who they are, as the player described them: their background, what drives them, what makes them who
+   * they are (at most ABOUT_MAX characters). On the YOU line of every packet, with a budget of its own, so
+   * the narrator keeps the player's character in view and not only a one-line introduction. Absent in a
+   * story kept before this.
+   */
+  about?: string;
   /**
    * The story day they were born on, their height in whole centimetres and their build, as for a person
    * (their birthday is counted from details.HERO_KEY). No temperament: the player plays it. Absent in a
@@ -755,6 +779,10 @@ export interface Story {
   contest?: Contest | null;
   /** How the first scene opens, for the narrator. A story that has it and no turns yet can be begun without typing anything. */
   opening?: string;
+  /** Whether that opening is an emergency the protagonist must answer, as WorldTemplate.opening.urgent says; absent when the world does not say. */
+  openingUrgent?: boolean;
+  /** Who the player said they would play, in their own words, as they wrote it when the story began. Read by later requests that write for this hero. */
+  premise?: string;
   /**
    * What was changed between turns since the last one (experience spent, an ability learned, an item
    * used), written backwards, oldest first. A turn's own record puts this list back when the turn is

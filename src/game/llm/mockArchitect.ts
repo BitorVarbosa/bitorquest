@@ -227,6 +227,7 @@ const seeds: StepOut['seeds'] = {
   story_title: 'The Last Good Seam',
   chapter_title: 'Short Shifts',
   main_thread: 'Find out why the Company cut the shifts, before the Lodge decides for itself.',
+  opening_urgent: false,
   opening_hour: 17,
   opening: 'You are at the Long Table in the Miners’ Lodge at the end of a short shift, the third this week. Bram Tolliver has just set the Lodge’s ledger down in front of you and asked what you make of the numbers.',
   seeds: [
@@ -276,6 +277,7 @@ function character(h: ArchitectHints): CharacterOut {
     name: h.input.name.trim() || 'Robin Hale',
     age: 24, height_cm: 172, build: 'wiry',
     line: `someone who knows ${town} well and cannot leave a question alone`,
+    about: `Grew up running errands all over ${town} and never stopped asking why. Owes an old friend more than money, and keeps a notebook of what people let slip.`,
     look: 'travel-worn coat, ink-stained fingers, a sharp, watchful face',
     appearance: 'Wiry and quick, in a travel-worn coat with too many pockets; dark hair tied back, ink on the fingers, and the habit of looking at a door before walking through it.',
     ancestry: w?.ancestries?.[0]?.id ?? 'plain',

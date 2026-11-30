@@ -13,7 +13,7 @@ import {
 import { GiftCard, GiftFields, KIND_INFO, MoveCard, fightLine, toggleKind } from '../components/Gift';
 import { BudgetReached } from '../../game/builder';
 import { STARTING_DRESSINGS, type CharacterProposal } from '../../game/creation';
-import { APPEARANCE_MAX, LOOK_MAX } from '../../game/cards';
+import { ABOUT_MAX, APPEARANCE_MAX, LOOK_MAX } from '../../game/cards';
 import { amountLabel, currenciesOf, startingIn } from '../../game/money';
 import { ENDING_DEFAULT, EndingChoice } from '../components/Ending';
 import { BodyFields, BodyLine, StartingCompanions } from '../components/Companions';
@@ -96,6 +96,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   /** How the character looks: at a glance, and in full. Proposed with the sheet, or changed by the player. */
   const [look, setLook] = useState('');
   const [appearance, setAppearance] = useState('');
+  /** Who they are, in a few sentences: proposed with the sheet, or written by the player. The narrator reads it every scene. */
+  const [about, setAbout] = useState('');
   /** Their age, height and build, as typed. Proposed with the sheet; a story cannot begin without the age. */
   const [body, setBody] = useState<BodyForm>({ age: '', height: '', build: '' });
   /** The companions who start at the character's side, as the player described them (only those changed). */
@@ -122,6 +124,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
       setCarrying(p.carrying);
       setLook(p.look);
       setAppearance(p.appearance);
+      setAbout(p.about);
       setBody(bodyForm({ age: p.age, height: p.height, build: p.build || null }));
       setView('proposed');
     } catch (err) {
@@ -296,7 +299,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     // A hero of an earlier story in this world, whose story has ended, is remembered in this one.
     const legend = a.nextLegend?.worldId === template.id ? a.nextLegend.text : null;
     const words = Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, described(f)]));
-    const got = a.startStory(template.id, { draft, carrying, look, appearance, age: typed.age, height: typed.height, build: typed.build, companions: words }, { title: title.trim() || template.opening.title, settings: { style, ending: ending.ending, length: ending.length }, ...(legend ? { legends: [legend] } : {}) });
+    // The player's own words on who they play are kept with the story when a proposal was made from them.
+    const got = a.startStory(template.id, { draft, carrying, look, appearance, about, age: typed.age, height: typed.height, build: typed.build, companions: words }, { title: title.trim() || template.opening.title, settings: { style, ending: ending.ending, length: ending.length }, ...(legend ? { legends: [legend] } : {}), ...(proposal && premise.trim() ? { premise: premise.trim() } : {}) });
     if ('problem' in got) setProblem(got.problem); else { a.nextLegend = null; go('play'); }
   };
   const backToProposal = () => {
@@ -381,6 +385,11 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                   <p className="help">{t('How the narrator introduces you to people who have not met you: “a young courier of the Couriers’ Guild”.')}</p>
                 </div>
                 <div className="f">
+                  <label className="label" htmlFor="cn-about">{t('Who you are')} <span className="t-2 cn-opt-label">{t('· optional')}</span></label>
+                  <textarea className="input" id="cn-about" rows={3} value={about} maxLength={ABOUT_MAX} onChange={(e) => setAbout(e.target.value)} />
+                  <p className="help">{t('Where you come from and what drives you. The narrator reads it in every scene.')}</p>
+                </div>
+                <div className="f">
                   <label className="label" htmlFor="cn-look">{t('At a glance')} <span className="t-2 cn-opt-label">{t('· optional')}</span></label>
                   <input className="input" id="cn-look" type="text" value={look} maxLength={LOOK_MAX} autoComplete="off" onChange={(e) => setLook(e.target.value)} placeholder={t('For example: grey fedora, gold watch')} />
                   <p className="help">{t('The narrator keeps to this every scene.')}</p>
@@ -393,6 +402,12 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                   <p className="help">{t('Told in full in the first scene; after that the few words above stand in for it. Your personality is yours to play.')}</p>
                 </div>
               </div>
+            </section>
+          )}
+          {!editing && about.trim() && (
+            <section className="sec">
+              <div className="sec-h"><h2>{t('Who you are')}</h2></div>
+              <div className="card"><p className="looks">{about.trim()}</p></div>
             </section>
           )}
           {!editing && (look.trim() || appearance.trim() || bodyWords(typed).length > 0) && (

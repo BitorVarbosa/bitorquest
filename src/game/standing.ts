@@ -1,0 +1,81 @@
+// How the protagonist measures up in a fight, for the narrator (STANDING, on the YOU line).
+//
+// The narrator is never told numbers, and "Strength 5 Skill 4" means nothing to it without something to
+// measure it against: a hero meant to be overwhelming was hurt by a barista. So code plays the hero, at
+// full health, against one of this world's weak, able and dangerous fighters (the numbers world.ts gives
+// those words), a few hundred times each, and puts the result into words that match the "Fights:" word on
+// every card. The dice are its own, seeded from the hero's numbers: never the story's (decisions 27 and
+// 48), and the same sheet always gives the same words. Worked out again only when the numbers change.
+import { abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant } from '../engine';
+import { fightStats, type FighterLevel } from './world';
+import type { Story } from './types';
+
+/** The id the protagonist fights under. */
+export const HERO_FIGHTER = 'you';
+
+/**
+ * The protagonist as a fighter: as they stand now, or (`full`) rested, with every hit point and all
+ * their energy. The same fighter a real fight is started with (Session.startFight).
+ */
+export function heroFighter(story: Story, full = false): NewCombatant {
+  const p = story.protagonist;
+  const s = p.sheet;
+  const mode = story.world.rules.powers;
+  const command = commandOf(s, mode);
+  const moves = command.filter((a) => a.own);
+  return {
+    id: HERO_FIGHTER, name: p.name, side: 'you', isProtagonist: true, strength: s.strength, skill: s.skill, armor: s.armor, firepower: s.firepower,
+    // Whoever is better at range fights at range.
+    ...(fightsAtRange(s) ? { ranged: true } : {}),
+    hp: full ? maxHp(s) : s.hp, hpMax: maxHp(s), quick: s.advantages.includes('Quick Reflexes'), energy: full ? maxEnergy(s) : s.energy,
+    abilities: command.map((a) => a.id),
+    costs: Object.fromEntries(command.map((a) => [a.id, abilityCost(a, mode)])),
+    // The moves of a gift are not in the library: the fighter carries what each one is.
+    ...(moves.length ? { own: Object.fromEntries(moves.map((a) => [a.id, a])) } : {}),
+  };
+}
+
+/** The fighters the hero is measured against, in the words the cards use. */
+export const MEASURED: readonly Exclude<FighterLevel, 'no'>[] = ['weak', 'able', 'dangerous'];
+
+/** Fights played against each of them. Enough to tell "an even fight" from "usually yours". */
+const RUNS = 300;
+
+/** What a chance of winning one against one is called. The words are the narrator's; the edges are ours. */
+export function standingWords(chance: number): string {
+  if (chance >= 0.95) return 'no match for you';
+  if (chance >= 0.7) return 'a fight you usually win';
+  if (chance >= 0.35) return 'an even fight';
+  if (chance >= 0.1) return 'usually too much for you';
+  return 'far beyond you';
+}
+
+/** A number from a string (FNV-1a), to seed the dice of a measurement. */
+function hashOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h >>> 0;
+}
+
+/** Words already worked out, by the hero's fighter as JSON. A few dozen sheets at most in a session. */
+const known = new Map<string, string>();
+
+/**
+ * 'STANDING one against one, by "Fights:": weak, no match for you; able, a fight you usually win; dangerous,
+ * an even fight.' Keyed to the words on the cards, so that "weak" reads as a rating and not as frailty. Fixed
+ * for a given fighter: the same numbers give the same line.
+ */
+export function standingLine(story: Story): string {
+  const hero = heroFighter(story, true);
+  const key = JSON.stringify(hero, (k, v) => (k === 'name' ? undefined : v));
+  const had = known.get(key);
+  if (had !== undefined) return had;
+  const words = MEASURED.map((level) => {
+    const foe: NewCombatant = { id: `measure_${level}`, name: level, side: 'foe', ...fightStats(level) };
+    return standingWords(winChance([hero, foe], makeRng(hashOf(`${key}|${level}`)), RUNS));
+  });
+  const line = `STANDING one against one, by "Fights:": weak, ${words[0]}; able, ${words[1]}; dangerous, ${words[2]}.`;
+  if (known.size > 64) known.clear();
+  known.set(key, line);
+  return line;
+}

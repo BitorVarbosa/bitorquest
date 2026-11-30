@@ -7,8 +7,10 @@ import { ABILITIES, OWN_POWER, PATHS, POWERS_MAX, SCHOOLS, abilitiesOf, clockLab
 import { CHAPTERS_SENT, chaptersForPacket } from './chapters';
 import { BUILD_MAX, TEMPERAMENT_MAX, TEMPERAMENT_WORD_MAX, ageOf, bodyOf, heightLabel, kindShown, temperamentOf, type DetailsHolder } from './details';
 import { hasMoney, purseWords } from './money';
-import { RELICS_MAX, neighbours } from './world';
-import type { Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story } from './types';
+import { frontDue } from './fronts';
+import { standingLine } from './standing';
+import { RELICS_MAX, fighterLevelOf, neighbours, numbersLevel } from './world';
+import type { Commitment, Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story, Thread } from './types';
 
 /** Roughly four characters per token for English prose. Used for budgets, never for billing. */
 export function approxTokens(text: string): number {
@@ -64,9 +66,20 @@ export const BUDGET = {
    */
   body: 'Age 1000 · 5.00 m · '.length + BUILD_MAX + 1,
   temperament: 'Temperament: '.length + TEMPERAMENT_MAX * TEMPERAMENT_WORD_MAX + (TEMPERAMENT_MAX - 1) * 2 + 1,
-  /** What the player kept as true about a person or a place, and about the story as a whole. */
-  facts: 240,
-  storyFacts: 400,
+  /**
+   * What the player kept as true about a person or a place, and about the story as a whole: room for all
+   * that may be kept (FACTS_MAX), so that what is kept is what is sent.
+   */
+  facts: 'True of this place: '.length + 4 * 160 + 3 * 2 + 1,
+  storyFacts: 'FACTS kept by the player: '.length + 6 * 160 + 5 * 2 + 1,
+  /** Who the protagonist is, in the player's words; their traits; and how they measure up in a fight: each a segment of the YOU line with a budget of its own. */
+  about: 'Who: '.length + 300,
+  traits: 360,
+  standing: 170,
+  /** Open threads that are not in play, by title; the nearest situation a journey away, as a lead; and what presses now. */
+  alsoOpen: 300,
+  nearby: 230,
+  pressing: 360,
   /** What the protagonist carries, and their purse: each with a budget of its own, so that a long sheet never cuts them off. */
   carrying: 260,
   purse: 120,
@@ -74,6 +87,12 @@ export const BUDGET = {
   ending: 520,
   contest: 160,
 } as const;
+
+/** What may be kept as true: about one person or place, about the story as a whole, and the length of each. */
+export const FACTS_MAX = { about: 4, story: 6, chars: 160 } as const;
+
+/** The longest who the protagonist is, in the player's words, is kept. */
+export const ABOUT_MAX = 300;
 
 /** The longest a look, a full appearance, and who someone is (their card) are kept. */
 export const LOOK_MAX = 90;
@@ -271,12 +290,12 @@ export function bondLine(story: Story, p: Person): string {
 }
 
 /** What the player kept as true about someone or something ("" for the story as a whole), newest first. */
-export function factsAbout(story: Story, about: string, max = 3): Fact[] {
+export function factsAbout(story: Story, about: string, max: number = FACTS_MAX.about): Fact[] {
   return (story.facts ?? []).filter((f) => f.about === about).slice(-max).reverse();
 }
 
 /** Those facts as one line for a card, with a budget of its own. Empty when there are none. */
-function factsLine(story: Story, about: string, lead: string, budget: number, max = 3): string {
+function factsLine(story: Story, about: string, lead: string, budget: number, max: number = FACTS_MAX.about): string {
   const facts = factsAbout(story, about, max);
   return facts.length ? clip(`${lead} ${facts.map((f) => f.text.replace(/[.\s]+$/, '')).join('; ')}.`, budget) : '';
 }
@@ -330,7 +349,7 @@ export function temperamentLine(p: Person): string {
  * their full appearance is told; after that a few words stand in for it.
  */
 export function personCard(story: Story, p: Person, scene?: { placeId: string; cast: string[] }, full = false): string {
-  if (p.count > 1) return clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd);
+  if (p.count > 1) return `${clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd)} ${fightsLine(p)}`;
   // Companions and the story's major people have more to them (goals, a secret): they get the larger card.
   const budget = p.inParty || p.tier === 'major' ? BUDGET.personParty : BUDGET.personNamed;
   const head = `[${p.id}] ${p.name}${p.role ? ` — ${p.role}` : ''}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(story, p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
@@ -355,7 +374,20 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   // about them, each with a budget of its own for the same reason. Every card has them, a card for
   // someone named in passing too: an age must reach the narrator wherever the person does.
   const looks = looksText(p, full);
-  return [clip(parts.join(' '), budget), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
+  return [clip(parts.join(' '), budget), fightsLine(p), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
+}
+
+/**
+ * How able someone is in a fight, in the word the world builder gave and the rules hold them to: no, weak,
+ * able or dangerous; and, for someone with a fighter's numbers who stays out of fights ("Fights: dangerous,
+ * keeps out of fights"), that too, so that a cold villain is not played as a timid one. A segment of its
+ * own, never cut: STANDING on the YOU line is told in the same words, and neither "no" nor someone who keeps
+ * out of fights ever harms the protagonist by force (the contract).
+ */
+export function fightsLine(p: Person): string {
+  const f = p.fight;
+  if (f && !f.fights) { const level = numbersLevel(f); return level === 'no' ? 'Fights: no.' : `Fights: ${level}, keeps out of fights.`; }
+  return `Fights: ${fighterLevelOf(f)}.`;
 }
 
 /** What the protagonist carries, for the narrator: things that matter to the story first, the rest after, and a count of what does not fit. */
@@ -389,20 +421,22 @@ export function protagonistCard(story: Story, full = false): string {
   const mode = story.world.rules.powers;
   const abilities = mode === 'focus' ? commandOf(s, mode).map((a) => a.name).join(', ') : '';
   const schools = mode === 'extreme' ? schoolsOf(s).map((id) => SCHOOLS[id].name).join(', ') : '';
-  // Traits the rules do not apply by themselves reach the narrator here; without this line they would do nothing.
-  const traits = storyTraits(s);
   const sheet = clip(
     `YOU ${p.name}, ${p.line}. Strength ${s.strength} Skill ${s.skill} Resistance ${s.resistance} Armor ${s.armor} Firepower ${s.firepower}. ` +
       `Hit points ${s.hp}/${maxHp(s)}, energy ${s.energy}/${maxEnergy(s)}, destiny ${p.destiny}.` +
       (paths ? ` Paths ${paths}.` : '') + (abilities ? ` Abilities ${abilities}.` : '') + (schools ? ` Powers: ${schools} (broad and showy; the engine says what each use costs).` : '') +
-      (s.skills.length ? ` Skills ${s.skills.join(', ')}.` : '') +
-      (traits.advantages.length ? ` Advantages ${traits.advantages.join('; ')}.` : '') +
-      (traits.drawbacks.length ? ` Drawbacks ${traits.drawbacks.join('; ')}.` : ''),
+      (s.skills.length ? ` Skills ${s.skills.join(', ')}.` : ''),
     BUDGET.you,
   );
+  // Who they are, in the player's words: a budget of its own, so the narrator keeps the character in view (decision 106).
+  const about = p.about?.trim() ? clip(`Who: ${p.about}`, BUDGET.about) : '';
+  // Traits the rules do not apply by themselves reach the narrator here; without this line they would do
+  // nothing. A budget of their own, drawbacks first: a long sheet never costs the story its pressure.
+  const traits = storyTraits(s);
+  const traitLine = clip([traits.drawbacks.length ? `Drawbacks ${traits.drawbacks.join('; ')}.` : '', traits.advantages.length ? `Advantages ${traits.advantages.join('; ')}.` : ''].filter(Boolean).join(' '), BUDGET.traits);
   // The purse, in the world's own money. A world without money says so once, in the narrator's contract.
   const purse = hasMoney(story.world) ? clip(`Purse ${purseWords(story)}.`, BUDGET.purse) : '';
-  return [sheet, bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
+  return [sheet, about, traitLine, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
 }
 
 /** Where a power the protagonist holds came from, for the narrator. */
@@ -495,16 +529,29 @@ export function withinReach(story: Story, max = 12): Ability[] {
 /** How many situations, things in motion and pieces of news one packet carries. */
 export const WORLD_SENT = { seeds: 2, fronts: 2, talk: 2 };
 
-/** The situations to put in front of the narrator at a place: those planted there or inside it, else the nearest known one a journey away. Settled ones are left out. */
-export function seedsFor(story: Story, placeId: string): Seed[] {
+/** The situations of the world still open: not over, not settled, at a place the world has. */
+function openSeeds(story: Story): Seed[] {
   const settled = new Set(story.world.settled ?? []);
-  const open = (story.world.seeds ?? []).filter((s) => !s.over && !settled.has(s.id) && story.world.places[s.placeId]);
-  if (!open.length) return [];
+  return (story.world.seeds ?? []).filter((s) => !s.over && !settled.has(s.id) && story.world.places[s.placeId]);
+}
+
+/** The situations to put in front of the narrator at a place: those planted there or inside it. Settled ones are left out. */
+export function seedsFor(story: Story, placeId: string): Seed[] {
   const inside = (id: string): boolean => { for (let cur: string | null = id, i = 0; cur && i < 20; cur = story.world.places[cur]?.parent ?? null, i++) if (cur === placeId) return true; return false; };
-  const here = open.filter((s) => inside(s.placeId));
-  if (here.length) return here.slice(0, WORLD_SENT.seeds);
+  return openSeeds(story).filter((s) => inside(s.placeId)).slice(0, WORLD_SENT.seeds);
+}
+
+/**
+ * When nothing is waiting at a place, the nearest situation a journey away, as a lead: its title, where, and
+ * who wants what, for when the player asks around (what is in the way and what it truly is stay unsaid). It is not put in front of the narrator in full
+ * and does not count as seen (story.seedsSeen), so one left alone runs its days from when the protagonist
+ * was at it (decision 106). Null when something is waiting here, or nothing is near.
+ */
+export function nearbySeed(story: Story, placeId: string): { seed: Seed; minutes: number } | null {
+  if (seedsFor(story, placeId).length) return null;
   const near = new Map(exitsFrom(story, placeId).map((e) => [e.place.id, e.minutes]));
-  return open.filter((s) => near.has(s.placeId)).sort((a, b) => near.get(a.placeId)! - near.get(b.placeId)!).slice(0, 1);
+  const seed = openSeeds(story).filter((s) => near.has(s.placeId)).sort((a, b) => near.get(a.placeId)! - near.get(b.placeId)!)[0];
+  return seed ? { seed, minutes: near.get(seed.placeId)! } : null;
 }
 
 /** Everything in motion that shows at a place: fronts that touch it or a place it lies inside. One that was stopped before anything came of it is left out. */
@@ -551,6 +598,82 @@ function alsoHereLine(story: Story, rest: Person[]): string {
   return `ALSO HERE ${shown.join(', ')}`;
 }
 
+/** For how many days after the day a thread last moved its next step and clues are still sent. */
+export const THREAD_FOCUS_DAYS = 1;
+
+/**
+ * Whether a thread is in play on a day: it moved (begun, given a next step or a clue, or taken up by the
+ * player's words) that day or the day before. Counted in days, not scenes: a few short walks while the player
+ * pursues it must not cost the narrator its next step. Only threads in play carry their next step and clues;
+ * the rest are titles on one line (ALSO OPEN), offers the narrator leaves be unless the player takes one up.
+ * So a "Next:" written once does not push the player back to it for the rest of the story (decision 106).
+ */
+export function threadInPlay(t: Thread, today: number): boolean {
+  return t.movedOn !== undefined && t.movedOn >= today - THREAD_FOCUS_DAYS;
+}
+
+/** A thread as the narrator is told of it: its id, title, next step and last two clues. */
+export function threadLine(t: Thread): string {
+  const clues = t.clues.slice(-2).map((c) => c.text).join(' ');
+  return clip(`[${t.id}] ${t.title}${t.next ? ` Next: ${t.next}` : ''}${clues ? ` Clues: ${clues}` : ''}`, BUDGET.thread);
+}
+
+/** The open threads that are not in play, on one line, by id and title: whole entries only, and a count of whoever does not fit. */
+function alsoOpenLine(threads: Thread[]): string {
+  const entries = threads.map((t) => `[${t.id}] ${clip(t.title, 70)}`);
+  const shown: string[] = [];
+  let used = 'ALSO OPEN '.length;
+  for (const [i, entry] of entries.entries()) {
+    const left = entries.length - i - 1;
+    if (used + entry.length + 3 + (left ? `· and ${left} more`.length : 0) > BUDGET.alsoOpen) { shown.push(`and ${entries.length - i} more`); break; }
+    shown.push(entry);
+    used += entry.length + 3;
+  }
+  return `ALSO OPEN ${shown.join(' · ')}`;
+}
+
+/** Words that put what a promise is due by within a day, in English and Portuguese. Matched as whole words. */
+const SOON = ['now', 'at once', 'right away', 'today', 'tonight', 'this morning', 'this afternoon', 'this evening', 'this night', 'tomorrow', 'at dawn', 'by dawn', 'before dawn', 'at dusk', 'by dusk', 'by nightfall', 'before nightfall',
+  'at sundown', 'by sundown', 'before sundown', 'at sunset', 'by sunset', 'at noon', 'by noon', 'at midnight', 'by midnight', 'by morning', 'by evening', 'within the hour', 'in an hour',
+  'agora', 'hoje', 'esta noite', 'à noite', 'esta manhã', 'esta tarde', 'esta madrugada', 'amanhã', 'ao amanhecer', 'antes do amanhecer', 'ao anoitecer', 'antes do anoitecer', 'ao pôr do sol', 'ao meio-dia', 'à meia-noite', 'dentro de uma hora', 'em uma hora'];
+/** Words that put it further off, whatever else the "when" says: "three days from now", "the day after tomorrow", "for now". */
+const LATER = ['from now', 'from today', 'after tomorrow', 'for now', 'days', 'week', 'weeks', 'month', 'depois de amanhã', 'daqui a', 'por enquanto', 'dias', 'semana', 'semanas', 'mês'];
+
+/**
+ * Whether a promise falls due within a day. A day kept with it says so by itself (an overdue one presses
+ * too). Otherwise its "when" must say so in words (tonight, tomorrow, at dawn), never also say it is further
+ * off, and it must have been made today or yesterday, so that a "tomorrow" said a week ago presses nobody.
+ * The narrator gives the "when" in words, so most promises are read this way; one kept before the game noted
+ * the day a promise was made, with no due day, never presses.
+ */
+export function dueSoon(c: Commitment, today: number): boolean {
+  if (c.done) return false;
+  if (c.dueDay !== null) return c.dueDay <= today + 1;
+  if (c.day === undefined || today - c.day > 1) return false;
+  return SOON.some((w) => says(c.dueLabel, w)) && !LATER.some((w) => says(c.dueLabel, w));
+}
+
+/**
+ * What presses now, worked out by code for what the player can see (decision 106): the emergency the story
+ * opens on, in its first scene, until it is dealt with; an effort under way; a promise that falls due within a
+ * day; and something in motion that shows here and may take its next stage any day now, once people here talk
+ * of it (news of a stage it has already reached has come here), so that nobody warns of what nobody could know.
+ * ENGINE results, and dangers that arise in the scene, press besides (the contract). The packet says these once
+ * (PRESSING); something that comes to press in the middle of a scene is said in that turn's ENGINE note.
+ */
+export function pressingNow(story: Story, scene: { n: number; placeId: string }): string[] {
+  const out: string[] = [];
+  const first = story.scenes[0]?.n ?? scene.n;
+  if (story.openingUrgent === true && scene.n === first) out.push('the emergency the story opens on, until it is dealt with');
+  if (story.contest) out.push(`${story.contest.label}, under way`);
+  for (const c of story.commitments) if (dueSoon(c, story.clock.day)) out.push(`a promise due ${c.dueLabel}: ${c.text}`);
+  for (const f of frontsFor(story, scene.placeId)) {
+    const talked = story.events.some((e) => e.front === f.id && hasReached(story, e, scene.placeId));
+    if (talked && frontDue(story, f)) out.push(`${f.name} may come to its next stage any day now`);
+  }
+  return out.map((x) => clip(x, 140));
+}
+
 /**
  * The first message of a scene's conversation. Built once when the scene starts and never changed.
  * `firstMet`: the people of the cast being met for the first time in this scene. The scene marks them as
@@ -567,7 +690,7 @@ export function buildPacket(story: Story, scene: { n: number; placeId: string; c
   lines.push('SCENE PACKET (written by the game, not by the player)');
   lines.push(`STORY ${story.title} · chapter ${story.chapter.n} "${story.chapter.title}" · scene ${scene.n}`);
   lines.push(`WHEN ${clockLabel(story.clock).replace(' · ', ', ')}`);
-  const placeFacts = factsLine(story, place.id, 'True of this place:', BUDGET.facts);
+  const placeFacts = factsLine(story, place.id, 'True of this place:', BUDGET.facts, FACTS_MAX.about);
   lines.push(`PLACE [${place.id}] ${place.name}${within ? ` (in ${within})` : ''}. ${clip(place.card, BUDGET.place)}${placeFacts ? ` ${placeFacts}` : ''}`);
 
   const exits = exitsFrom(story, scene.placeId).map((e) => `[${e.place.id}] ${e.place.name} ${e.minutes} min${e.note ? ` (${e.note})` : ''}`);
@@ -591,29 +714,36 @@ export function buildPacket(story: Story, scene: { n: number; placeId: string; c
   const open = story.threads.filter((t) => t.status === 'open');
   const order = { main: 0, mystery: 1, personal: 2, small: 3 } as const;
   open.sort((a, b) => order[a.kind] - order[b.kind]);
-  if (open.length) {
+  // Threads that moved today or yesterday are in play, with their next step and clues; every other
+  // open thread is a title on one line, for the narrator to leave be unless the player takes it up.
+  const inPlay = open.filter((t) => threadInPlay(t, story.clock.day)).slice(0, BUDGET.threads);
+  if (inPlay.length) {
     lines.push('THREADS');
-    for (const t of open.slice(0, BUDGET.threads)) {
-      const clues = t.clues.slice(-2).map((c) => c.text).join(' ');
-      lines.push(clip(`[${t.id}] ${t.title}${t.next ? ` Next: ${t.next}` : ''}${clues ? ` Clues: ${clues}` : ''}`, BUDGET.thread));
-    }
+    for (const t of inPlay) lines.push(threadLine(t));
   }
+  const resting = open.filter((t) => !inPlay.includes(t));
+  if (resting.length) lines.push(alsoOpenLine(resting));
   const due = story.commitments.filter((c) => !c.done);
   for (const c of due.slice(0, 2)) lines.push(clip(`DUE ${c.dueLabel}: ${c.text}`, BUDGET.due));
   // What the player kept as true about the story as a whole.
-  const kept = factsLine(story, '', 'FACTS kept by the player:', BUDGET.storyFacts, 4);
+  const kept = factsLine(story, '', 'FACTS kept by the player:', BUDGET.storyFacts, FACTS_MAX.story);
   if (kept) lines.push(kept);
   // Something under way that takes several efforts, as it stood when the scene began.
   if (story.contest) lines.push(clip(contestLine(story.contest), BUDGET.contest));
   // The final chapter of a story with an ending: what it should come to.
   if (story.chapter.final) lines.push(clip(endingLine(story), BUDGET.ending));
+  // What presses now: only these may press, besides ENGINE results (the contract).
+  const pressing = pressingNow(story, scene);
+  if (pressing.length) lines.push(clip(`PRESSING ${pressing.join(' · ')}`, BUDGET.pressing));
 
   // What the world has waiting here, for the narrator alone: situations planted at this place (or, when
-  // there is none, the nearest one a journey away), and what is in motion that shows here.
+  // there is none, the nearest one a journey away, as a lead only), and what is in motion that shows here.
   for (const s of seedsFor(story, scene.placeId)) {
     const where = s.placeId === scene.placeId ? '' : ` (at ${w.places[s.placeId]?.name ?? s.placeId})`;
     lines.push(clip(`SITUATION [${s.id}] ${s.title}${where}. ${s.wants} In the way: ${s.obstacle} If left alone: ${s.ifIgnored} Not what it seems: ${s.secret}`, BUDGET.seed));
   }
+  const near = nearbySeed(story, scene.placeId);
+  if (near) lines.push(clip(`NEARBY ${near.seed.title} (at ${w.places[near.seed.placeId]?.name ?? near.seed.placeId}, ${near.minutes} min away): ${near.seed.wants}`, BUDGET.nearby));
   for (const f of frontsFor(story, scene.placeId)) lines.push(clip(frontLine(f), BUDGET.front));
   // Items of power where the scene is, for the narrator alone: what each is, what it gives, and on what terms it can be had.
   for (const r of relicsHere(story, scene)) lines.push(clip(relicLine(story, r), BUDGET.relic));
@@ -649,15 +779,18 @@ export function contestLine(c: Contest): string {
 export function endingLine(story: Story): string {
   const main = story.threads.filter((t) => t.status === 'open' && (t.kind === 'main' || t.kind === 'personal')).slice(0, 2).map((t) => t.title);
   const coming = (story.world.fronts ?? []).filter((f) => !f.stopped && f.stage > 0 && f.stage < f.stages.length).slice(0, 2).map((f) => `${f.name} (${f.stages[f.stage]})`);
-  return `ENDING This is the story's final chapter. Bring it toward its close: let the open questions come to a head and be answered by what ${story.protagonist.name} does, and give the people who matter their last moments.${main.length ? ` Still open: ${main.join('; ')}.` : ''}${coming.length ? ` Still coming: ${coming.join('; ')}.` : ''} Never end it for the player: the last choices are theirs.`;
+  return `ENDING This is the story's final chapter. Bring it toward its close through what ${story.protagonist.name} chooses: let the open questions come to a head where ${story.protagonist.name} takes them up, be answered by what they do, and give the people who matter their last moments.${main.length ? ` Still open: ${main.join('; ')}.` : ''}${coming.length ? ` Still coming: ${coming.join('; ')}.` : ''} Never end it for the player: the last choices are theirs.`;
 }
+
+/** The longest "Fights:" segment of a card. */
+const FIGHTS_MAX = 'Fights: dangerous, keeps out of fights.'.length;
 
 /** The largest a packet can get, in characters: the sum of every budget above. Checked by the playtest. */
 export const PACKET_MAX_CHARS =
-  200 + 120 + BUDGET.place + BUDGET.facts + 2 + 160 + BUDGET.exits + BUDGET.you + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.carrying + 1 + BUDGET.purse + 1 + BUDGET.power + 1 + (POWERS_MAX - 1) * (BUDGET.powerMore + 1) +
-  BUDGET.peopleCards * (BUDGET.personParty + BUDGET.temperament + 1 + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.facts + 2 + 3 * (BUDGET.knowledgeLine + 28)) + 'PEOPLE HERE\n'.length + BUDGET.alsoHere + 1 +
-  BUDGET.storyFacts + 1 + BUDGET.contest + 1 + BUDGET.ending + 1 +
-  BUDGET.threads * BUDGET.thread + 2 * BUDGET.due +
+  200 + 120 + BUDGET.place + BUDGET.facts + 2 + 160 + BUDGET.exits + BUDGET.you + BUDGET.about + 1 + BUDGET.traits + 1 + BUDGET.standing + 1 + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.carrying + 1 + BUDGET.purse + 1 + BUDGET.power + 1 + (POWERS_MAX - 1) * (BUDGET.powerMore + 1) +
+  BUDGET.peopleCards * (BUDGET.personParty + FIGHTS_MAX + 1 + BUDGET.temperament + 1 + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.facts + 2 + 3 * (BUDGET.knowledgeLine + 28)) + 'PEOPLE HERE\n'.length + BUDGET.alsoHere + 1 +
+  BUDGET.storyFacts + 1 + BUDGET.contest + 1 + BUDGET.ending + 1 + BUDGET.pressing + 1 +
+  'THREADS\n'.length + BUDGET.threads * (BUDGET.thread + 1) + BUDGET.alsoOpen + 1 + 2 * BUDGET.due + BUDGET.nearby + 1 +
   WORLD_SENT.seeds * (BUDGET.seed + 1) + WORLD_SENT.fronts * (BUDGET.front + 1) + WORLD_SENT.talk * (BUDGET.talk + 1) + RELICS_MAX * (BUDGET.relic + 1) +
   20 + CHAPTERS_SENT.full * (BUDGET.chapterFull + 70) + CHAPTERS_SENT.lines * (BUDGET.chapterLine + 16) + BUDGET.chapterSoFar + 30 +
   40 + BUDGET.lastScenes * (BUDGET.lastScene + 4);

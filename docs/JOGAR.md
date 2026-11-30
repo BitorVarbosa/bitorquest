@@ -77,8 +77,9 @@ seu custa alguns centavos, uma vez só.
    (quão mortal, com quais poderes, com ou sem romance), e escolha o português como língua da
    história. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
    preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Depois você cria
-   um personagem para ele: o construtor propõe uma ficha (com a sua idade, altura e físico), as
-   regras a conferem, e você pode mudar qualquer parte. A história não começa sem a idade do seu
+   um personagem para ele: o construtor propõe uma ficha (com a sua idade, altura e físico, e algumas
+   linhas sobre quem você é, que o narrador lê em todas as cenas), as regras a conferem, e você pode
+   mudar qualquer parte. A história não começa sem a idade do seu
    personagem: se você começar com a ficha em branco, escreva-a. Se alguém começa a história ao seu
    lado, **Quem viaja com você** permite dizer como é, a idade, a altura, o físico e o temperamento,
    e quem é, com as suas palavras ou a partir de uma imagem (uma captura de tela serve: ela é
@@ -133,7 +134,13 @@ de uma luta, nem de algo em andamento.
 - **As lutas** são jogadas rodada a rodada: atacar, defender, usar uma técnica ou um item, ou fugir.
   Os oponentes são descritos pelo quanto parecem feridos, nunca por um número. Com 0 pontos de vida
   você escolhe: gastar um ponto de destino para se levantar, ou aceitar o que o estilo de mesa
-  decidir.
+  decidir. Ninguém fere você pela força fora de uma luta: quem não sabe lutar nunca fere, e qualquer
+  outro que ataque você começa uma luta, que as regras decidem. O narrador sabe como você se sai
+  contra lutadores fracos, capazes e perigosos.
+- **Perigos.** Um teste contra algo que pode ferir você por si só, uma queda, fogo, uma armadilha ou
+  veneno, custa pontos de vida quando dá errado: um dado, ou três para algo grave, menos a sua
+  Armadura quando você se esquivava ou forçava passagem, metade no estilo História. Um perigo nunca
+  tira o seu último ponto de vida. Quando nenhum dado salvaria, o jogo pergunta antes de você tentar.
 - **Estilo de mesa**, escolhido para cada história: História (ninguém morre pelos dados), Aventura
   (o perigo é real, abrandado uma vez por capítulo), Brutal (o que os dados disserem vale, e não há
   como voltar).
@@ -260,6 +267,11 @@ O mundo em que você joga tem coisas em movimento: uma conspiração, um recruta
 desperta sob a colina. Elas avançam, estágio por estágio, quer você olhe ou não, e você fica sabendo
 delas pelo que se comenta nas cidades. O que você faz pode atrasá-las ou acabar com elas. Situações
 que você deixa para trás se resolvem sozinhas, e as pessoas partem, se mudam e morrem.
+
+Tramas e situações são ofertas, não ordens. Se você se afasta de uma, a história vai com você: ninguém
+fica lembrando você dela. Só pressiona o que é urgente: um perigo diante de você, uma luta, algo em
+andamento, uma promessa para hoje à noite ou amanhã, algo que as pessoas de onde você está dizem estar
+prestes a acontecer, ou uma história que começa numa emergência.
 
 ## Como uma história termina
 

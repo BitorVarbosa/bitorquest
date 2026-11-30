@@ -900,13 +900,13 @@ class App {
    * the session, or the reason the story could not be started (a story never starts without the
    * protagonist's age: see startSeed).
    */
-  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[] } = {}): Session | { problem: string } {
+  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string } = {}): Session | { problem: string } {
     const template = this.template(worldId);
     if (!template) return { problem: t('That world is not in the library.') };
     try {
       const title = (opts.title ?? template.opening.title).trim() || template.world.name;
       const stem = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'story';
-      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}) });
+      const seed = startSeed(template, character, { id: this.freeId(stem), seed: (Date.now() % 2_000_000_000) + 1, title, ...(opts.settings ? { settings: opts.settings } : {}), ...(opts.legends?.length ? { legends: opts.legends } : {}), ...(opts.premise?.trim() ? { premise: opts.premise } : {}) });
       const story = newStory(seed, Date.now());
       this.saveStory(story);
       const session = this.attach(story);

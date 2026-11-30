@@ -855,8 +855,10 @@ describe('starting a story in a built world', () => {
     await s.travel('market_square');
     expect(s.scene.placeId).toBe('market_square');
     expect(s.scene.packet).not.toContain('the_ledger');
-    // The square has nothing planted in it: the nearest situation a journey away is named, with where it is.
-    expect(s.scene.packet).toMatch(/^SITUATION \[isras_charts\] The surveyor’s charts \(at The Widow Hare\)/m);
+    // The square has nothing planted in it: the nearest situation a journey away is a lead only, its title and
+    // where it is and who wants what, not the situation in full (decision 106).
+    expect(s.scene.packet).toMatch(/^NEARBY The surveyor’s charts \(at The Widow Hare, 2 min away\): \S/m);
+    expect(s.scene.packet).not.toContain('[isras_charts]');
   });
 
   it('can be played on from there: across the town and out to a place that is still a sketch', async () => {

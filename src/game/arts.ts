@@ -398,7 +398,7 @@ export function robPower(story: Story, thief: Person): { power: Gift; erased: bo
   if (erased) return { power: held.gift, erased };
   // The thread is the story's, in its language; the names are shown as written.
   const title = tl(story.settings.language, 'Take back {power} from {name}', { power: held.gift.name, name: thief.name });
-  const thread = { id: nextId('t', story), title: cut(title, 120), kind: 'personal' as const, status: 'open' as const, next: null, clues: [], since: story.clock.day };
+  const thread = { id: nextId('t', story), title: cut(title, 120), kind: 'personal' as const, status: 'open' as const, next: null, clues: [], since: story.clock.day, movedOn: story.clock.day };
   story.threads.push(thread);
   const { power: _p, ...art } = held.art ?? { power: held.gift };
   (me.lost ??= []).push({ power: held.gift, nature: !held.art, ...(held.art ? { art: art as Omit<Art, 'power'> } : {}), by: thief.id, keeps: 'held', thread: thread.id });

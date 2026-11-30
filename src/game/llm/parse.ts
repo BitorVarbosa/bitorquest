@@ -23,6 +23,11 @@ export interface Flags {
   met: string[];
   moveTo: string | null;
   fight: string[];
+  /**
+   * Attackers the packet has no id for (a mugger, a wolf), by a label and how able they are in a fight:
+   * "fight: @Mugger | weak". The engine makes them for the scene with the rules' numbers for that word.
+   */
+  attackers: { name: string; level: 'weak' | 'able' | 'dangerous'; count: number }[];
   /** People whose waiting moment played out in this reply. */
   moments: string[];
   /** Situations of the world that were settled for good in this reply. */
@@ -99,7 +104,7 @@ const surelyFact = (line: string): boolean => {
 };
 
 export function emptyFlags(): Flags {
-  return { minutes: null, bonds: [], attitudes: [], threads: [], newThreads: [], promises: [], met: [], moveTo: null, fight: [], moments: [], seeds: [], got: [], paid: [], spent: [], gained: [], lost: [], endScene: false, suggestions: [] };
+  return { minutes: null, bonds: [], attitudes: [], threads: [], newThreads: [], promises: [], met: [], moveTo: null, fight: [], attackers: [], moments: [], seeds: [], got: [], paid: [], spent: [], gained: [], lost: [], endScene: false, suggestions: [] };
 }
 
 /** A passage holds at least this much story text before the next one starts (and so before the first Continue). */
@@ -174,6 +179,9 @@ export function firstPassageSoFar(partial: string, paging: boolean, ctx?: Speech
 
 const split = (s: string) => s.split('|').map((x) => x.trim());
 
+/** The most attackers a "fight: @Label | word" line brings in as a group. */
+export const ATTACKERS_COUNT_MAX = 3;
+
 export function parseFlags(text: string): Flags {
   const f = emptyFlags();
   // One fact to a line (splitReply has split the separator's own line), without the bullets and bold marks some models put around the key.
@@ -219,9 +227,27 @@ export function parseFlags(text: string): Flags {
       case 'move':
         f.moveTo = rest.toLowerCase().replace(/^\[|\]$/g, '');
         break;
-      case 'fight':
-        f.fight = rest.split(',').map((x) => x.trim().toLowerCase().replace(/^\[|\]$/g, '')).filter(Boolean);
+      case 'fight': {
+        const id = (x: string) => x.trim().toLowerCase().replace(/^@+/, '').replace(/^\[|\]$/g, '');
+        // An attacker with no id, by a label and a word: "@Mugger | weak", "@Wolves ×3 | able". Ids may come
+        // first on the same line ("roth, @Mugger | weak"): with a word, only entries marked "@" (or a lone
+        // entry) are labels.
+        if (p.length >= 2) {
+          const level = (p[1] ?? '').toLowerCase().replace(/[^a-z]/g, '');
+          const entries = (p[0] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+          for (const entry of entries) {
+            if (entries.length > 1 && !entry.startsWith('@')) { f.fight.push(id(entry)); continue; }
+            // A count only after "×", or after an "x" that stands apart: "Rex" stays Rex.
+            const m = /^(.*?)(?:\s*×\s*(\d+)|\s+x\s*(\d+))?$/u.exec(entry.replace(/^@+/, '').replace(/^\[|\]$/g, '').trim());
+            const name = (m?.[1] ?? '').trim();
+            const count = parseInt(m?.[2] ?? m?.[3] ?? '1', 10) || 1;
+            if (name && (level === 'weak' || level === 'able' || level === 'dangerous')) f.attackers.push({ name, level, count: Math.max(1, Math.min(ATTACKERS_COUNT_MAX, count)) });
+          }
+          break;
+        }
+        f.fight.push(...rest.split(',').map(id).filter(Boolean));
         break;
+      }
       case 'moment':
         f.moments.push(...rest.split(',').map((x) => x.trim().toLowerCase().replace(/^\[|\]$/g, '')).filter(Boolean));
         break;

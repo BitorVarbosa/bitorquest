@@ -8,7 +8,7 @@ import {
   type CharacterDraft, type CreationRules, type Gift, type Path, type TableStyle,
 } from '../engine';
 import { t, tl } from '../i18n';
-import { APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
+import { ABOUT_MAX, APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
 import { BudgetReached } from './builder';
 import { HERO_KEY, ageEditProblem, ageOf, cleanAge, cleanBuild, isMinor, loveToFriendship, parseHeight, setDetails, type Details } from './details';
 import { STARTING_MONEY, currenciesOf, startingIn } from './money';
@@ -21,6 +21,9 @@ import type { StorySeed } from './story';
 import type { Item, Person, Protagonist, StorySettings, UsageEntry, World, WorldTemplate } from './types';
 import { DESTINY_BY_STYLE, creationRules } from './world';
 
+/** The longest the player's own words on who they play are kept with a story (decision 102). */
+export const PREMISE_MAX = 4000;
+
 export interface CharacterProposal {
   draft: CharacterDraft;
   /** What they own that matters: a name and a line each. No numbers. */
@@ -32,6 +35,8 @@ export interface CharacterProposal {
   /** How they look at a glance, and in full. The player may change both. */
   look: string;
   appearance: string;
+  /** Who they are, in a few sentences, for the narrator to keep in view (Protagonist.about). The player may change it. */
+  about: string;
   /** Their age in years (null: not known yet, and the player must give one to begin), height in centimetres (null: not known) and build ('' for none). The player may change all three. */
   age: number | null;
   height: number | null;
@@ -70,8 +75,9 @@ export function proposalFrom(out: CharacterOut, rules: CreationRules, name: stri
     : null;
   const look = clip(typeof out?.look === 'string' ? out.look : '', LOOK_MAX);
   const appearance = clip(typeof out?.appearance === 'string' ? out.appearance : '', APPEARANCE_MAX);
+  const about = clip(typeof out?.about === 'string' ? out.about : '', ABOUT_MAX);
   // An age, height or build that cannot be used is left for the player to give.
-  return { draft, carrying, reasons, changes, look, appearance, age: cleanAge(out?.age), height: parseHeight(out?.height_cm), build: cleanBuild(out?.build) ?? '' };
+  return { draft, carrying, reasons, changes, look, appearance, about, age: cleanAge(out?.age), height: parseHeight(out?.height_cm), build: cleanBuild(out?.build) ?? '' };
 }
 
 export interface ProposeDeps {
@@ -98,7 +104,7 @@ export async function proposeCharacter(
   // No usable answer is not an error: the player gets an empty sheet with their name on it.
   const proposal = res.parsed
     ? proposalFrom(res.parsed as CharacterOut, rules, who.name)
-    : { draft: { ...repair({ name: who.name, line: '', ancestry: '', attributes: { strength: 0, skill: 0, resistance: 0, armor: 0, firepower: 0 }, paths: {}, skills: [], advantages: [], disadvantages: [], abilities: [] }, rules).draft }, carrying: [], reasons: null, changes: [t('The world builder gave no usable character; this sheet is empty.')], look: '', appearance: '', age: null, height: null, build: '' };
+    : { draft: { ...repair({ name: who.name, line: '', ancestry: '', attributes: { strength: 0, skill: 0, resistance: 0, armor: 0, firepower: 0 }, paths: {}, skills: [], advantages: [], disadvantages: [], abilities: [] }, rules).draft }, carrying: [], reasons: null, changes: [t('The world builder gave no usable character; this sheet is empty.')], look: '', appearance: '', about: '', age: null, height: null, build: '' };
   return { proposal, usage };
 }
 
@@ -122,6 +128,8 @@ export interface StartOptions {
   settings?: Partial<StorySettings>;
   /** How earlier heroes of this world are remembered in it: one line each, from the end of their stories. */
   legends?: string[];
+  /** Who the player said they would play, in their own words: kept with the story for later requests. */
+  premise?: string;
 }
 
 /**
@@ -182,7 +190,7 @@ const FIRST_DAY = 1;
  */
 export function startSeed(
   template: WorldTemplate,
-  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; companions?: Record<string, Described> },
+  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described> },
   opts: StartOptions,
 ): StorySeed {
   const rules = creationRules(template.world);
@@ -238,6 +246,7 @@ export function startSeed(
     silver: coins, purse: first ? { [first.id]: coins } : {},
     ...(character.look?.trim() ? { look: clip(character.look, LOOK_MAX) } : {}),
     ...(character.appearance?.trim() ? { appearance: clip(character.appearance, APPEARANCE_MAX) } : {}),
+    ...(character.about?.trim() ? { about: clip(character.about, ABOUT_MAX) } : {}),
   };
   // Their age as a birth day, counted from the story's first day; their height and build.
   setDetails(protagonist, { age, height: character.height ?? null, build: character.build ?? null }, FIRST_DAY, HERO_KEY);
@@ -258,5 +267,7 @@ export function startSeed(
     turnsBefore: 0,
     seed: opts.seed,
     ...(template.opening.line.trim() ? { opening: template.opening.line.trim() } : {}),
+    ...(template.opening.line.trim() && typeof template.opening.urgent === 'boolean' ? { openingUrgent: template.opening.urgent } : {}),
+    ...(opts.premise?.trim() ? { premise: clip(opts.premise, PREMISE_MAX) } : {}),
   };
 }

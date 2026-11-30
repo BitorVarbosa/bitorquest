@@ -86,6 +86,32 @@ export function runTest(sheet: Sheet, spec: TestSpec, style: TableStyle, rng: Rn
   return { ...base, die, passed, outcome: passed ? 'success' : soften(style), quality: passed ? die : 0, auto: null };
 }
 
+/**
+ * Hazards: what a test is taken against when failing it would hurt the body by itself (a fall, fire, a trap,
+ * poison, icy water), as the referee judges it. A person is never a hazard: that is a fight. In dice, after the
+ * source's falling rule (one die for each ten metres): minor is a short fall, a burn, smoke; serious a long
+ * fall, a burning house, a strong poison.
+ */
+export const HAZARD_DICE = { minor: 1, serious: 3 } as const;
+export type Hazard = keyof typeof HAZARD_DICE;
+
+/**
+ * What a hazard costs after a test against it: nothing on a success. Otherwise its dice, less Armor when the test
+ * was on Skill or Strength (dodging a fall, getting clear of a trap: a hardened body takes the edge off what lands);
+ * a test on Armor or Resistance has measured that toughness already, and poison ignores Armor, as in the source.
+ * Halved under the Story style, where a failure is a success at a cost. `dealt` never leaves the character below 1
+ * hit point: a hazard hurts, it never brings anyone down (fights do). `raw` is what it would have cost without that.
+ */
+export function hazardDamage(hazard: Hazard, result: Pick<TestResult, 'outcome' | 'attribute'>, sheet: Pick<Sheet, 'armor' | 'hp'>, rng: Rng): { raw: number; dealt: number } {
+  if (result.outcome === 'success') return { raw: 0, dealt: 0 };
+  let dice = 0;
+  for (let i = 0; i < HAZARD_DICE[hazard]; i++) dice += roll(rng);
+  const armor = result.attribute === 'skill' || result.attribute === 'strength' ? sheet.armor : 0;
+  let raw = Math.max(0, dice - armor);
+  if (result.outcome === 'cost') raw = Math.ceil(raw / 2);
+  return { raw, dealt: Math.max(0, Math.min(raw, sheet.hp - 1)) };
+}
+
 /** A destiny point buys one new roll of a test that was actually rolled. */
 export function rerollTest(previous: TestResult, style: TableStyle, rng: Rng): TestResult {
   if (previous.die === null) return previous;

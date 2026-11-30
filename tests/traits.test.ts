@@ -52,7 +52,10 @@ describe('what the narrator is told about the character', () => {
   it('still fits its budget, with everything the character carries', () => {
     const h = harness();
     const card = protagonistCard(h.session.story);
-    expect(card.length).toBeLessThanOrEqual(BUDGET.you);
+    // The sheet keeps to its budget; the traits, STANDING, the body, the looks, what they carry and the purse
+    // are segments with budgets of their own after it (decision 106 gave the traits theirs).
+    expect(card.slice(0, card.indexOf(' Drawbacks ')).length).toBeLessThanOrEqual(BUDGET.you);
+    expect(card.length).toBeLessThanOrEqual(BUDGET.you + BUDGET.about + BUDGET.traits + BUDGET.standing + BUDGET.body + BUDGET.appearance + 9 + BUDGET.carrying + BUDGET.purse + 8);
     expect(card).toContain('Tobin\u2019s cracked lens');
     expect(card.endsWith('.')).toBe(true); // not cut short
   });

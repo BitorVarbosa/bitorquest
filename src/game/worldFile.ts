@@ -69,7 +69,7 @@ export function worldFromFile(file: string): WorldTemplate {
     premise: text(tpl.premise, 4000),
     ...(text(tpl.name, 40).trim() ? { name: text(tpl.name, 40).trim() } : {}),
     table: settings,
-    opening: { title: text(opening.title, 60), chapter: text(opening.chapter, 48), thread: text(opening.thread, 160), line: text(opening.line, 300), hour },
+    opening: { title: text(opening.title, 60), chapter: text(opening.chapter, 48), thread: text(opening.thread, 160), line: text(opening.line, 300), hour, ...(typeof opening.urgent === 'boolean' ? { urgent: opening.urgent } : {}) },
     built: typeof tpl.built === 'number' ? tpl.built : 0,
     cost: typeof tpl.cost === 'number' && tpl.cost >= 0 ? tpl.cost : 0,
     simulated: tpl.simulated === true,

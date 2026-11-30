@@ -95,6 +95,8 @@ export default {
   'Show all {n}': 'Mostrar todas as {n}',
   'Who': 'Quem',
   'In one line': 'Em uma linha',
+  'Who you are': 'Quem você é',
+  'Where you come from and what drives you. The narrator reads it in every scene.': 'De onde você vem e o que o move. O narrador lê isto em todas as cenas.',
   'How the narrator introduces you to people who have not met you: “a young courier of the Couriers’ Guild”.': 'Como o narrador apresenta você a quem ainda não o conhece: “um jovem mensageiro da Guilda dos Mensageiros”.',
   '1 a level': '1 por nível',
   'Attributes': 'Atributos',

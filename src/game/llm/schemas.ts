@@ -18,6 +18,7 @@ const refereeShape = (effects: readonly [string, ...string[]], words: string) =>
     difficulty: z.enum(['easy', 'medium', 'hard']),
     label: z.string().describe('Three to six words for the roll log, such as "bluff past Captain Roth".'),
     opposed_by: z.string().nullable().describe('Id of the person resisting, or null.'),
+    hazard: z.enum(['minor', 'serious']).nullable().describe('Only when failing would hurt the body by itself because a height, fire, poison, deep water or a trap is there: minor (a fall of a few metres, a burn, a trap\'s blade, icy water) or serious (a long fall, a burning building, a strong poison). Null for an ordinary climb, run, jump or swim where nothing could hurt, and whenever anyone or any creature attacks: that is a fight.'),
   }).nullable().describe('A test only when the outcome is uncertain AND failure would be interesting. Ordinary talk and safe actions need none.'),
   targets: z.array(z.string()).describe('Ids of the people spoken to or acted on, from the list given.'),
   mentions: z.array(z.string()).describe('Names of people, places or things mentioned that are NOT in the lists given.'),

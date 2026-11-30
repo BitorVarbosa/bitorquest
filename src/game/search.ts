@@ -1,6 +1,6 @@
 // Retrieval by code: finding the people, places and memories a turn needs costs no model call.
 import { clip, hasReached } from './cards';
-import type { GameEvent, Person, Place, Story } from './types';
+import type { GameEvent, Person, Place, Story, Thread } from './types';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 const words = (s: string) => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
@@ -52,6 +52,22 @@ export function recall(story: Story, query: string[], max = 3, skip: Set<string>
     if (hits > 0) scored.push({ event, score: hits * 10 + event.importance * 2 + event.clock.day / 1000 });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, max).map((s) => s.event);
+}
+
+/**
+ * Open threads that words take up: those whose title shares at least two of its significant words with them
+ * (one, for a title that has only one). Plain words, no model: a thread at rest that the player names is told
+ * again (Session).
+ */
+export function threadsNamed(story: Story, texts: string[]): Thread[] {
+  const said = new Set(texts.flatMap(words).filter((w) => w.length >= 4 && !STOP.has(w)));
+  if (!said.size) return [];
+  return story.threads.filter((t) => {
+    if (t.status !== 'open') return false;
+    const own = [...new Set(words(t.title).filter((w) => w.length >= 4 && !STOP.has(w)))];
+    const hits = own.filter((w) => said.has(w)).length;
+    return hits > 0 && hits >= Math.min(2, own.length);
+  });
 }
 
 export function recallLine(story: Story, e: GameEvent): string {

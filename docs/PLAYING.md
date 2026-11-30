@@ -70,8 +70,9 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    Say who you want to play and how the table should run (how deadly, with which powers, with
    romance or without). An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
    the price shown before anything is spent, and you read it through before accepting it. Then you
-   make a character for it: the builder proposes a sheet (with your age, height and build), the rules
-   check it, and you can change any part. A story cannot begin without your character's age: if you
+   make a character for it: the builder proposes a sheet (with your age, height and build, and a few
+   lines on who you are, which the narrator reads in every scene), the rules check it, and you can
+   change any part. A story cannot begin without your character's age: if you
    start from an empty sheet, type it in. If someone starts the story at your side,
    **Who travels with you** lets you say how they look, their age, height, build and temperament, and
    who they are, in your own words or from a picture (a screenshot will do: it is put into words once
@@ -124,7 +125,14 @@ days ends after two days. You cannot wait out a fight, or something under way.
 - **Hit points and energy.** Energy pays for abilities. Rest brings both back.
 - **Fights** are played round by round: attack, defend, use an ability or an item, or get away.
   Opponents are described by how hurt they look, never by a number. At 0 hit points you choose:
-  spend a point of destiny to get back up, or take what the table style decides.
+  spend a point of destiny to get back up, or take what the table style decides. Nobody hurts you
+  by force outside a fight: someone who cannot fight never does, and anyone else who attacks you
+  starts one, which the rules decide. The narrator knows how you measure up against weak, able and
+  dangerous fighters.
+- **Hazards.** A test against something that can hurt you by itself, a fall, fire, a trap or poison,
+  costs hit points when it goes wrong: a die, or three for something serious, less your Armor when you
+  were dodging or forcing your way, half in the Story style. A hazard never takes your last hit point.
+  When nothing you could roll would save it, the game asks before you try.
 - **Table style**, chosen for each story: Story (nobody dies by the dice), Adventure (danger is real,
   softened once a chapter), Brutal (what the dice say stands, and there is no going back).
 - **Powers**, set by the world: none; Focus (six paths, abilities learned one at a time, from people
@@ -237,6 +245,11 @@ The world you play in has things in motion: a plot, a levy, something waking und
 on, stage by stage, whether you look or not, and you hear of them as talk in the towns. What you do
 can hold them back or end them. Situations you walk away from end by themselves, and people leave,
 move and die.
+
+Threads and situations are offers, not orders. Turn away from one and the story follows you: nobody
+keeps reminding you of it. Only what is pressing presses: danger in front of you, a fight, something
+under way, a promise due tonight or tomorrow, something people where you are say is about to happen, or a
+story that opens on an emergency.
 
 ## How a story ends
 

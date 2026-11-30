@@ -32,6 +32,32 @@ const FIGHTERS: Record<FighterLevel, Omit<FightStats, 'ranged' | 'fights'>> = {
   dangerous: { strength: 3, skill: 3, armor: 2, firepower: 0, hp: 15 },
 };
 
+/**
+ * The word for someone's fight numbers, read back from them, for the narrator ("Fights: able"): the
+ * nearest of the four, weighing their best attack, skill, armour and hit points as the table does. A
+ * person with no numbers, or who stays out of fights, is "no".
+ */
+export function fighterLevelOf(f: FightStats | undefined): FighterLevel {
+  if (!f || !f.fights) return 'no';
+  const score = (x: Omit<FightStats, 'ranged' | 'fights'>) => Math.max(x.strength, x.firepower) + x.skill + x.armor + x.hp / 5;
+  const mine = score(f);
+  let best: FighterLevel = 'weak';
+  for (const level of ['weak', 'able', 'dangerous'] as const) if (Math.abs(score(FIGHTERS[level]) - mine) < Math.abs(score(FIGHTERS[best]) - mine)) best = level;
+  return best;
+}
+
+/**
+ * The nearest of the four words to a set of fight numbers, whether or not the person joins fights: someone who
+ * keeps out of them may still have a dangerous fighter's numbers.
+ */
+export function numbersLevel(f: FightStats): FighterLevel {
+  const score = (x: Omit<FightStats, 'ranged' | 'fights'>) => Math.max(x.strength, x.firepower) + x.skill + x.armor + x.hp / 5;
+  const mine = score(f);
+  let best: FighterLevel = 'no';
+  for (const level of ['no', 'weak', 'able', 'dangerous'] as const) if (Math.abs(score(FIGHTERS[level]) - mine) < Math.abs(score(FIGHTERS[best]) - mine)) best = level;
+  return best;
+}
+
 /** Fight numbers for a person described in words. Someone who fights at range has their strength in their aim. */
 export function fightStats(level: FighterLevel, ranged = false): FightStats {
   const f = FIGHTERS[level];

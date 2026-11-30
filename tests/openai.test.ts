@@ -66,7 +66,7 @@ const SERVICES = [
 /** A referee's answer as a careful model would give it. */
 const REFEREE: RefereeOut = {
   kind: 'talk',
-  check: { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: 'bluff past Captain Roth', opposed_by: 'roth' },
+  check: { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: 'bluff past Captain Roth', opposed_by: 'roth', hazard: null },
   targets: ['roth'], mentions: ['the harbour master'], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
   why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false,
 };

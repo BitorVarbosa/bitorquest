@@ -48,6 +48,18 @@ export interface FrontMove {
   last: boolean;
 }
 
+/**
+ * Whether a front may take its next stage any day now: it is still going, has not moved in this chapter,
+ * is not held back, and has waited long enough that the rule below rolls for it whenever a scene ends.
+ */
+export function frontDue(story: Story, f: Front): boolean {
+  if (!frontOpen(f) || f.movedIn === story.chapter.n) return false;
+  if (f.heldUntil !== undefined && story.clock.day < f.heldUntil) return false;
+  const i = Math.max(0, (story.world.fronts ?? []).indexOf(f));
+  const since = f.since ?? story.scenes[0]?.started ?? story.clock;
+  return minutesOf(story.clock) - minutesOf(since) >= (FRONT_RULE.days + (i % FRONT_RULE.stagger)) * 1440;
+}
+
 /** Where word of a front starts: the first town it touches, or failing that the first place. */
 export function frontPlace(story: Story, f: Front): string {
   const places = story.world.places;

@@ -95,7 +95,7 @@ export const typed = (text: string): string => text.replace(ENGINE_TYPED, '$1(ty
  * What story.tellNext tells the narrator: each line as it was written, less a power's id. The id is
  * there only so that a newer line about the same power replaces the older one.
  */
-export const toldNext = (story: Story): string[] => (story.tellNext ?? []).map((l) => l.replace(/^power:[a-z0-9_]+: /, 'power: '));
+export const toldNext = (story: Story): string[] => (story.tellNext ?? []).map((l) => l.replace(/^power:[a-z0-9_]+: /, 'power: ').replace(/^fact:[a-z0-9_]+: /, ''));
 
 export function narratorRequest(
   story: Story, scene: Scene, now: { userText: string; engineNote: string; opening: boolean }, models: ModelChoice, hints: MockHints,

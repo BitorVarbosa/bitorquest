@@ -64,8 +64,12 @@ describe('a narrator request', () => {
     // once it named the engine's "described" line as the one thing that changes an age (2026-11-29), and
     // at 2,585 once it said that line never makes anyone under 18 older (2026-11-30). That rule is a
     // safety rule that every story needs, and these instructions are cached for an hour, so the cap moved
-    // up from 2,500 to fit it with a small margin rather than lose words elsewhere.
-    expect(tokens).toBeLessThan(2600);
+    // up from 2,500 to fit it with a small margin rather than lose words elsewhere. Measured at 2,848 once
+    // the narrator was told that the player leads, that force against the protagonist goes through the
+    // engine, and how to read STANDING, NEARBY, ALSO OPEN and an attacker brought in by a label (2026-11-30,
+    // decision 106), and at 2,854 once a hazard's "hurt:" line could wound too and other failures were told to stop
+    // short of harm (decision 107): the owner agreed to move the cap to about 2,850.
+    expect(tokens).toBeLessThan(2860);
   });
 
   it('turns thinking off the way each model accepts', async () => {

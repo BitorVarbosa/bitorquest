@@ -165,9 +165,9 @@ function mockReferee(h: MockHints): RefereeOut {
 
   // Money and things: buying, selling, giving, changing money. The price is a word; the engine sets the amount.
   const trade = mockTrade(h, text);
-  if (trade) return { ...out, kind: 'trade', trade, minutes: 10, check: trade.haggle ? { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: `haggle over ${trade.what}`, opposed_by: out.targets[0] ?? null } : null };
+  if (trade) return { ...out, kind: 'trade', trade, minutes: 10, check: trade.haggle ? { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: `haggle over ${trade.what}`, opposed_by: out.targets[0] ?? null, hazard: null } : null };
   // An effort in something under way, or the start of something that takes several.
-  const effort: RefereeOut['check'] = { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'keep at it', opposed_by: null };
+  const effort: RefereeOut['check'] = { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'keep at it', opposed_by: null, hazard: null };
   if (h.contest && has(text, /\b(run|chase|keep|push on|search|look|try|press|argue|climb|follow|again|faster|corre|procur|insist)/)) return { ...out, kind: 'act', check: effort, toward_contest: true, minutes: 10 };
   const begins = /\b(chase|run after|give chase|go after|search the whole|ransack|debate|argue the case|climb the)\b/.exec(text);
   if (!h.contest && begins) return { ...out, kind: 'act', check: { ...effort, label: begins[1]! }, contest: { label: begins[1]!, length: has(text, /\b(search the whole|ransack|debate|argue the case)\b/) ? 'long' : 'short' }, minutes: 10 };
@@ -180,7 +180,7 @@ function mockReferee(h: MockHints): RefereeOut {
       return {
         ...out, kind: 'move', move_to: exit.id, minutes: 10,
         held: `${guard.name} ${guard.count > 1 ? 'are' : 'is'} not going to let you walk away`,
-        check: { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'break away', opposed_by: guard.count === 1 ? guard.id : null },
+        check: { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'break away', opposed_by: guard.count === 1 ? guard.id : null, hazard: null },
       };
     }
     return { ...out, kind: 'move', move_to: exit.id, minutes: 10 };
@@ -199,12 +199,13 @@ function mockReferee(h: MockHints): RefereeOut {
   }
 
   const checks: [RegExp, RefereeOut['check'] & object][] = [
-    [/\b(lie|bluff|persuade|convince|talk my way|haggle|intimidate|charm|distract|deceive)\b/, { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: 'talk them round', opposed_by: null }],
-    [/\b(sneak|slip past|hide|pick the lock|steal|pickpocket|unnoticed)\b/, { attribute: 'skill', skill: 'Crime', difficulty: 'medium', label: 'go unnoticed', opposed_by: null }],
-    [/\b(climb|jump|leap|swim|sprint|vault)\b/, { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'a feat of agility', opposed_by: null }],
-    [/\b(force|break|lift|shove|smash|pry)\b/, { attribute: 'strength', skill: null, difficulty: 'medium', label: 'a feat of strength', opposed_by: null }],
-    [/\b(search|examine|inspect|study|look for|listen in|eavesdrop)\b/, { attribute: 'skill', skill: 'Investigation', difficulty: 'easy', label: 'look closely', opposed_by: null }],
-    [/\b(track|follow|forage|find water|read the weather)\b/, { attribute: 'skill', skill: 'Survival', difficulty: 'medium', label: 'read the land', opposed_by: null }],
+    [/\b(lie|bluff|persuade|convince|talk my way|haggle|intimidate|charm|distract|deceive)\b/, { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: 'talk them round', opposed_by: null, hazard: null }],
+    [/\b(sneak|slip past|hide|pick the lock|steal|pickpocket|unnoticed)\b/, { attribute: 'skill', skill: 'Crime', difficulty: 'medium', label: 'go unnoticed', opposed_by: null, hazard: null }],
+    [/\b(climb|jump|leap)\b/, { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'a feat of agility', opposed_by: null, hazard: 'minor' }],
+    [/\b(swim|sprint|vault)\b/, { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'a feat of agility', opposed_by: null, hazard: null }],
+    [/\b(force|break|lift|shove|smash|pry)\b/, { attribute: 'strength', skill: null, difficulty: 'medium', label: 'a feat of strength', opposed_by: null, hazard: null }],
+    [/\b(search|examine|inspect|study|look for|listen in|eavesdrop)\b/, { attribute: 'skill', skill: 'Investigation', difficulty: 'easy', label: 'look closely', opposed_by: null, hazard: null }],
+    [/\b(track|follow|forage|find water|read the weather)\b/, { attribute: 'skill', skill: 'Survival', difficulty: 'medium', label: 'read the land', opposed_by: null, hazard: null }],
   ];
   for (const [re, check] of checks) {
     if (has(text, re)) return { ...out, kind: 'act', check: { ...check, opposed_by: out.targets[0] ?? null }, minutes: 10 };

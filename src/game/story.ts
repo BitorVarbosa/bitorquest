@@ -34,6 +34,10 @@ export interface StorySeed {
   seed: number;
   /** How the first scene opens, for the narrator (a story begun from a built world has one). */
   opening?: string;
+  /** Whether that opening is an emergency the protagonist must answer; absent when the world does not say. */
+  openingUrgent?: boolean;
+  /** Who the player said they would play, in their own words. */
+  premise?: string;
 }
 
 /** A world is a template: a story works on its own copy, so playing never changes the template. */
@@ -60,8 +64,12 @@ export function newStory(seed: StorySeed, now: number): Story {
     softenUsed: null,
     rewindFloor: seed.turnsBefore,
     ...(seed.opening?.trim() ? { opening: seed.opening.trim() } : {}),
+    ...(seed.opening?.trim() && typeof seed.openingUrgent === 'boolean' ? { openingUrgent: seed.openingUrgent } : {}),
+    ...(seed.premise?.trim() ? { premise: seed.premise.trim() } : {}),
     version: 3,
   };
+  // The threads a story begins with are in play from its first day (cards.threadInPlay).
+  for (const t of story.threads) if (t.status === 'open' && t.movedOn === undefined) t.movedOn = seed.clock.day;
   startScene(story, story.world.startPlace, seed.sceneNumber);
   return story;
 }

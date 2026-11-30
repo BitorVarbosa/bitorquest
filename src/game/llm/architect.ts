@@ -250,7 +250,8 @@ export const SeedsOut = z.object({
   story_title: z.string().describe('A title for the first story in this world, two to five words.'),
   chapter_title: z.string().describe('A title for its first chapter, two to four words.'),
   main_thread: z.string().describe('What the protagonist is trying to do when the story opens, one sentence, written as a task.'),
-  opening: z.string().describe('How the first scene opens, for the narrator, in three short sentences: what brought the protagonist to this place today (and why anyone at their side is with them); where they are and what they are doing; and what is just happening that they must answer. It happens at the place where the first scene opens, among the people there.'),
+  opening: z.string().describe('How the first scene opens, for the narrator, in three short sentences: what brought the protagonist to this place today (and why anyone at their side is with them); where they are and what they are doing; and what is going on around them that they could take up, pressing nobody. Only when the premise asks for an emergency (an attack, a fire, a chase) is the third what is just happening that they must answer, with opening_urgent true. It happens at the place where the first scene opens, among the people there.'),
+  opening_urgent: z.boolean().nullable().describe('True only when the opening is an emergency the premise asked for, which the protagonist must answer at once.'),
   opening_hour: z.number().describe('The hour of the day at which it opens, from 0 to 23.'),
   seeds: z.array(z.object({
     id: id(),
@@ -306,6 +307,7 @@ export const CharacterOut = z.object({
   height_cm: heightCm,
   build,
   line: z.string().describe('How the narrator would introduce them to a stranger: "a young courier of the Couriers’ Guild in Port Varn".'),
+  about: z.string().nullable().describe('Who they are, for the narrator to keep in view in every scene: their background, what drives them, what makes them who they are. From the premise, keeping its spirit and as much of its words as fits; at most 300 characters.'),
   look: z.string().describe('How they look at a glance, at most twelve words.'),
   appearance: z.string().describe('How they look, at most 50 words: build, face, hair, clothes, anything that marks them. From the premise, where it says; otherwise in keeping with it.'),
   ancestry: id().describe('The id of one of this world’s ancestries.'),

@@ -10,18 +10,19 @@
 //
 // No React and no browser storage in here: the interface and the headless playtest drive the same code.
 import {
-  ABILITIES, GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, abilityCost, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel,
+  ABILITIES, GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel,
   GIFT_IN_PLAY, XP_TO_AWAKEN, canKeep, canRaiseGift, cleanGift, forgetMove, keepMove, raiseGift,
   OWN_POWER, hasPower, isTakingKind, movePower, powerById, powersOf, splitMoveKey, withPower, type HeldPower, type TakingKind,
+  hazardDamage, testTarget, type Hazard,
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
-  fightsAtRange, isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
+  isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
   canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
   type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type GiftKind, type NewCombatant, type Path, type Power, type Rng,
 } from '../engine';
 import { listOf, m, tl, tln, type Lang } from '../i18n';
 import { Unusable, slug } from './builder';
 import { describe, type Described } from './creation';
-import { APPEARANCE_MAX, BUDGET, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, relicsHere, teachableHere, whereLine, withinReach } from './cards';
+import { APPEARANCE_MAX, BUDGET, FACTS_MAX, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, pressingNow, relicsHere, teachableHere, threadInPlay, threadLine, whereLine, withinReach } from './cards';
 import { HERO_KEY, ageEditProblem, ageOf, bodyOf, cleanAge, cleanBuild, cleanTemperament, heightLabel, isMinor, loveToFriendship, parseHeight, setDetails, temperamentOf, type DetailsHolder } from './details';
 import { BORROWED, XP_TO_LEARN_DISCIPLINE, borrowPower, hasNatureHeld, returnPowers, robPower, thiefIn, canAwakenDiscipline, canEat, canGet, canLearnDiscipline, canTakePower, disciplineArt, disciplineStage, disciplinesTaughtHere, dropRelics, eatRelic, giveBack, holdsDiscipline, powerFree, relicOf, setRelicAside, takeRelic, type CannotTakePower } from './arts';
 import { chapterEnds, chapterScenes, closeChapter, finalComes } from './chapters';
@@ -37,10 +38,11 @@ import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refere
 import type { EpilogueOut, RefereeOut, ScribeOut } from './llm/schemas';
 import { LlmError, type LlmErrorDetail, type LlmResponse, type MockHints, type Role, type Transport } from './llm/transport';
 import { applyUndo, undoOf } from './patch';
-import { findMentions, recall, recallLine, unknownNamedIn } from './search';
+import { findMentions, recall, recallLine, threadsNamed, unknownNamedIn } from './search';
 import { currentScene, fallbackSummary, nextId, putAwayScenes, routeBetween, sceneTitle, startScene } from './story';
 import { HAGGLE, SELLING, addMoney, amountLabel, amountOf, currencyFor, exchanged, friendRate, hasMoney, isPrice, moneyOf, pay, payable, priceIn, type Price } from './money';
-import { powerEffect } from './world';
+import { fightStats, powerEffect } from './world';
+import { heroFighter } from './standing';
 import type { Beat, GameEvent, Item, Note, Person, Scene, SceneArchive, Story, StorySettings, Turn, UsageEntry } from './types';
 
 export interface Budget {
@@ -107,6 +109,8 @@ export interface Asking {
   options: string[];
   /** The question is whether to let this many minutes pass: the first answer lets them, the second gives the text back. */
   wait?: number;
+  /** The question is whether to try something beyond the protagonist that can hurt them (decision 107): the first answer plays this same reading of the action, the second gives the text back. */
+  risk?: RefereeOut;
 }
 
 type Special =
@@ -115,7 +119,9 @@ type Special =
   /** The first scene of a new story: the narrator opens it, and nobody has typed anything. */
   | { type: 'begin' }
   /** The player said yes to letting this much time pass (see `WAIT`): no referee is asked again. */
-  | { type: 'wait'; minutes: number };
+  | { type: 'wait'; minutes: number }
+  /** The player said yes to trying something beyond them that can hurt them: the referee's first reading is played as it was. */
+  | { type: 'risk'; r: RefereeOut };
 
 /**
  * Letting time pass, as the player says it in the story ("we camp here until Tobin comes"). A rest of up
@@ -124,8 +130,8 @@ type Special =
  */
 export const WAIT = { long: 12 * 60, max: 14 * 1440 } as const;
 
-/** At most this many things are kept as true about one person or place, and about the story as a whole; each this long at most. */
-export const FACTS_MAX = { about: 4, story: 6, chars: 160 } as const;
+/** At most this many things are kept as true about one person or place, and about the story as a whole; each this long at most. Kept beside the packet's budgets (cards.ts), which hold them all. */
+export { FACTS_MAX };
 
 /** What the log and the journal call the turn that opens a story (in English; a story is given it in its own language). */
 export const BEGIN_TEXT = m('The story begins.');
@@ -184,7 +190,7 @@ function openingLine(story: Story): string {
   // The scene's place is named: a world builder's opening may set the scene somewhere else (seen with an
   // open model), and the people the game knows to be present are the ones at this place.
   const place = story.world.places[story.scenes[story.scenes.length - 1]?.placeId ?? '']?.name;
-  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: who ${you} is and the life they lead here (from YOU); where they are right now${place ? ` (${place}: the scene is set there)` : ''}; why they are there today;${company} then what has just happened, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
+  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: who ${you} is and the life they lead here (from YOU); where they are right now${place ? ` (${place}: the scene is set there)` : ''}; why they are there today;${company} then ${story.openingUrgent === true ? `what has just happened, which ${you} must answer now` : story.openingUrgent === false ? 'what is going on around them that they could take up' : 'what has just happened'}, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
 }
 /**
  * What is said of someone now, as the parts the player can describe: their words, and their age (today,
@@ -302,6 +308,9 @@ export class Session {
   constructor(story: Story, deps: SessionDeps) {
     this.story = story;
     this.deps = deps;
+    // Open threads kept before the game noted the day a thread last moved (decision 106) count as moved today:
+    // they keep their next step until tomorrow is over, then rest unless they move again.
+    for (const t of story.threads) if (t.status === 'open' && t.movedOn === undefined) t.movedOn = story.clock.day;
   }
 
   // ---------- Reading the state ----------
@@ -489,6 +498,44 @@ export class Session {
     return p;
   }
 
+  /**
+   * Who a "fight: @Label | word" line means: someone here the label surely names, as the world has them; else
+   * someone made for this scene under that label (as a speaker the world does not hold is, decision 105) with
+   * the rules' numbers for the word (decision 74), hostile, and gone when the scene ends. So a mugger, a wolf or
+   * a bandit can hurt the protagonist, in a real fight that the engine decides (decision 106). Null for words
+   * that are nobody, past the scene's few made people, and for someone elsewhere.
+   */
+  private attackerFor(scene: Scene, a: Flags['attackers'][number]): Person | null {
+    const story = this.story;
+    const s = resolveSpeaker(story, a.name, scene.cast);
+    if (s.kind === 'you') return null;
+    let p: Person | null;
+    if (s.kind === 'person') {
+      const here = scene.cast.includes(s.person.id);
+      const made = !!scene.visitors?.[s.person.id]?.made;
+      // Someone here the label surely names, or a looser match (a role, a group's member: "@Watchman" with the
+      // Watchmen here) to someone here who fights: them, as the world has them.
+      if (here && (s.strong || s.person.fight?.fights || made)) {
+        p = s.person;
+        // Made earlier in this scene (a speaker) and only now fighting: the word gives the numbers it lacked.
+        if (made && !p.fight) { p.fight = fightStats(a.level); p.attitude = 'hostile'; }
+        return p;
+      }
+      // Someone of the world by name, elsewhere or out of fights: nobody is made under their name.
+      if (s.strong) return null;
+    }
+    p = this.extraFor(scene, s.kind === 'label' ? s.name : a.name);
+    if (!p) return null;
+    if (!scene.cast.includes(p.id)) {
+      (scene.visitors ??= {})[p.id] = { from: p.placeId, made: true };
+      p.placeId = scene.placeId;
+      scene.cast.push(p.id);
+      delete p.unknown;
+    }
+    if (!p.fight) { p.fight = fightStats(a.level); p.attitude = 'hostile'; if (a.count > 1) p.count = a.count; }
+    return p;
+  }
+
   /** People made for a scene are gone when it ends (before the scribe writes it up: it never records them). */
   private dropMade(scene: Scene): void {
     const story = this.story;
@@ -544,6 +591,9 @@ export class Session {
     // Asked whether to let days pass: yes goes ahead without asking the referee again, no gives the text back.
     if (asking?.wait && t === asking.options[0]) return this.run({ text: t, to: asking.to ?? to, clarifies: asking, special: { type: 'wait', minutes: asking.wait } });
     if (asking?.wait && t === asking.options[1]) { this.dropQuestion(); return Promise.resolve(); }
+    // Asked whether to try something beyond them that can hurt them: yes plays the action as the referee read it, no gives the text back.
+    if (asking?.risk && t === asking.options[0]) return this.run({ text: t, to: asking.to ?? to, clarifies: asking, special: { type: 'risk', r: asking.risk } });
+    if (asking?.risk && t === asking.options[1]) { this.dropQuestion(); return Promise.resolve(); }
     return this.run(asking ? { text: t, to: asking.to ?? to, clarifies: asking } : { text: t, to });
   }
 
@@ -1052,6 +1102,10 @@ export class Session {
     } else if (sp?.type === 'begin') {
       lines.push(openingLine(story));
       hints.begin = true;
+    } else if (sp?.type === 'risk') {
+      const done = await this.applyReferee(sp.r, input, scene, beats, lines, hints, usage);
+      if (done === 'answered') return null;
+      if (done) scene = done;
     } else if (sp) {
       // An action the rules refuse is not a turn: the player is told why and nothing is narrated.
       if (!this.fightRound(sp, scene, beats, lines, hints)) return null;
@@ -1103,6 +1157,11 @@ export class Session {
       lines.push(`card ${personCard(story, p, cardNow, !!v.first || !!p.cardOwed)} ${whereLine(story, p)}`.trim());
       delete p.cardOwed;
     }
+    // What has come to press since the scene's packet was written (a promise falling due, something in motion
+    // about to move, an effort begun): said once, in this note, as the packet says what pressed when it was
+    // written (decision 106). Only these, and ENGINE results, may press.
+    const told = (x: string): boolean => cardNow.packet.includes(x) || cardNow.turns.some((t) => t.engineNote.includes(x)) || lines.some((l) => l.includes(x));
+    for (const x of pressingNow(story, cardNow)) if (!told(x)) lines.push(`pressing: ${x}`);
     const s = story.protagonist.sheet;
     lines.push(`now: ${clockLabel(story.clock).replace(' · ', ', ')}. ${story.protagonist.name}: hit points ${s.hp}/${maxHp(s)}, energy ${s.energy}/${maxEnergy(s)}.`);
     // What the narrator is shown as the player's line. Fixed once sent: it is replayed on every later turn
@@ -1384,6 +1443,21 @@ export class Session {
       this.waitFor(minutes, scene, lines, hints);
       return null;
     }
+    // A test against a hazard that no roll could pass, as the protagonist is, would only hurt: the player is asked
+    // first, once, as a game master would (decision 107). A power's own test and a contest's efforts are not asked about,
+    // and, as with every question the game asks, an answer is never questioned again.
+    const c0 = r.check;
+    if (c0?.hazard && !input.clarifies && r.kind !== 'ability' && r.kind !== 'trade' && !r.contest && r.toward_contest !== true
+      && testTarget(p.sheet, { attribute: c0.attribute, skill: c0.skill, difficulty: c0.difficulty }).auto === 'impossible') {
+      const l = this.lang;
+      this.asking = {
+        original: input.text, to: input.to,
+        question: tl(l, 'That is beyond you as you are: no roll could save it, and it can hurt you. Try it anyway?'),
+        options: [tl(l, 'Try it anyway'), tl(l, 'Think again')],
+        risk: r,
+      };
+      return 'answered';
+    }
     const mode = story.world.rules.powers;
     // Set when the powers below already rolled the turn's test: the referee's own is then not rolled as well.
     let rolled = false;
@@ -1429,7 +1503,7 @@ export class Session {
         p.sheet.energy -= attempt.cost;
         lines.push(`attempt: ${p.name} tries ${known.name}, which they have never learned (${known.text}) The check below says whether it works. If it does, it works as described; if not, the effort is spent and it fizzles or goes a little wrong.`);
         // The label goes to the narrator in English; the roll is shown with it in the story's language.
-        const result = this.rollCheck({ attribute: 'skill', skill: null, difficulty: attempt.difficulty, label: `attempt ${known.name}`, opposed_by: null }, scene, beats, lines, hints, tl(this.lang, 'attempt {ability}', { ability }));
+        const result = this.rollCheck({ attribute: 'skill', skill: null, difficulty: attempt.difficulty, label: `attempt ${known.name}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'attempt {ability}', { ability }));
         rolled = true;
         const notes: Note[] = [{ kind: 'info', text: tl(this.lang, '{ability}, not learned · {cost} energy', { ability, cost: attempt.cost }) }];
         if (result.passed && !(p.found ?? []).some((f) => f.id === known.id)) {
@@ -1484,8 +1558,8 @@ export class Session {
       const pathWord = path ? this.rule(path) : '';
       // The label goes to the narrator in English; the roll is shown with it in the story's language.
       const result = gift
-        ? this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `a new use of ${gift.name}`, opposed_by: null }, scene, beats, lines, hints, tl(this.lang, 'a new use of {power}', { power: gift.name }))
-        : this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `shape ${path}`, opposed_by: null }, scene, beats, lines, hints, tl(this.lang, 'shape {path}', { path: pathWord }));
+        ? this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `a new use of ${gift.name}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'a new use of {power}', { power: gift.name }))
+        : this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `shape ${path}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'shape {path}', { path: pathWord }));
       rolled = true;
       const notes: Note[] = [{ kind: 'info', text: gift
         ? tl(this.lang, 'A new use of your power (reach {tier}) · {cost} energy', { tier, cost: can.cost })
@@ -1604,10 +1678,10 @@ export class Session {
       if (!story.contest && begins && typeof begins.label === 'string' && begins.label.trim()) {
         story.contest = newContest(story, clip(begins.label.trim(), 60), begins.length === 'long' ? 'long' : 'short', scene.placeId);
         lines.push(`contest begins: ${story.contest.label}. It takes ${story.contest.goal} efforts that go ${p.name}'s way, and is lost after ${story.contest.limit} that do not. This is the first.`);
-        this.contestStep(this.rollCheck(check, scene, beats, lines, hints), scene, beats, lines);
+        this.contestStep(this.rollCheck({ ...check, hazard: null }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
         check = null;
       } else if (story.contest && toward) {
-        this.contestStep(this.rollCheck(check, scene, beats, lines, hints), scene, beats, lines);
+        this.contestStep(this.rollCheck({ ...check, hazard: null }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
         check = null;
       }
     }
@@ -1620,7 +1694,8 @@ export class Session {
       if (check) {
         const result = this.rollCheck(check, scene, beats, lines, hints);
         check = null;
-        if (result.passed) {
+        // Under the Story style a failure is a success at a cost: they get away, and pay for it.
+        if (result.outcome === 'success' || result.outcome === 'cost') {
           lines.push(`got away: ${p.name} was not free to leave (${held}) and gets away all the same. Before the arrival, tell in one or two sentences how.`);
           return this.moveTo(r.move_to, scene, beats, lines, hints, usage, `You got away and left for ${dest?.name ?? 'another place'}. What stood in the way: ${held}.`);
         }
@@ -1681,6 +1756,13 @@ export class Session {
     }
     for (const place of found.places.filter((x) => x.id !== scene.placeId).slice(0, 2)) lines.push(`place [${place.id}] ${place.name}: ${clip(place.card, 220)}`);
     if (r.recall.length) for (const e of recall(story, r.recall, 3)) lines.push(`memory ${recallLine(story, e)}`);
+    // A thread at rest (ALSO OPEN) that the player's words take up: its next step and clues, once, and it is in
+    // play again, so that the narrator does not make up what the story already holds (decision 106).
+    const asked = input.clarifies ? `${input.clarifies.original} ${input.text}` : input.text;
+    for (const t of threadsNamed(story, [asked, ...r.recall, ...r.mentions]).filter((x) => !threadInPlay(x, story.clock.day)).slice(0, 1)) {
+      lines.push(`thread ${threadLine(t)}`);
+      t.movedOn = story.clock.day;
+    }
     return null;
   }
 
@@ -1688,19 +1770,43 @@ export class Session {
    * Roll a test the referee asked for: the die is shown, the roll is logged, and the narrator is told the outcome.
    * `shown` is the label the player sees, when the engine wrote it in the story's language; the narrator is told `check.label`.
    */
-  private rollCheck(check: NonNullable<RefereeOut['check']>, scene: Scene, beats: Beat[], lines: string[], hints: MockHints, shown: string = check.label): ReturnType<typeof runTest> {
+  private rollCheck(check: Omit<Check, 'hazard'> & { hazard?: Check['hazard'] }, scene: Scene, beats: Beat[], lines: string[], hints: MockHints, shown: string = check.label): ReturnType<typeof runTest> {
     const story = this.story;
     const result = runTest(story.protagonist.sheet, { attribute: check.attribute, skill: check.skill, difficulty: check.difficulty, label: shown }, story.settings.style, this.rng);
     const opposed = check.opposed_by && this.person(check.opposed_by) ? check.opposed_by : null;
     beats.push({ type: 'check', result, opposedBy: opposed });
     story.rolls.push({ n: story.totals.turns + 1, clock: { ...story.clock }, placeId: scene.placeId, result, label: shown, who: '', byYou: true });
     if (result.passed) scene.stats.testsPassed += 1;
-    if (check.difficulty === 'hard' || opposed) scene.stats.inDanger = true;
+    if (check.difficulty === 'hard' || opposed || check.hazard) scene.stats.inDanger = true;
     const word = { success: 'SUCCESS', cost: 'SUCCESS AT A COST', forward: 'FAILURE WITH A WAY FORWARD', fail: 'FAILURE' }[result.outcome];
     lines.push(`check: ${check.label} (${check.skill ?? check.attribute}, ${check.difficulty}${opposed ? `, against ${this.name(opposed)}` : ''}) -> ${word}${result.passed ? `, quality ${result.quality} of 5` : ''}.`);
     hints.outcome = result.outcome;
     hints.checkLabel = check.label;
+    // A test against a hazard that did not go the protagonist's way hurts, by the rule (decision 107).
+    if (check.hazard && result.outcome !== 'success') this.hurtBy(check.hazard, check.label, result, beats, lines);
     return result;
+  }
+
+  /**
+   * The hit points a hazard takes, worked out by the rule (hazardDamage), on the story's own dice: the narrator
+   * is told how badly (a "hurt:" line, the one thing besides a fight that wounds the protagonist) and the player
+   * sees what it cost. A hazard never takes the last hit point.
+   */
+  private hurtBy(hazard: Hazard, label: string, result: ReturnType<typeof runTest>, beats: Beat[], lines: string[]): void {
+    const p = this.story.protagonist;
+    const l = this.lang;
+    const { raw, dealt } = hazardDamage(hazard, result, p.sheet, this.rng);
+    p.sheet = { ...p.sheet, hp: p.sheet.hp - dealt };
+    const s = p.sheet;
+    const max = maxHp(s);
+    if (raw === 0) {
+      lines.push(`hurt: none. ${label}: ${p.name} comes through it unhurt, too tough for it.`);
+      beats.push({ type: 'notes', notes: [{ kind: 'info', text: tl(l, 'Unhurt: you are too tough for it.') }] });
+      return;
+    }
+    const how = dealt < raw && s.hp <= 1 ? 'is left barely standing, and should try nothing like it again before resting' : dealt * 2 >= max ? 'takes a bad wound' : dealt * 4 >= max ? 'takes a wound' : 'takes a light wound';
+    lines.push(`hurt: ${label}: ${p.name} ${how} (hit points ${s.hp}/${max}). Tell it.`);
+    beats.push({ type: 'notes', notes: [{ kind: 'info', tone: 'warn', text: dealt > 0 ? (s.hp <= 1 && dealt < raw ? tln(l, dealt, 'Hurt: −{n} hit point. You hold on at 1: rest before you try anything like this again.', 'Hurt: −{n} hit points. You hold on at 1: rest before you try anything like this again.') : tln(l, dealt, 'Hurt: −{n} hit point.', 'Hurt: −{n} hit points.')) : tl(l, 'Hurt, and at the end of your strength: rest before you try anything like this again.') }] });
   }
 
   // ---------- Money and things ----------
@@ -1728,7 +1834,7 @@ export class Session {
     const done = (rolled: boolean): 'rolled' | null => { if (notes.length) beats.push({ type: 'notes', notes }); return rolled ? 'rolled' : null; };
     // A haggle is a test: the referee's, or a plain one of talking someone round.
     const haggle = (label: string): boolean => {
-      const check = r.check ?? { attribute: 'skill' as const, skill: 'Manipulation' as const, difficulty: 'medium' as const, label, opposed_by: other?.count === 1 ? other.id : null };
+      const check = r.check ? { ...r.check, hazard: null } : { attribute: 'skill' as const, skill: 'Manipulation' as const, difficulty: 'medium' as const, label, opposed_by: other?.count === 1 ? other.id : null };
       const result = this.rollCheck(check, scene, beats, lines, hints, r.check ? check.label : tl(l, 'haggle over {what}', { what }));
       return result.outcome === 'success' || result.outcome === 'cost';
     };
@@ -1862,7 +1968,7 @@ export class Session {
   // ---------- Efforts that add up ----------
 
   /** Count one effort in the contest under way, and say so; it ends when it is won or lost. */
-  private contestStep(result: ReturnType<typeof runTest>, scene: Scene, beats: Beat[], lines: string[]): void {
+  private contestStep(result: ReturnType<typeof runTest>, scene: Scene, beats: Beat[], lines: string[], hazard: Hazard | null = null): void {
     const story = this.story;
     const c = story.contest;
     if (!c) return;
@@ -1880,12 +1986,14 @@ export class Session {
       lines.push(`contest lost: ${c.label}. This effort decided it: tell how it slips away; what was at stake is lost, or will cost dearly.`);
       notes.push({ kind: 'info', text: tl(l, '{label}: lost', { label: c.label }), tone: 'warn' });
       story.contest = null;
+      // Efforts against a hazard (a chase over the roofs) hurt once, when the contest is lost: its own count is what each effort risks.
+      if (hazard) { beats.push({ type: 'notes', notes: notes.splice(0) }); this.hurtBy(hazard, c.label, result, beats, lines); }
     } else {
       lines.push(`contest: ${c.label}, ${c.wins} of ${c.goal} won and ${c.losses} of ${c.limit} lost. Tell this effort as a step of it, not its end.`);
       notes.push({ kind: 'info', text: tl(l, '{label}: {wins} of {goal} won, {losses} of {limit} lost', { label: c.label, wins: c.wins, goal: c.goal, losses: c.losses, limit: c.limit }) });
     }
     scene.stats.inDanger = true;
-    beats.push({ type: 'notes', notes });
+    if (notes.length) beats.push({ type: 'notes', notes });
   }
 
   /** Give up the contest under way, between turns: it is lost, and the narrator hears of it at the next turn. */
@@ -1928,9 +2036,10 @@ export class Session {
       for (let i = 2; facts.some((f) => f.id === id); i++) id = `f${facts.length + i}`;
       facts.push({ id, about, text: words, sceneId: this.scene.id, day: story.clock.day, ...(fixed ? { fixed: true } : {}) });
       const whom = person ? ` (about ${person.name})` : place ? ` (about ${place.name})` : '';
-      story.tellNext = [...(story.tellNext ?? []), fixed
+      // The line carries the fact's id (toldNext takes it off), so that letting the fact go before the next turn drops it too.
+      story.tellNext = [...(story.tellNext ?? []), `fact:${id}: ${fixed
         ? `correction${whom}: the player says the telling got something wrong. From now on this is true: ${words} Go on from it without mentioning the mistake.`
-        : `kept${whom}: the player keeps this as true from now on: ${words}`];
+        : `kept${whom}: the player keeps this as true from now on: ${words}`}`];
     });
     return null;
   }
@@ -2013,7 +2122,13 @@ export class Session {
   /** Let go of something the player kept as true. */
   dropFact(id: string): void {
     if (this.busy || !(this.story.facts ?? []).some((f) => f.id === id)) return;
-    this.between(() => { this.story.facts = (this.story.facts ?? []).filter((f) => f.id !== id); });
+    this.between(() => {
+      const story = this.story;
+      story.facts = (story.facts ?? []).filter((f) => f.id !== id);
+      // Not told yet: it is not told at all.
+      const queued = (story.tellNext ?? []).filter((l) => !l.startsWith(`fact:${id}: `));
+      if (queued.length) story.tellNext = queued; else delete story.tellNext;
+    });
   }
 
   // ---------- The end of a story ----------
@@ -2369,21 +2484,8 @@ export class Session {
 
   private startFight(scene: Scene, foeIds: string[]): void {
     const story = this.story;
-    const p = story.protagonist;
-    const s = p.sheet;
-    const mode = story.world.rules.powers;
-    const command = commandOf(s, mode);
-    const moves = command.filter((a) => a.own);
-    const hero: NewCombatant = {
-      id: YOU, name: p.name, side: 'you', isProtagonist: true, strength: s.strength, skill: s.skill, armor: s.armor, firepower: s.firepower,
-      // Whoever is better at range fights at range.
-      ...(fightsAtRange(s) ? { ranged: true } : {}),
-      hp: s.hp, hpMax: maxHp(s), quick: s.advantages.includes('Quick Reflexes'), energy: s.energy,
-      abilities: command.map((a) => a.id),
-      costs: Object.fromEntries(command.map((a) => [a.id, abilityCost(a, mode)])),
-      // The moves of a gift are not in the library: the fighter carries what each one is.
-      ...(moves.length ? { own: Object.fromEntries(moves.map((a) => [a.id, a])) } : {}),
-    };
+    // The protagonist as they stand now: the same fighter STANDING is worked out from, at full health.
+    const hero: NewCombatant = heroFighter(story);
     const allies = Object.values(story.world.people).filter((x) => x.inParty).map((x) => this.fighterOf(x)).filter((x): x is NewCombatant => !!x);
     const foes = foeIds.map((id) => this.person(id)).filter((x): x is Person => !!x).map((x) => this.fighterOf(x)).filter((x): x is NewCombatant => !!x);
     if (foes.length === 0) return;
@@ -2398,6 +2500,15 @@ export class Session {
       if (group && (group.count ?? 1) > 2) group.count = (group.count ?? 1) - 1;
       else { const tough = [...foes].sort((a, b) => b.hp - a.hp)[0]; if (tough) tough.hp = Math.max(1, tough.hp - 2); }
       odds = winChance([hero, ...allies, ...foes], probe, 240);
+    }
+    // Someone the narrator made for the scene ("fight: @Label | word") has a word's numbers, not the world's:
+    // they are thinned for as long as the fight needs to come into the table style's band (decision 106).
+    const made = foes.filter((x) => scene.visitors?.[x.id]?.made);
+    for (let i = 0; i < 40 && odds < band && made.some((x) => (x.count ?? 1) > 1 || x.hp > 1); i++) {
+      const group = made.find((x) => (x.count ?? 1) > 1);
+      if (group) group.count = (group.count ?? 1) - 1;
+      else { const tough = [...made].sort((a, b) => b.hp - a.hp)[0]!; tough.hp = Math.max(1, tough.hp - 2); }
+      odds = winChance([hero, ...allies, ...foes], probe, 160);
     }
     const { combat, events } = startCombat([hero, ...allies, ...foes].map(makeCombatant), this.rng);
     scene.combat = combat;
@@ -3079,7 +3190,7 @@ export class Session {
       const stage = p.pendingMoment;
       // The moment in which they ask for help with what they want: it becomes a thread of the story, theirs.
       if (asksIn(p)) {
-        const thread = { id: nextId('t', story), title: clip(`${p.short || p.name}: ${p.wish!.trim()}`, 120), kind: 'personal' as const, status: 'open' as const, next: null, clues: [], since: story.clock.day };
+        const thread = { id: nextId('t', story), title: clip(`${p.short || p.name}: ${p.wish!.trim()}`, 120), kind: 'personal' as const, status: 'open' as const, next: null, clues: [], since: story.clock.day, movedOn: story.clock.day };
         story.threads.push(thread);
         p.quest = thread.id;
         notes.push({ kind: 'thread', title: thread.title, text: tl(this.lang, 'New') });
@@ -3096,6 +3207,7 @@ export class Session {
     for (const t of f.threads) {
       const thread = story.threads.find((x) => x.id === t.id);
       if (!thread) continue;
+      if ((t.op === 'next' || t.op === 'clue') && t.text) thread.movedOn = story.clock.day;
       if (t.op === 'next' && t.text) { thread.next = clip(t.text, 140); scene.stats.threadAdvanced = true; notes.push({ kind: 'thread', title: thread.title, text: tl(this.lang, 'Next: {text}', { text: thread.next }) }); }
       if (t.op === 'clue' && t.text) { thread.clues.push({ text: clip(t.text, 140), day: story.clock.day }); scene.stats.threadAdvanced = true; notes.push({ kind: 'thread', title: thread.title, text: tl(this.lang, 'Clue: {text}', { text: clip(t.text, 140) }) }); }
       if (t.op === 'done') {
@@ -3106,11 +3218,11 @@ export class Session {
       }
     }
     for (const title of f.newThreads.slice(0, 2)) {
-      story.threads.push({ id: nextId('t', story), title: clip(title, 120), kind: 'small', status: 'open', next: null, clues: [], since: story.clock.day });
+      story.threads.push({ id: nextId('t', story), title: clip(title, 120), kind: 'small', status: 'open', next: null, clues: [], since: story.clock.day, movedOn: story.clock.day });
       notes.push({ kind: 'thread', title: clip(title, 120), text: tl(this.lang, 'New') });
     }
     for (const pr of f.promises.slice(0, 2)) {
-      story.commitments.push({ id: nextId('c', story), text: clip(pr.text, 120), dueLabel: clip(pr.due || tl(this.lang, 'when you can'), 40), dueDay: null, done: false });
+      story.commitments.push({ id: nextId('c', story), text: clip(pr.text, 120), dueLabel: clip(pr.due || tl(this.lang, 'when you can'), 40), dueDay: null, done: false, day: story.clock.day });
       notes.push({ kind: 'promise', text: clip(pr.text, 120) });
     }
     // Someone never met whom "met:" names but who is not here (only talked about: "met:" alone brings nobody
@@ -3156,8 +3268,12 @@ export class Session {
       notes.push({ kind: 'info', text: tl(l, 'You no longer have {item}.', { item: item.name }) });
     }
 
-    if (!inFight && f.fight.length) {
-      const foes = f.fight.map((id) => this.person(id)).filter((x): x is Person => !!x && !x.inParty && !!x.fight?.fights && scene.cast.includes(x.id));
+    if (!inFight && (f.fight.length || f.attackers.length)) {
+      // The narrator brings in attackers by a label once a scene, from the first such line of a reply: an ambush
+      // it can call up at will would be the strongest pressure of all (decision 106).
+      const labelled = Object.entries(scene.visitors ?? {}).some(([id, v]) => v.made && !!this.person(id)?.fight);
+      const named = [...f.fight.map((id) => this.person(id)), ...(labelled ? [] : f.attackers.slice(0, 1).map((a) => this.attackerFor(scene, a)))];
+      const foes = named.filter((x, i): x is Person => !!x && named.indexOf(x) === i && !x.inParty && !!x.fight?.fights && scene.cast.includes(x.id));
       if (foes.length) {
         this.startFight(scene, foes.map((x) => x.id));
         notes.push({ kind: 'fight', text: tl(this.lang, 'A fight begins'), tone: 'bad' });
@@ -3176,6 +3292,8 @@ export const ITEMS_MAX = 60;
 
 /** A trade as the referee describes it. */
 type TradeOut = NonNullable<RefereeOut['trade']>;
+/** A test as the referee asks for it. */
+type Check = NonNullable<RefereeOut['check']>;
 
 /** How many efforts win a contest, and how many lost ones lose it, by its length and the table style. */
 export const CONTEST = { short: 3, long: 5, losses: { story: 4, adventure: 3, brutal: 3 } } as const;

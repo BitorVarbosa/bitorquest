@@ -45,7 +45,7 @@ describe('what the narrator is told of someone', () => {
   it('gives the age, height and build that are known, and the temperament, each as a segment of its own', () => {
     const story = newStory(glassRoadSeed(), 0);
     const w = story.world.people;
-    expect(personCard(story, w.kessa!)).toContain('Secret: She believes the letter proves who is forging the seal, and she is not sure her own master is innocent. Temperament: composed, unhurried. Age 38 · 1.80 m · spare. Looks: tall, grey-cloaked');
+    expect(personCard(story, w.kessa!)).toContain('Secret: She believes the letter proves who is forging the seal, and she is not sure her own master is innocent. Fights: dangerous, keeps out of fights. Temperament: composed, unhurried. Age 38 · 1.80 m · spare. Looks: tall, grey-cloaked');
     // Mira's look already says she is lean, and Roth's that he is heavy-set: the build is not said twice.
     expect(personCard(story, w.mira!)).toContain('Temperament: guarded, steady, fair-minded. Age 26 · 1.70 m. Looks: lean, sun-darkened');
     expect(personCard(story, w.roth!)).toContain('Age 47 · 1.85 m. Looks: heavy-set');
@@ -60,12 +60,12 @@ describe('what the narrator is told of someone', () => {
     expect(personCard(story, w.kessa!)).toContain('Temperament: composed, unhurried. Build: spare. Looks:');
     delete w.kessa!.build;
     delete w.kessa!.temperament;
-    expect(personCard(story, w.kessa!)).toContain('her own master is innocent. Looks: tall');
+    expect(personCard(story, w.kessa!)).toContain('her own master is innocent. Fights: dangerous, keeps out of fights. Looks: tall');
     // A group has none of them, whatever a file says.
     Object.assign(w.watchmen!, { born: -9000, height: 180, build: 'broad', temperament: ['bored'] });
     expect(personCard(story, w.watchmen!)).not.toMatch(/Age|Temperament|broad|1\.80/);
     // The protagonist's are on the YOU line, after the sheet and outside its budget.
-    expect(protagonistCard(story)).toContain('Curious to a fault. Age 21 · 1.75 m · wiry. Looks: a courier’s oilskin satchel');
+    expect(protagonistCard(story)).toContain('usually too much for you. Age 21 · 1.75 m · wiry. Looks: a courier’s oilskin satchel');
   });
 
   it('never loses them to a long card: the part that is cut is the card’s own', () => {
@@ -73,7 +73,7 @@ describe('what the narrator is told of someone', () => {
     const mira = story.world.people.mira!;
     mira.card = 'Says little. '.repeat(60);
     const card = personCard(story, mira);
-    expect(card).toContain('… Temperament: guarded, steady, fair-minded. Age 26 · 1.70 m. Looks: lean');
+    expect(card).toContain('… Fights: able. Temperament: guarded, steady, fair-minded. Age 26 · 1.70 m. Looks: lean');
     // At their longest they still fit their budgets whole.
     Object.assign(mira, { born: bornFor(AGE_MAX, story.clock.day, 'mira'), height: 500, build: 'b'.repeat(24), temperament: ['t'.repeat(24), 'u'.repeat(24), 'v'.repeat(24), 'w'.repeat(24)] });
     expect(bodyLine(story, mira)).toBe(`Age 1000 · 5.00 m · ${'b'.repeat(24)}.`);
