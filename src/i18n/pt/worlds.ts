@@ -165,7 +165,7 @@ export default {
   'One more': 'Um a mais',
   'Tone and content': 'Tom e conteúdo',
   'Romance': 'Romance',
-  'Characters decide for themselves whether they return it. Never with minors.': 'Os personagens decidem por conta própria se correspondem. Nunca com menores.',
+  'Characters decide for themselves whether they return it. Never with anyone under 18.': 'Os personagens decidem por conta própria se correspondem. Nunca com ninguém menor de 18 anos.',
   'Violence': 'Violência',
   'Leave out': 'Deixar de fora',
   'For example: spiders, harm to animals': 'Por exemplo: aranhas, maus-tratos a animais',

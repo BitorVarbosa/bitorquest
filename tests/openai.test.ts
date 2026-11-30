@@ -8,6 +8,7 @@ import {
   THINKING_ROOM, WORDED_ROOM, chatBody, jsonIn, jsonShape, shapeInWords, structured, toChatMessages, visibleText,
   type Adapter, type ChatMessage, type ConnectionOptions,
 } from '../src/game/llm/openai';
+import { mockArchitect } from '../src/game/llm/mockArchitect';
 import { ownModelId, type ModelInfo, type Service } from '../src/game/llm/models';
 import { pictureRequest } from '../src/game/llm/requests';
 import {
@@ -150,7 +151,8 @@ describe('Claude’s request in chat form', () => {
       role: 'user',
       content: [
         { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
-        { type: 'text', text: 'This picture shows Mira. The player adds: "the scar is on her left cheek"\nWrite both lines in English.' },
+        // The first line of the answer is how old they look, a number in no language: only the look and the description are in English.
+        { type: 'text', text: 'This picture shows Mira. The player adds: "the scar is on her left cheek"\nWrite the look and the description in English.' },
       ],
     });
   });
@@ -377,6 +379,40 @@ describe('structured answers', () => {
     expect(structured(text(REFEREE).slice(0, 80), RefereeOut)).toBeNull(); // cut off
     expect(structured('I would call this a conversation with Captain Roth.', RefereeOut)).toBeNull();
     expect(structured(text({ ...SCRIBE, events: [{ text: 'Something happened.' }] }), ScribeOut)).toBeNull();
+  });
+
+  it('reads an age, a height and a temperament written in words, and no other field more loosely than before', () => {
+    const input = { source: { kind: 'description' as const, text: '' }, premise: 'a clerk', name: 'Robin', table: { style: 'adventure' as const, powers: 'focus' as const, companions: 2, romance: true, violence: 'moderate' as const, leaveOut: '', language: 'en' as const, narration: 'medium' as const } };
+    const answer = mockArchitect({ step: 'people', input, done: {} }) as { people: Record<string, unknown>[]; crowds: unknown[] };
+    expect(structured(text(answer), PeopleOut)).toEqual(answer);
+    const loose = structuredClone(answer);
+    Object.assign(loose.people[0]!, { age: 'about 40', height_cm: '1,62 m', temperament: 'proud; aloof\nquick to laugh' });
+    Object.assign(loose.people[1]!, { age: 'forty', height_cm: '5 ft 4 in', temperament: '' });
+    Object.assign(loose.people[2]!, { age: '58', height_cm: '158cm' });
+    Object.assign(loose.people[3]!, { age: 'nearly 18', height_cm: '1m62' });
+    Object.assign(loose.people[4]!, { age: 'unknown', height_cm: 'tall' });
+    const read = structured(text(loose), PeopleOut) as typeof answer;
+    expect(read.people[0]).toMatchObject({ age: 40, height_cm: 162, temperament: ['proud', 'aloof', 'quick to laugh'] });
+    expect(read.people[1]).toMatchObject({ age: 40, height_cm: null, temperament: [] }); // a number in words is read; feet are not
+    expect(read.people[2]).toMatchObject({ age: 58, height_cm: 158 });
+    expect(read.people[3]).toMatchObject({ age: 17, height_cm: 162 }); // the younger reading, and metres with centimetres
+    expect(read.people[4]).toMatchObject({ age: null, height_cm: null }); // nothing to read: not known
+    // The same in a place filled in, and in a proposed character.
+    const hero = mockArchitect({ step: 'character', input, done: {} }) as Record<string, unknown>;
+    expect(structured(text({ ...hero, age: 'twenty-four (24)', height_cm: 'about 1.72 m' }), CharacterOut)).toMatchObject({ age: 24, height_cm: 172 });
+    expect(structured(text({ ...hero, age: 'under 18' }), CharacterOut)).toMatchObject({ age: 17 }); // never an adult for someone who is not yet one
+    // Only the number that is the age: never a child's for an adult, and never an adult's for words that say teenager.
+    expect(structured(text({ ...hero, age: '28, mother of 2' }), CharacterOut)).toMatchObject({ age: 28 });
+    expect(structured(text({ ...hero, age: 'late teens to early 20s' }), CharacterOut)).toMatchObject({ age: null });
+    // Every other number keeps the strict rule: a referee's "2 days" or "half" is refused, not read as 2 or as nothing.
+    expect(structured(text({ ...REFEREE, minutes: '2 days' }), RefereeOut)).toBeNull();
+    expect(structured(text({ ...REFEREE, minutes: '5' }), RefereeOut)).toEqual(REFEREE);
+    const give = { deal: 'give', what: 'money', price: null, amount: 12, money: null, into: null, item: null, keeps: false, haggle: false };
+    expect(structured(text({ ...REFEREE, kind: 'trade', trade: give }), RefereeOut)).toEqual({ ...REFEREE, kind: 'trade', trade: give });
+    expect(structured(text({ ...REFEREE, kind: 'trade', trade: { ...give, amount: 'half' } }), RefereeOut)).toBeNull();
+    expect(structured(text({ ...REFEREE, kind: 'trade', trade: { ...give, amount: 'about 12' } }), RefereeOut)).toBeNull();
+    expect(structured(text({ ...REFEREE, kind: 'trade', trade: { ...give, amount: '12' } }), RefereeOut)).toEqual({ ...REFEREE, kind: 'trade', trade: give });
+    expect(structured(text({ ...REFEREE, mentions: 'the harbour master, Kessa' }), RefereeOut)).toBeNull(); // a list as a line is split only for a temperament
   });
 
   it.each(SERVICES)('mends what a model told the shape in words sends back through $name', async ({ connect, m }) => {

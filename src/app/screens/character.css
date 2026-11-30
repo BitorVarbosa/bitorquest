@@ -3,10 +3,15 @@
    .sum, .lvl or .id mean something else on other screens. */
 .chr{display:flex;flex-direction:column;gap:inherit}
 
-/* Who the character is */
+/* Who the character is, and the pencil that puts their looks, age, height and build in the player's words */
 .chr-id{display:flex;align-items:center;gap:var(--sp-4);min-width:0}
 .chr-id-tags{margin-top:var(--sp-2)}
 .chr-id-tags:empty{display:none}
+.chr-id .body-line{color:var(--c-text)}
+.chr-name{display:flex;align-items:center;gap:2px;min-width:0}
+.chr-name h1{min-width:0;overflow-wrap:anywhere}
+.chr-pen{margin:-8px -10px -8px 0}
+.chr-told{margin-top:var(--sp-1)}
 
 /* How they are right now: hit points, energy, destiny, experience */
 .chr-vit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px var(--sp-4);padding:14px}

@@ -8,6 +8,7 @@
 // (venice.ts, nanogpt.ts).
 import { z } from 'zod';
 import { t } from '../../i18n';
+import { ageIn, heightIn } from '../details';
 import { SERVICE_NAME, modelInfo, ownModelId, type ModelInfo, type Service, type TokenUsage } from './models';
 import { LlmError, type LlmErrorKind, type LlmRequest, type LlmResponse, type MessageParams, type SendOptions, type Transport } from './transport';
 
@@ -243,8 +244,18 @@ const isNumber = (s: Shape): boolean => s.type === 'number' || s.type === 'integ
  * a missing field that may be null becomes null, a missing list (or one written as null) becomes empty, an enum word in the
  * wrong case takes the schema's case, a number written as text becomes a number. Anything else is left
  * for the schema to reject.
+ *
+ * Three fields, by their name (`key`, the property the value sits in), are read more loosely, because
+ * one of them written wrong costs a whole answer: the people step is asked for again, a place stays a
+ * sketch. An age written in words is read by details.ageIn, the younger way wherever the words hedge
+ * ("under 18" is 17, "sixteen" 16, "looks 25 but is 16" 16), as an age decides who may be a love, and
+ * from the numbers that are the age only ("28, mother of 2" is 28, "late teens to early 20s" unknown); a
+ * height is the first one in the words ("1,62 m", "1m62": by the rules of details.parseHeight, never in
+ * feet); either is null when nothing can be read. A temperament written as one line is a list of its
+ * words. Every other field keeps the strict rule: a referee's "2 days" or "half" is refused as before,
+ * rather than read as 2 minutes or as nothing.
  */
-export function mended(value: unknown, shape: Shape): unknown {
+export function mended(value: unknown, shape: Shape, key?: string): unknown {
   // An empty list written as null.
   if (value === null && arrayOf(shape) && !allowsNull(shape)) return [];
   if (value === null || value === undefined) return value;
@@ -253,6 +264,9 @@ export function mended(value: unknown, shape: Shape): unknown {
     const same = words.find((w) => typeof w === 'string' && w.toLowerCase() === value.trim().toLowerCase());
     return same ?? value;
   }
+  if (typeof value === 'string' && isNumber(shape) && key === 'age') return ageIn(value);
+  if (typeof value === 'string' && isNumber(shape) && key === 'height_cm') return heightIn(value);
+  if (typeof value === 'string' && arrayOf(shape) && key === 'temperament') return value.split(/[,;\n]/).map((w) => w.trim()).filter(Boolean);
   if (typeof value === 'string' && isNumber(shape) && value.trim() && Number.isFinite(Number(value))) return Number(value);
   const arr = arrayOf(shape);
   if (Array.isArray(value)) return arr?.items ? value.map((v) => mended(v, arr.items!)) : value;
@@ -265,7 +279,7 @@ export function mended(value: unknown, shape: Shape): unknown {
         else if (arrayOf(s)) out[k] = [];
         continue;
       }
-      out[k] = mended(out[k], s);
+      out[k] = mended(out[k], s, k);
     }
     return out;
   }

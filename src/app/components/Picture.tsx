@@ -43,10 +43,12 @@ export function seesPictures(model: string): boolean {
 }
 
 /**
- * A button that takes a picture of `who`, lets the player add a word on it, and hands the words that
- * come back (a look at a glance and a full description) to `onWords`.
+ * A button that takes a picture of `who`, lets the player add a word on it, and hands what comes back
+ * to `onWords`: how old they look in it (null when the answer did not say), whether they look under 18
+ * (by that age, or else by the answer's words), a look at a glance and a full description. Whether
+ * those words may be used is for `onWords` to decide; the picture is forgotten either way.
  */
-export function PictureButton({ who, language, onWords, ledger }: { who: string; language: 'en' | 'pt'; onWords: (look: string, appearance: string) => void; ledger?: string }) {
+export function PictureButton({ who, language, onWords, ledger }: { who: string; language: 'en' | 'pt'; onWords: (words: { age: number | null; young: boolean; look: string; appearance: string }) => void; ledger?: string }) {
   const a = useApp();
   const price = usePrice();
   const input = useRef<HTMLInputElement>(null);
@@ -71,8 +73,7 @@ export function PictureButton({ who, language, onWords, ledger }: { who: string;
     setBusy(true);
     setProblem(null);
     try {
-      const words = await a.describePicture({ data: shot.data, mediaType: 'image/jpeg' }, who, note, language, ledger);
-      onWords(words.look, words.appearance);
+      onWords(await a.describePicture({ data: shot.data, mediaType: 'image/jpeg' }, who, note, language, ledger));
       close();
     } catch (err) {
       setBusy(false);

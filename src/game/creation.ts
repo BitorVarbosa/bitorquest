@@ -10,6 +10,7 @@ import {
 import { t, tl } from '../i18n';
 import { APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
 import { BudgetReached } from './builder';
+import { HERO_KEY, ageEditProblem, ageOf, cleanAge, cleanBuild, isMinor, loveToFriendship, parseHeight, setDetails, type Details } from './details';
 import { STARTING_MONEY, currenciesOf, startingIn } from './money';
 import { characterRequest, type CharacterOut } from './llm/architect';
 import { costOf } from './llm/models';
@@ -17,7 +18,7 @@ import type { ModelChoice } from './llm/requests';
 import type { Transport } from './llm/transport';
 import type { Budget } from './session';
 import type { StorySeed } from './story';
-import type { Item, Person, StorySettings, UsageEntry, World, WorldTemplate } from './types';
+import type { Item, Person, Protagonist, StorySettings, UsageEntry, World, WorldTemplate } from './types';
 import { DESTINY_BY_STYLE, creationRules } from './world';
 
 export interface CharacterProposal {
@@ -31,6 +32,10 @@ export interface CharacterProposal {
   /** How they look at a glance, and in full. The player may change both. */
   look: string;
   appearance: string;
+  /** Their age in years (null: not known yet, and the player must give one to begin), height in centimetres (null: not known) and build ('' for none). The player may change all three. */
+  age: number | null;
+  height: number | null;
+  build: string;
 }
 
 const PATH_NAMES: readonly string[] = ['fire', 'water', 'air', 'earth', 'light', 'dark'];
@@ -65,7 +70,8 @@ export function proposalFrom(out: CharacterOut, rules: CreationRules, name: stri
     : null;
   const look = clip(typeof out?.look === 'string' ? out.look : '', LOOK_MAX);
   const appearance = clip(typeof out?.appearance === 'string' ? out.appearance : '', APPEARANCE_MAX);
-  return { draft, carrying, reasons, changes, look, appearance };
+  // An age, height or build that cannot be used is left for the player to give.
+  return { draft, carrying, reasons, changes, look, appearance, age: cleanAge(out?.age), height: parseHeight(out?.height_cm), build: cleanBuild(out?.build) ?? '' };
 }
 
 export interface ProposeDeps {
@@ -92,7 +98,7 @@ export async function proposeCharacter(
   // No usable answer is not an error: the player gets an empty sheet with their name on it.
   const proposal = res.parsed
     ? proposalFrom(res.parsed as CharacterOut, rules, who.name)
-    : { draft: { ...repair({ name: who.name, line: '', ancestry: '', attributes: { strength: 0, skill: 0, resistance: 0, armor: 0, firepower: 0 }, paths: {}, skills: [], advantages: [], disadvantages: [], abilities: [] }, rules).draft }, carrying: [], reasons: null, changes: [t('The world builder gave no usable character; this sheet is empty.')], look: '', appearance: '' };
+    : { draft: { ...repair({ name: who.name, line: '', ancestry: '', attributes: { strength: 0, skill: 0, resistance: 0, armor: 0, firepower: 0 }, paths: {}, skills: [], advantages: [], disadvantages: [], abilities: [] }, rules).draft }, carrying: [], reasons: null, changes: [t('The world builder gave no usable character; this sheet is empty.')], look: '', appearance: '', age: null, height: null, build: '' };
   return { proposal, usage };
 }
 
@@ -119,18 +125,46 @@ export interface StartOptions {
 }
 
 /**
- * Everything a new story starts from: day 1, chapter 1, the world's opening thread, a full sheet.
- * Throws when the character does not pass the rules of the world: a story never starts with an
- * illegal sheet.
+ * A person as the player described them: before the story began (a companion at their side), or on
+ * their profile between turns. Look, appearance and card replace the world builder's words when they
+ * are not empty. The rest, when given, follow details.ts: an emptied height, build or temperament is
+ * taken away, and an age changes only as ageEditProblem allows. Not given: left as it was.
  */
-/** A companion as the player described them before the story began: each part replaces the world builder's when it is not empty. */
-export interface Described { look: string; appearance: string; card: string }
+export interface Described {
+  look: string;
+  appearance: string;
+  card: string;
+  /** In whole years; null when the field was emptied. */
+  age?: number | null;
+  /** In whole centimetres; null when the field was emptied. */
+  height?: number | null;
+  build?: string;
+  /** A list, or the words as typed, separated by commas. */
+  temperament?: string[] | string;
+}
 
-/** Put the player's words on a person: how they look at a glance, in full, and who they are. Empty words leave a part as it was. */
-export function describe(p: Person, d: Partial<Described>): void {
+/**
+ * Put the player's words on a person: how they look at a glance, in full, who they are, and their age,
+ * height, build and temperament. `day` is the story's day (1 before a story begins): an age is true on
+ * it. An age the rules do not let the player give is left as it was, the rest is still put on, and the
+ * reason is returned (in English, for t()); otherwise null. Someone made younger than 18 is nobody's
+ * love from then on: a romance becomes a friendship.
+ */
+export function describe(p: Person, d: Partial<Described>, day = 1): string | null {
   if (d.look?.trim()) p.look = clip(d.look.trim(), LOOK_MAX);
   if (d.appearance?.trim()) p.appearance = clip(d.appearance.trim(), APPEARANCE_MAX);
   if (d.card?.trim()) p.card = clip(d.card.trim(), CARD_MAX);
+  const today = { clock: { day } };
+  // Whether the game is under way or not makes no difference for a person: only the protagonist may be made older at creation.
+  const problem = d.age === undefined ? null : ageEditProblem(ageOf(p, today), cleanAge(d.age), 'play', 'person');
+  const details: Details = {};
+  if (d.age !== undefined && !problem) details.age = d.age;
+  if (d.height !== undefined) details.height = d.height;
+  if (d.build !== undefined) details.build = d.build;
+  if (d.temperament !== undefined) details.temperament = d.temperament;
+  setDetails(p, details, day, p.id);
+  if (p.kind === 'romance' && isMinor(ageOf(p, today))) p.kind = 'friendship';
+  return problem;
 }
 
 /** Who starts a story in this world at the protagonist's side: as many as the table allows, in the world's order. */
@@ -138,11 +172,26 @@ export function startingCompanions(template: WorldTemplate): Person[] {
   return Object.values(template.world.people).filter((p) => p.inParty).slice(0, template.table.companions);
 }
 
-export function startSeed(template: WorldTemplate, character: Pick<CharacterProposal, 'draft' | 'carrying'> & { look?: string; appearance?: string; companions?: Record<string, Described> }, opts: StartOptions): StorySeed {
+/** The day a story begun from a built world starts on. */
+const FIRST_DAY = 1;
+
+/**
+ * Everything a new story starts from: day 1, chapter 1, the world's opening thread, a full sheet.
+ * Throws when the character does not pass the rules of the world, or has no age: a story never starts
+ * with an illegal sheet, nor without knowing whether its protagonist is under 18.
+ */
+export function startSeed(
+  template: WorldTemplate,
+  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; companions?: Record<string, Described> },
+  opts: StartOptions,
+): StorySeed {
   const rules = creationRules(template.world);
   const found = check(character.draft, rules);
   // Shown to the player who pressed Start, in the interface language.
   if (!found.ok) throw new Error(t('the character cannot start a story: {problem}', { problem: found.problems[0]?.text ?? t('it does not fit the rules') }));
+  // Whether the story may have romance at all turns on it.
+  const age = cleanAge(character.age);
+  if (age === null) throw new Error(t('the character cannot start a story: {problem}', { problem: t('Give your character an age.') }));
   const settings: StorySettings = { style: template.world.rules.style, ...template.table, ...opts.settings };
   // What is written into the story is in the story's language.
   const l = settings.language;
@@ -153,8 +202,15 @@ export function startSeed(template: WorldTemplate, character: Pick<CharacterProp
   // Nobody more than the table allows starts at the protagonist's side.
   let beside = 0;
   for (const p of Object.values(world.people)) if (p.inParty && ++beside > settings.companions) { p.inParty = false; p.met = false; }
-  // How the player said the companions look and who they are, where they said it.
-  for (const [id, d] of Object.entries(character.companions ?? {})) { const p = world.people[id]; if (p?.inParty) describe(p, d); }
+  // How the player said the companions look and who they are, where they said it. An age the rules refuse
+  // was shown to the player as they typed it; here it is simply left as the world builder wrote it.
+  for (const [id, d] of Object.entries(character.companions ?? {})) { const p = world.people[id]; if (p?.inParty) describe(p, d, FIRST_DAY); }
+  // Nobody known to be under 18 is anyone's love. A protagonist under 18 has no romance in their story at
+  // all: the setting is off for it (as the narrator's instructions follow the settings alone), and every
+  // love in its world is a friendship.
+  const minor = isMinor(age);
+  if (minor) settings.romance = false;
+  loveToFriendship(world, FIRST_DAY, minor);
   // Earlier heroes of this world, as it remembers them.
   if (opts.legends?.length) world.legends = [...(world.legends ?? []), ...opts.legends.map((x) => clip(x, 200))].slice(-3);
 
@@ -175,22 +231,25 @@ export function startSeed(template: WorldTemplate, character: Pick<CharacterProp
   const coins = first ? startingIn(wealth, first) : 0;
   const destiny = world.rules.destinyPerChapter;
   const hour = Math.max(0, Math.min(23, Math.round(template.opening.hour ?? 9)));
+  const protagonist: Protagonist = {
+    name: character.draft.name.trim(), line: character.draft.line.trim() || tl(l, 'someone of {world}', { world: template.world.name }),
+    ancestry: ancestryOf(character.draft, rules).name, level: levelName(rules.level), sheet,
+    destiny, destinyMax: destiny, xp: 0, xpEarned: 0, items,
+    silver: coins, purse: first ? { [first.id]: coins } : {},
+    ...(character.look?.trim() ? { look: clip(character.look, LOOK_MAX) } : {}),
+    ...(character.appearance?.trim() ? { appearance: clip(character.appearance, APPEARANCE_MAX) } : {}),
+  };
+  // Their age as a birth day, counted from the story's first day; their height and build.
+  setDetails(protagonist, { age, height: character.height ?? null, build: character.build ?? null }, FIRST_DAY, HERO_KEY);
   return {
     id: opts.id,
     title: (opts.title ?? template.opening.title).trim() || template.world.name,
     world,
-    protagonist: {
-      name: character.draft.name.trim(), line: character.draft.line.trim() || tl(l, 'someone of {world}', { world: template.world.name }),
-      ancestry: ancestryOf(character.draft, rules).name, level: levelName(rules.level), sheet,
-      destiny, destinyMax: destiny, xp: 0, xpEarned: 0, items,
-      silver: coins, purse: first ? { [first.id]: coins } : {},
-      ...(character.look?.trim() ? { look: clip(character.look, LOOK_MAX) } : {}),
-      ...(character.appearance?.trim() ? { appearance: clip(character.appearance, APPEARANCE_MAX) } : {}),
-    },
-    clock: { day: 1, minute: hour * 60 },
-    chapter: { n: 1, title: template.opening.chapter.trim() || tl(l, 'Chapter One'), fromDay: 1 },
+    protagonist,
+    clock: { day: FIRST_DAY, minute: hour * 60 },
+    chapter: { n: 1, title: template.opening.chapter.trim() || tl(l, 'Chapter One'), fromDay: FIRST_DAY },
     chapters: [],
-    threads: template.opening.thread.trim() ? [{ id: 'main', title: template.opening.thread.trim(), kind: 'main', status: 'open', next: null, clues: [], since: 1 }] : [],
+    threads: template.opening.thread.trim() ? [{ id: 'main', title: template.opening.thread.trim(), kind: 'main', status: 'open', next: null, clues: [], since: FIRST_DAY }] : [],
     commitments: [],
     events: [],
     summary: '',

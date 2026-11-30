@@ -1,6 +1,6 @@
 // Brazilian Portuguese for what was added on 2026-11-19: money, looks and reference pictures, another
 // take, things kept as true, efforts that add up, letting time pass, stories that end, the book, and the
-// starting points for an empty page.
+// starting points for an empty page; and, from 2026-11-20, ages, heights, builds and temperaments.
 const words: Record<string, string> = {
   // ---------- Money ----------
   'silver': 'prata',
@@ -205,7 +205,7 @@ const words: Record<string, string> = {
   'Drowned kingdom': 'Reino afogado',
   'A kingdom sinking into the sea, one coastal town a year.\nThe court pretends nothing is wrong; the fisherfolk speak to something under the water.\nIntrigue, old bargains and a choice about what is worth saving.': 'Um reino afundando no mar, uma cidade costeira por ano.\nA corte finge que nada está errado; os pescadores falam com algo debaixo d’água.\nIntriga, pactos antigos e uma escolha sobre o que vale a pena salvar.',
   'Academy of storms': 'Academia das tempestades',
-  'A school for weather-callers on a cliff above the sea, where students learn to bend wind and rain.\nRivalries, exams, a forbidden library, and a teacher who vanished last winter.\nComing of age, friendship and romance, with real danger at the edges.': 'Uma escola de invocadores do tempo num penhasco sobre o mar, onde os alunos aprendem a dobrar vento e chuva.\nRivalidades, provas, uma biblioteca proibida e uma professora que sumiu no inverno passado.\nAmadurecimento, amizade e romance, com perigo de verdade nas bordas.',
+  'A school for weather-callers on a cliff above the sea, where young adults learn to bend wind and rain.\nRivalries, exams, a forbidden library, and a teacher who vanished last winter.\nComing of age, friendship and romance, with real danger at the edges.': 'Uma escola de invocadores do tempo num penhasco sobre o mar, onde jovens adultos aprendem a dobrar vento e chuva.\nRivalidades, provas, uma biblioteca proibida e uma professora que sumiu no inverno passado.\nAmadurecimento, amizade e romance, com perigo de verdade nas bordas.',
   'Ash road': 'Estrada de cinzas',
   'A land after the fall of an empire of sorcerers: ruins, ash and hungry warlords.\nCaravans cross it carrying water, rumours and the few books that survived.\nGrim and hard: every meal and every ally has to be earned.': 'Uma terra depois da queda de um império de feiticeiros: ruínas, cinzas e senhores da guerra famintos.\nCaravanas a atravessam levando água, boatos e os poucos livros que sobreviveram.\nSombria e dura: cada refeição e cada aliado precisam ser conquistados.',
   'Ghost harbour': 'Porto dos fantasmas',
@@ -246,6 +246,51 @@ const words: Record<string, string> = {
   'The kindest person in town is hiding the worst secret.': 'A pessoa mais gentil da cidade esconde o pior segredo.',
   'The map everyone uses is wrong, on purpose.': 'O mapa que todos usam está errado, de propósito.',
   'Somebody already tried to fix this once, and failed.': 'Alguém já tentou resolver isso uma vez, e falhou.',
+
+  // ---------- Age, height, build and temperament (2026-11-20) ----------
+  'A known age can be changed but not removed.': 'Uma idade conhecida pode ser mudada, mas não apagada.',
+  'Ages under 18 cannot be raised: they grow older with the story.': 'Idades abaixo de 18 anos não podem ser aumentadas: elas avançam com a história.',
+  'Give your character an age.': 'Dê uma idade ao seu personagem.',
+  // A love the world builder wrote for someone whose age is under 18, or is not known.
+  '{n} person written as a love was not known to be 18 or over; they are a friend instead.': '{n} pessoa escrita como um amor não tinha idade conhecida de 18 anos ou mais; em vez disso, é uma amizade.',
+  '{n} people written as loves were not known to be 18 or over; they are friends instead.': '{n} pessoas escritas como amores não tinham idade conhecida de 18 anos ou mais; em vez disso, são amizades.',
+  '{name} is under 18: your bond is friendship from now on.': '{name} tem menos de 18 anos: o vínculo de vocês é de amizade a partir de agora.',
+  'This story has no romance from now on: {name} is under 18.': 'Esta história não tem romance a partir de agora: {name} tem menos de 18 anos.',
+  // A lasting change to how someone looks, at the head of their full description, with the day it came.
+  '{change} (since day {day}).': '{change} (desde o dia {day}).',
+  // The fields, and the line on a profile ("16 years old · 1.62 m · slight"). "Build" is the body here,
+  // never the verb of building a world; no word for a height or a build is the app's own ("Short" is "Curto"
+  // elsewhere), so these are only labels.
+  'Age': 'Idade',
+  'Height': 'Altura',
+  'Build ((body))': 'Físico',
+  'Temperament': 'Temperamento',
+  '{n} year old': '{n} ano',
+  '{n} years old': '{n} anos',
+  // The Build field's example, short enough to be read whole in a phone's narrow field.
+  'slight, stocky': 'esguio, robusto',
+  'Up to four words anyone who knows them would use: proud, aloof, quick to laugh.': 'Até quatro palavras que quem os conhece usaria: orgulhoso, distante, ri fácil.',
+  'Kept as numbers that grow older with the story: leave ages out of the words.': 'Guardados como números que envelhecem com a história: deixe a idade fora das palavras.',
+  'Write the age as a whole number of years.': 'Escreva a idade como um número inteiro de anos.',
+  'Write the height in centimetres, such as 162, or in metres, such as 1.62.': 'Escreva a altura em centímetros, como 162, ou em metros, como 1,62.',
+  // A number that is only out of range: an age past the oldest one, and a height too small or too tall
+  // (a bare number up to 3 is read as metres, so a giant's "3,5" is taken for centimetres).
+  'Ages go up to {max}.': 'A idade vai até {max}.',
+  'Heights go from 30 cm to 5 m: above 3 m, write centimetres, such as 350.': 'A altura vai de 30 cm a 5 m: acima de 3 m, escreva em centímetros, como 350.',
+  // Under the Age field, when an age under 18 is given for the first time or lowered: it can never be raised
+  // again, so a slip would stay.
+  'Check it now: an age under 18 cannot be raised afterwards.': 'Confira bem: uma idade abaixo de 18 anos não pode ser aumentada depois.',
+  'Four at most, each a few words.': 'No máximo quatro, cada um com poucas palavras.',
+  // A picture's words that look under 18, refused or held for someone 18 or over: rewriting both the look
+  // and the description lifts it. Then held for someone with no age, until one is given.
+  'This picture looks like someone under 18, but {name} is {age}. Choose another picture, or describe them in your own words.': 'Esta imagem parece mostrar alguém com menos de 18 anos, mas {name} tem {age} anos. Escolha outra imagem ou descreva a pessoa com as suas palavras.',
+  'This picture looks like someone under 18, so {name} needs an age.': 'Esta imagem parece mostrar alguém com menos de 18 anos, então {name} precisa de uma idade.',
+  'These words still call {name} a child or a teenager, but {name} is {age}. Describe them without those words, or choose another picture.': 'Estas palavras ainda chamam {name} de criança ou adolescente, mas {name} tem {age} anos. Descreva a pessoa sem essas palavras ou escolha outra imagem.',
+  'Under 18: this story will have no romance.': 'Menor de 18 anos: esta história não terá romance.',
+  'This story has no romance: {name} is under 18.': 'Esta história não tem romance: {name} tem menos de 18 anos.',
+  'The narrator describes you from these words from your next action on. Your personality is yours to play.': 'O narrador descreve você a partir destas palavras desde a sua próxima ação. Sua personalidade é você quem interpreta.',
+  // Something typed for a companion before a story begins that cannot be kept as it is, after "Not yet:".
+  '{name}: {problem}': '{name}: {problem}',
 };
 
 export default words;

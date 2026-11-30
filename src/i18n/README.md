@@ -102,6 +102,7 @@ long as it says the same thing in both.
 | `game.ts` | `game/**` (what the game writes for the player) |
 | `rules.ts` | `engine/**` (abilities, traits, skills, stages, levels, and what the rules say when a sheet is wrong) |
 | `engine.ts` | the clock: parts of the day, lengths of time |
+| `features.ts` | what was added from 2026-11-19 on, wherever it is drawn: money, looks and reference pictures (`app/components/Companions.tsx`, `app/components/Picture.tsx`), another take, things kept as true, efforts that add up, stories that end, the book, the starts for an empty page (`app/starts.ts`), and ages, heights, builds and temperaments (`app/describing.ts`, `game/details.ts`) |
 
 ## How the Portuguese is written
 
@@ -129,6 +130,7 @@ the meaning, not the words.
 | grievance, to make amends | mágoa, reparar |
 | moment (with a person) | momento |
 | attitude | atitude |
+| age, height, build (of the body), temperament | idade, altura, físico, temperamento |
 | Strength, Skill, Resistance, Armor, Firepower (the five attributes) | Força, Habilidade, Resistência, Armadura, Poder de Fogo |
 | skill, skills (Athletics, Crime…) | perícia, perícias |
 | ability, abilities (what a path teaches) | técnica, técnicas |

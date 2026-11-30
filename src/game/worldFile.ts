@@ -3,6 +3,7 @@
 // A file from somewhere else is not trusted. It is read, its shape is checked, and the world in it
 // must pass the same check as every other world before it is put in the library.
 import { t } from '../i18n';
+import { tidyDetails } from './details';
 import { SaveError } from './save';
 import type { StorySettings, World, WorldTemplate } from './types';
 import { checkWorld } from './world';
@@ -38,6 +39,8 @@ export function worldFromFile(file: string): WorldTemplate {
     if (!isObject(p) || typeof p.name !== 'string' || typeof p.placeId !== 'string' || typeof p.bond !== 'number' || typeof p.count !== 'number' || !Array.isArray(p.values) || !Array.isArray(p.aliases)) throw new SaveError('damaged', t('That world cannot be used: {problem}.', { problem: t('the person "{id}" is not complete', { id }) }));
   }
   for (const k of ['factions', 'ancestries', 'fronts', 'seeds'] as const) if (w[k] !== undefined && !Array.isArray(w[k])) throw new SaveError('damaged', t('That world file is incomplete.'));
+  // Ages, heights, builds and temperaments are held to their shapes, not refused: one wrong value costs that value, not the world.
+  for (const p of Object.values(w.people)) tidyDetails(p as Record<string, unknown>, 'clean');
   if (!Array.isArray(w.factions)) w.factions = [];
   if (typeof w.accent !== 'string' || !/^#[0-9a-f]{6}$/i.test(w.accent)) w.accent = '#8a97a8'; // a colour is drawn straight into styles: only a plain one is taken
   if (typeof w.pitch !== 'string') w.pitch = '';

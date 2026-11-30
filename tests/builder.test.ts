@@ -656,7 +656,7 @@ describe('whatever a step returns, the world that is kept is sound', () => {
       const template = templateOf(draft, 0);
       expect(structuredClone(template).world).toEqual(world);
       if (run % 20 === 0) {
-        const story = newStory(startSeed(template, { draft: { ...blank(world), name: 'Test' }, carrying: [] }, { id: `s${run}`, seed: run }), 0);
+        const story = newStory(startSeed(template, { draft: { ...blank(world), name: 'Test' }, carrying: [], age: 30 }, { id: `s${run}`, seed: run }), 0);
         expect(story.scenes[0]!.placeId).toBe(world.startPlace);
         expect(story.scenes[0]!.packet.length).toBeGreaterThan(200);
       }
@@ -788,8 +788,8 @@ describe('starting a story in a built world', () => {
   it('gives the wealthy more silver and the poor less', async () => {
     const { template } = await demoWorld();
     const base = { ...blank(template.world), name: 'Ana' };
-    const rich = startSeed(template, { draft: { ...base, advantages: ['Wealth'] }, carrying: [] }, { id: 'a', seed: 1 });
-    const poor = startSeed(template, { draft: { ...base, disadvantages: ['Poor'] }, carrying: [] }, { id: 'b', seed: 1 });
+    const rich = startSeed(template, { draft: { ...base, advantages: ['Wealth'] }, carrying: [], age: 30 }, { id: 'a', seed: 1 });
+    const poor = startSeed(template, { draft: { ...base, disadvantages: ['Poor'] }, carrying: [], age: 30 }, { id: 'b', seed: 1 });
     expect(rich.protagonist.silver).toBe(STARTING_SILVER.wealthy);
     expect(poor.protagonist.silver).toBe(STARTING_SILVER.poor);
   });
@@ -1010,7 +1010,7 @@ describe('a world as a file', () => {
     expect(back.cost).toBe(0);
     expect(back.source).toEqual({ kind: 'description', text: '' });
     // And a story can still be started in it.
-    const story = newStory(startSeed(back, { draft: { ...blank(back.world), name: 'Ana' }, carrying: [] }, { id: 'imp', seed: 1 }), 0);
+    const story = newStory(startSeed(back, { draft: { ...blank(back.world), name: 'Ana' }, carrying: [], age: 30 }, { id: 'imp', seed: 1 }), 0);
     expect(story.title).toBe('T'.repeat(60));
     expect(story.chapter.title).toBe('Chapter One');
     expect(story.threads).toEqual([]);

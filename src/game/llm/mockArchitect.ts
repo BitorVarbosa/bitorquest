@@ -146,15 +146,36 @@ const start: StepOut['start'] = {
 };
 
 type P = StepOut['people']['people'][number];
-const person = (p: Omit<P, 'fights_at_range' | 'travels_with_you' | 'why' | 'secret' | 'craft' | 'wish' | 'power' | 'discipline' | 'look' | 'appearance'> & Partial<P>): P => ({ fights_at_range: false, travels_with_you: false, why: null, secret: null, craft: null, wish: null, power: null, discipline: null, look: LOOKS[p.id] ?? '', appearance: null, ...p });
+type Details = Pick<P, 'age' | 'height_cm' | 'build' | 'temperament'>;
+const person = (p: Omit<P, 'fights_at_range' | 'travels_with_you' | 'why' | 'secret' | 'craft' | 'wish' | 'power' | 'discipline' | 'look' | 'appearance' | keyof Details> & Partial<P>): P => ({
+  fights_at_range: false, travels_with_you: false, why: null, secret: null, craft: null, wish: null, power: null, discipline: null, look: LOOKS[p.id] ?? '', appearance: null,
+  ...(DETAILS[p.id] ?? { age: null, height_cm: null, build: null, temperament: [] }), ...p,
+});
 
-/** How the demo world's people look at a glance. */
+/** How the demo world's people look at a glance. Wren is seventeen: her look says she is a girl still. */
 const LOOKS: Record<string, string> = {
   garrick: 'soot to the elbows, burn-scarred forearms, a blacksmith’s leather apron',
   dunmore: 'broad, grey-bearded, a foreman’s brass whistle on a cord',
   sable: 'small and neat, ink on her fingers, spectacles pushed up into her hair',
   osk: 'gaunt, hooded, a lantern that is never lit',
   tam: 'easy smile, cheap rings on every finger, a coat too good for him',
+  wren: 'a teenage girl, lamp-black on her fingers, pliers in her apron pocket',
+};
+
+/** How old the demo world's people are when a story begins, how tall, their build and their temperament. Ages are kept out of their words. */
+const DETAILS: Record<string, Details> = {
+  bram: { age: 46, height_cm: 183, build: 'broad', temperament: ['steady', 'stubborn'] },
+  wren: { age: 17, height_cm: 160, build: 'slight', temperament: ['eager', 'restless'] },
+  osk: { age: 58, height_cm: 158, build: 'gaunt', temperament: ['careful', 'clannish'] },
+  sable: { age: 39, height_cm: 163, build: 'slender', temperament: ['poised', 'calculating'] },
+  pell: { age: 33, height_cm: 171, build: 'thin', temperament: ['anxious', 'eager to please'] },
+  hare: { age: 60, height_cm: 157, build: 'stout', temperament: ['shrewd', 'motherly'] },
+  dunmore: { age: 51, height_cm: 180, build: 'broad', temperament: ['dutiful', 'fair'] },
+  ysolde: { age: 27, height_cm: 168, build: 'lean', temperament: ['easy-going', 'shrewd'] },
+  garrick: { age: 44, height_cm: 191, build: 'massive', temperament: ['gruff', 'principled'] },
+  aldous: { age: 63, height_cm: 166, build: 'round', temperament: ['curious', 'talkative'] },
+  tam: { age: 31, height_cm: 175, build: 'wiry', temperament: ['charming', 'unreliable'] },
+  isra: { age: 35, height_cm: 170, build: 'slight', temperament: ['proud', 'bitter'] },
 };
 
 /** In a world where powers are personal, five of the demo world's people have one of their own: among them one who seals, and a thief. */
@@ -179,11 +200,11 @@ const people = (h: ArchitectHints): StepOut['people'] => {
 const peopleOf = (h: ArchitectHints): StepOut['people'] => ({
   people: [
     person({ id: 'bram', wish: 'To get his brother’s name put back on the Lodge roll, struck off after the cave-in everyone blames him for.', name: 'Bram Tolliver', short: 'Bram', role: 'Crew boss, Miners’ Lodge', tier: 'major', place: 'long_table', card: 'Broad, slow-spoken, the man the Lodge listens to. Talks in mining terms about everything. Wants the crews paid and nobody buried.', secret: 'He has seen the true assay figures and is afraid of what the Lodge will do if he tells it.', attitude: 'Friendly', why: 'You have never lied to him', values: ['the crews', 'plain dealing', 'his word'], bond: 'mentorship', fighter: 'able', travels_with_you: false }),
-    person({ id: 'wren', wish: 'To see what is at the bottom of the deep shaft with her own eyes, and come back up to draw it.', name: 'Wren Ashby', short: 'Wren', role: 'Lamp-maker’s apprentice', tier: 'recurring', place: 'long_table', card: 'Seventeen, quick, always mending something. Asks too many questions and writes the answers down. Wants to see what is past the King’s Cut.', attitude: 'Admiring', why: 'You treat her as grown', values: ['curiosity', 'being trusted'], bond: 'friendship', fighter: 'weak', fights_at_range: true, travels_with_you: h.input.table.companions > 0 , craft: { path: 'light', mastery: 'dabbler' }}),
+    person({ id: 'wren', wish: 'To see what is at the bottom of the deep shaft with her own eyes, and come back up to draw it.', name: 'Wren Ashby', short: 'Wren', role: 'Lamp-maker’s apprentice', tier: 'recurring', place: 'long_table', card: 'Quick, always mending something. Asks too many questions and writes the answers down. Wants to see what is past the King’s Cut.', attitude: 'Admiring', why: 'You treat her as grown', values: ['curiosity', 'being trusted'], bond: 'friendship', fighter: 'weak', fights_at_range: true, travels_with_you: h.input.table.companions > 0 , craft: { path: 'light', mastery: 'dabbler' }}),
     person({ id: 'osk', name: 'Osk Marrow', short: 'Osk', role: 'Deepkin tally man', tier: 'recurring', place: 'pithead', card: 'Pale, patient, counts everything twice. Speaks softly and is never wrong about who went under. Wants his people left alone.', secret: 'He heard something answer when he tapped the lower gallery wall.', attitude: 'Neutral', values: ['his kin', 'accuracy'], bond: 'mentorship', fighter: 'weak' , craft: { path: 'earth', mastery: 'master' }}),
     person({ id: 'sable', name: 'Mistress Sable Hale', short: 'Sable', role: 'Agent of the Ashford Company', tier: 'major', place: 'company_office', card: 'Beautifully dressed, never raises her voice, remembers every favour. Speaks as if reading terms. Wants the Company’s secret kept until spring.', secret: 'She has already sold her own shares.', attitude: 'Courteous', why: 'She has not decided whether you are useful', values: ['leverage', 'discretion', 'winning'], bond: 'rivalry', fighter: 'no' }),
     person({ id: 'pell', name: 'Pell Corrin', short: 'Pell', role: 'Assayer', tier: 'recurring', place: 'assay_house', card: 'Thin, ink-stained, flinches at loud noises. Explains too much when nervous. Wants to be told he had no choice.', secret: 'He rewrote the assay books on Sable Hale’s orders and kept the true pages.', attitude: 'Nervous', values: ['his craft', 'being safe'], bond: 'friendship', fighter: 'no' }),
-    person({ id: 'hare', name: 'The Widow Hare', short: 'Hare', role: 'Innkeeper', tier: 'recurring', place: 'widow_hare', card: 'Sixty, sharp-eyed, calls everyone “love” and means it about half the time. Hears everything said in her house. Wants a quiet winter.', attitude: 'Warm', values: ['her house', 'fair payment'], bond: 'kinship', fighter: 'weak' }),
+    person({ id: 'hare', name: 'The Widow Hare', short: 'Hare', role: 'Innkeeper', tier: 'recurring', place: 'widow_hare', card: 'Sharp-eyed, calls everyone “love” and means it about half the time. Hears everything said in her house. Wants a quiet winter.', attitude: 'Warm', values: ['her house', 'fair payment'], bond: 'kinship', fighter: 'weak' }),
     person({ id: 'dunmore', name: 'Sergeant Dunmore', short: 'Dunmore', role: 'Sergeant of the Baron’s Riders', tier: 'major', place: 'east_gate', card: 'Grey moustache, tired manners, does his duty and dislikes it. Speaks in short sentences. Wants the levy raised without bloodshed.', secret: 'His own daughter is on the levy list, and he has left her name off.', attitude: 'Wary', why: 'You are Lodge, near enough', values: ['order', 'his daughter', 'the law'], bond: 'rivalry', fighter: 'dangerous' }),
     person({ id: 'ysolde', wish: 'To buy back the barge her father lost to the Company, the one she pilots for wages now.', name: 'Ysolde Fenn', short: 'Ysolde', role: 'Fenborn barge pilot', tier: 'recurring', place: 'river_stair', card: 'Lean, sunburnt, laughs at her own jokes. Speaks in river sayings. Will carry anything for the right price and a straight answer.', attitude: 'Amused', values: ['freedom', 'a fair bargain'], bond: h.input.table.romance ? 'romance' : 'friendship', fighter: 'able', fights_at_range: true, travels_with_you: h.input.table.companions > 1 }),
     person({ id: 'garrick', name: 'Garrick Stone', short: 'Garrick', role: 'Master smith', tier: 'recurring', place: 'smiths_row', card: 'Huge forearms, a soft voice, a temper he keeps on a short chain. Makes the Lodge’s picks and, lately, pike heads for someone.', secret: 'The pike heads are for families who mean to resist the levy.', attitude: 'Gruff', values: ['good work', 'his street'], bond: 'friendship', fighter: 'able' , craft: { path: 'fire', mastery: 'adept' }}),
@@ -253,6 +274,7 @@ function character(h: ArchitectHints): CharacterOut {
   const ability = abilitiesOf('earth').find((x) => x.tier === 1);
   return {
     name: h.input.name.trim() || 'Robin Hale',
+    age: 24, height_cm: 172, build: 'wiry',
     line: `someone who knows ${town} well and cannot leave a question alone`,
     look: 'travel-worn coat, ink-stained fingers, a sharp, watchful face',
     appearance: 'Wiry and quick, in a travel-worn coat with too many pockets; dark hair tied back, ink on the fingers, and the habit of looking at a door before walking through it.',
@@ -321,10 +343,10 @@ function expand(h: ArchitectHints): ExpandOut {
       { a: b, b: d, minutes: 5, note: null },
     ],
     people: [
-      { id: pid('keeper'), name: people[0]!, short: people[0]!.split(' ')[0]!, role: town ? 'Gate keeper' : 'Ferryman of the ford', tier: 'recurring', place: place.id, card: 'Weathered, unhurried, asks one question more than is polite. Wants an easy day and a little news to trade.', look: 'sun-browned, a wide hat, a staff worn smooth', secret: null, attitude: 'Curious', values: ['news', 'a quiet life'], bond: 'friendship', fighter: 'weak', fights_at_range: false, craft: null, power: null, discipline: null },
-      { id: pid('host'), name: people[1]!, short: people[1]!.split(' ')[0]!, role: town ? 'Landlord of the inn' : 'Keeper of the camp fire', tier: 'major', place: b, card: 'Broad, cheerful, remembers everyone who ever owed them money. Talks freely about everything except last winter.', look: 'broad, flour on the apron, a ring of keys at the belt', secret: 'Last winter they hid someone the baron’s riders were looking for, and that someone left something behind.', attitude: 'Welcoming', values: ['paying guests', 'loyalty'], bond: 'friendship', fighter: 'able', fights_at_range: false, craft: null, power: h.input.table.powers === 'gift' ? { name: 'Long Memory', text: 'Looks at a person and knows what they last lied about.', fight: 'dazzle', keeps: null } : null, discipline: null },
-      { id: pid('carter'), name: people[2]!, short: people[2]!.split(' ')[0]!, role: town ? 'Carter for hire' : 'Trapper', tier: 'recurring', place: d, card: 'Lean and restless, always about to leave. Knows the roads better than the people who made them, and sells what they know.', look: 'lean, road dust, a bow across the back', secret: null, attitude: 'Wary', values: ['coin', 'the open road'], bond: 'rivalry', fighter: 'able', fights_at_range: true, craft: null, power: null, discipline: null },
-      { id: pid('elder'), name: people[3]!, short: people[3]!.split(' ')[0]!, role: town ? 'Speaker for the place' : 'Hermit', tier: 'recurring', place: a, card: 'Old, sharp, speaks for the place because nobody else will. Wants strangers gone by morning and is too polite to say so twice.', look: 'white-haired, straight-backed, a heavy shawl', secret: null, attitude: 'Cool', values: ['the old ways', 'peace'], bond: 'mentorship', fighter: 'no', fights_at_range: false, craft: { path: 'earth', mastery: 'adept' }, power: null, discipline: h.input.table.powers === 'gift' ? 'iron_will' : null },
+      { id: pid('keeper'), name: people[0]!, short: people[0]!.split(' ')[0]!, role: town ? 'Gate keeper' : 'Ferryman of the ford', tier: 'recurring', place: place.id, age: 52, height_cm: 176, build: 'stocky', temperament: ['nosy', 'easy-going'], card: 'Weathered, unhurried, asks one question more than is polite. Wants an easy day and a little news to trade.', look: 'sun-browned, a wide hat, a staff worn smooth', secret: null, attitude: 'Curious', values: ['news', 'a quiet life'], bond: 'friendship', fighter: 'weak', fights_at_range: false, craft: null, power: null, discipline: null },
+      { id: pid('host'), name: people[1]!, short: people[1]!.split(' ')[0]!, role: town ? 'Landlord of the inn' : 'Keeper of the camp fire', tier: 'major', place: b, age: 41, height_cm: 174, build: 'broad', temperament: ['canny', 'generous'], card: 'Broad, cheerful, remembers everyone who ever owed them money. Talks freely about everything except last winter.', look: 'broad, flour on the apron, a ring of keys at the belt', secret: 'Last winter they hid someone the baron’s riders were looking for, and that someone left something behind.', attitude: 'Welcoming', values: ['paying guests', 'loyalty'], bond: 'friendship', fighter: 'able', fights_at_range: false, craft: null, power: h.input.table.powers === 'gift' ? { name: 'Long Memory', text: 'Looks at a person and knows what they last lied about.', fight: 'dazzle', keeps: null } : null, discipline: null },
+      { id: pid('carter'), name: people[2]!, short: people[2]!.split(' ')[0]!, role: town ? 'Carter for hire' : 'Trapper', tier: 'recurring', place: d, age: 29, height_cm: 179, build: 'lean', temperament: ['mercenary', 'impatient'], card: 'Lean and restless, always about to leave. Knows the roads better than the people who made them, and sells what they know.', look: 'lean, road dust, a bow across the back', secret: null, attitude: 'Wary', values: ['coin', 'the open road'], bond: 'rivalry', fighter: 'able', fights_at_range: true, craft: null, power: null, discipline: null },
+      { id: pid('elder'), name: people[3]!, short: people[3]!.split(' ')[0]!, role: town ? 'Speaker for the place' : 'Hermit', tier: 'recurring', place: a, age: 74, height_cm: 161, build: 'spare', temperament: ['proud', 'set in their ways'], card: 'Old, sharp, speaks for the place because nobody else will. Wants strangers gone by morning and is too polite to say so twice.', look: 'white-haired, straight-backed, a heavy shawl', secret: null, attitude: 'Cool', values: ['the old ways', 'peace'], bond: 'mentorship', fighter: 'no', fights_at_range: false, craft: { path: 'earth', mastery: 'adept' }, power: null, discipline: h.input.table.powers === 'gift' ? 'iron_will' : null },
     ],
     crowds: [
       { id: pid('locals'), name: town ? `${name} folk` : 'Travellers', place: a, count: 6, card: town ? 'People about their day, with one eye on the stranger.' : 'Carriers and wanderers sharing a fire.', attitude: 'Watchful', fighter: 'no' },

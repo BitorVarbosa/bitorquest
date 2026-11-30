@@ -64,11 +64,13 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    Say who you want to play and how the table should run (how deadly, with which powers, with
    romance or without). An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
    the price shown before anything is spent, and you read it through before accepting it. Then you
-   make a character for it: the builder proposes a sheet, the rules check it, and you can change any
-   part. If someone starts the story at your side, **Who travels with you** lets you say how they look
-   and who they are, in your own words or from a picture (a screenshot will do: it is put into words
-   once and not kept). You can do the same later on their profile, with the pencil. The story then
-   opens with a few lines on who you are, where you are and why, before anything happens.
+   make a character for it: the builder proposes a sheet (with your age, height and build), the rules
+   check it, and you can change any part. A story cannot begin without your character's age: if you
+   start from an empty sheet, type it in. If someone starts the story at your side,
+   **Who travels with you** lets you say how they look, their age, height, build and temperament, and
+   who they are, in your own words or from a picture (a screenshot will do: it is put into words once
+   and not kept). You can do the same later on their profile, with the pencil. The story then opens
+   with a few lines on who you are, where you are and why, before anything happens.
 
 ## Playing a turn
 
@@ -161,6 +163,63 @@ Trusted, Close, Devoted.
   something for them that matters. A companion who holds one, and is no longer Friendly, leaves.
 - People remember what you did in front of them, and what they were told. A secret is safe with a
   friend; someone who is no friend of yours tells the people around them.
+
+## What people are like
+
+A profile says how old someone is, how tall, and their build, as far as they are known, in one line
+("16 years old · 1.62 m · slight"), above how they look. Once you have met them, their personality
+begins with their temperament: up to four words or short phrases anyone who knows them would use
+("Proud, aloof, quick to laugh."). The world builder writes all of this for the people it makes.
+
+Ages are kept as numbers, not words, and grow with the story: a year of story time makes
+everyone a year older, each on a birthday of their own. The dead stay the age they died at. The
+narrator is given age, height and build as facts: a line you keep as true, a correction or a note
+does not change them. In a story, only the pencil does.
+
+**The pencil.** On the profile of anyone you have met, the pencil puts them in your own words: how
+they look at a glance; their age, height and build; how they look in full (from a picture too); who
+they are; and their temperament. Write the height in centimetres (162) or in metres (1.62). Words
+left empty (how they look, who they are) leave that part as it was. Emptying the height, the build or the temperament takes it
+away, but a known age can be changed, not removed. Someone the story never gave an age can be given
+one here. On the Character screen, the pencil beside your name does the same for you: how you look,
+and your age, height and build. Not your personality, which is yours to play, and not from a
+picture. The narrator keeps to the new words from your next action.
+
+**Under 18.** When the game knows someone's age, these rules hold in every world, whatever its
+customs, and on every service:
+
+- Nobody under 18 is anyone's love: such a bond is a friendship, and is shown as one.
+- If your character is under 18, the story has no romance, and every love in it is a friendship.
+  You are told so before the story begins, and the story's settings say why. The same happens if you
+  make your character younger than 18 later.
+- An age under 18 cannot be raised: it grows older with the story (rewinding the story to before a
+  change takes the change back, as it does any other). Any age can be lowered. Giving
+  an age under 18 to someone who had none, or lowering one under 18, shows a note under the Age
+  field, to check it first. While you make your character, their age is yours to choose.
+- A picture is judged by how old its answer says the person looks: the age on its age line, read
+  the younger way ("16 or so" is 16, "18, maybe 16" is 16, "not yet 18" is 17), and any number under
+  18 on that line, unless it counts things ("16 with braids" is an age; "3 scars" is not). An age of
+  18 counts as an adult's only when it is written plainly ("18", "Apparent age: 18", "18-20"): "about
+  18", "18 ± 2", "18?" or "18, or so she says" may be someone under 18, and so may an 18 whose words
+  call them a teenager. If no age is read, its words count
+  too: whether they call the person a child or a teenager, or give an age under 18 in years ("a
+  16-year-old"). A child someone holds, or a teenage son, is not the person. A picture that looks
+  like someone under 18 is refused for someone who is 18 or over. Until another picture replaces its
+  words, or you rewrite most of both how they look at a glance and how they look in full in your own
+  words, without calling them a child or a teenager, those words cannot be kept with an age of 18 or
+  over, and someone with no age must be given one first. When the age is empty, a picture fills it
+  in with the age they look, when its answer gives one and the picture does not look like someone
+  under 18 at an adult's age, and you can change it.
+- The world builder writes no loves under 18: a love it writes is a friendship instead, unless it
+  gives the person's age as 18 or over, plainly (an age it hedges right at 18 or 19, such as "about
+  18" or "19, but could be younger", is not known). The narrator is told that nothing romantic or sexual ever
+  involves anyone under 18, or anyone who looks or is described as a child or a teenager, whatever
+  age is given for them.
+
+Someone the game has no age for, such as everyone in a story kept before the game gave people ages,
+is covered only by the narrator's instructions, the world builder's rule and the picture rule,
+until you give them an age with the pencil; then these rules apply at once, but words kept before
+are not checked again.
 
 ## The world goes on
 

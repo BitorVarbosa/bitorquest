@@ -365,7 +365,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
               <div className="card wn-set">
                 <div className="card-h"><span className="card-t"><Icon name="heart" size={16} />{t('Tone and content')}</span></div>
                 <div className="wn-opt">
-                  <div className="grow"><span className="label" id="wn-l-rom">{t('Romance')}</span><p className="help">{t('Characters decide for themselves whether they return it. Never with minors.')}</p></div>
+                  <div className="grow"><span className="label" id="wn-l-rom">{t('Romance')}</span><p className="help">{t('Characters decide for themselves whether they return it. Never with anyone under 18.')}</p></div>
                   <button type="button" className="switch" role="switch" aria-checked={input.table.romance} aria-labelledby="wn-l-rom" onClick={() => setTable({ romance: !input.table.romance })} />
                 </div>
                 <div className="f">

@@ -2,8 +2,16 @@
 // the middle of things (chapter 2, day 12) so that there is a past for characters to remember.
 // Hand-made. In the finished app a world like this is built by the Architect from the player's description.
 import type { BondTier } from '../engine';
+import { HERO_KEY, bornFor } from '../game/details';
 import type { StorySeed } from '../game/story';
 import type { GameEvent, Person, Place, PlaceKind, World, WorldTemplate } from '../game/types';
+
+/**
+ * The birth day of someone who is `age` on day 1, the first day of every story on this coast. The Glass
+ * Road is picked up on day 12, long before anyone's birthday comes round (details.ts), so everyone is
+ * the same age in both.
+ */
+const bornAt = (age: number, key: string): number => bornFor(age, 1, key);
 
 function place(id: string, name: string, kind: PlaceKind, parent: string | null, x: number, y: number, known: Place['known'], brief: string, card: string, aliases: string[] = []): Place {
   return { id, name, kind, parent, x, y, known, brief, card, aliases };
@@ -59,6 +67,7 @@ const people: Record<string, Person> = Object.fromEntries([
     bond: 52, attitude: 'Trusts you', attitudeWhy: 'you told her the truth about the letter',
     values: ['loyalty', 'plain speaking', 'paying your debts'], valuesKnown: ['loyalty', 'plain speaking'],
     look: 'lean, sun-darkened, a scout’s green hood and a short bow',
+    born: bornAt(26, 'mira'), height: 170, build: 'lean', temperament: ['guarded', 'steady', 'fair-minded'],
     card: 'Dry, watchful, speaks in short sentences and notices exits. Left the City Watch two years ago and does not say why. Knows the salt flats better than the roads. Fights with a bow.',
     secret: 'She served under Captain Roth and left after he had her falsify a report. He would recognise her.',
     wish: 'To set right the report Captain Roth had her falsify, without being the one who answers for it.',
@@ -67,8 +76,10 @@ const people: Record<string, Person> = Object.fromEntries([
   person({
     id: 'tobin', name: 'Tobin', short: 'Tobin', role: 'Tinkerer’s apprentice', hue: 'tobin', placeId: 'lantern_market', inParty: true,
     bond: 9, attitude: 'Curious', values: ['cleverness', 'kindness'], valuesKnown: [],
-    look: 'gangly, sixteen, soot-smudged cuffs and a satchel of tools',
-    card: 'Sixteen, quick-talking, takes things apart to see how they work. Nervous around the Watch. Apprenticed to Sela of the Old Mill. Not a fighter.',
+    // Sixteen: his age is kept as a number that grows with the story, and his words say only that he is a teenager.
+    look: 'a gangly teenager, soot-smudged cuffs and a satchel of tools',
+    born: bornAt(16, 'tobin'), height: 174, build: 'gangly', temperament: ['curious', 'eager to please'],
+    card: 'Quick-talking, takes things apart to see how they work. Nervous around the Watch. Apprenticed to Sela of the Old Mill. Not a fighter.',
     wish: 'To finish the instrument his cracked lens belongs to, and be more than somebody’s apprentice.',
     fight: { strength: 0, skill: 2, armor: 0, firepower: 0, hp: 5, fights: false },
   }),
@@ -76,6 +87,7 @@ const people: Record<string, Person> = Object.fromEntries([
     id: 'roth', name: 'Captain Roth', short: 'Roth', role: 'City Watch', hue: 'roth', tier: 'major', placeId: 'lantern_market',
     attitude: 'Wary', attitudeWhy: 'suspects a courier carried the forged seal',
     look: 'heavy-set, grey stubble, the Watch’s blue coat and one grey glove',
+    born: bornAt(47, 'roth'), height: 185, build: 'heavy-set', temperament: ['dogged', 'by the book'],
     card: 'A heavy, patient officer who asks the same question twice. Not cruel; tired. Checks couriers at the bridge and carries a copy of the baron’s seal in his glove.',
     secret: 'He was given the copy by the baron’s household and told to find who is using others like it. He does not know the letter exists.',
     fight: { strength: 2, skill: 3, armor: 2, firepower: 0, hp: 15, fights: true },
@@ -117,6 +129,7 @@ const people: Record<string, Person> = Object.fromEntries([
     id: 'kessa', name: 'Warden Kessa', short: 'Kessa', role: 'The baron’s agent', tier: 'major', placeId: 'canal_bridge',
     attitude: 'Hostile', attitudeWhy: 'hunting you', grievance: 'You slipped her cordon at Brinehold.',
     look: 'tall, grey-cloaked, gloved, her hair pinned tight',
+    born: bornAt(38, 'kessa'), height: 180, build: 'spare', temperament: ['composed', 'unhurried'],
     card: 'Precise, courteous, relentless. Gives people one chance to hand things over. Watches from the far bank with her arms folded and does not fight.',
     secret: 'She believes the letter proves who is forging the seal, and she is not sure her own master is innocent.',
     fight: { strength: 2, skill: 4, armor: 2, firepower: 0, hp: 15, fights: false },
@@ -125,7 +138,9 @@ const people: Record<string, Person> = Object.fromEntries([
   person({
     id: 'lise', name: 'Lise', short: 'Lise', role: 'Your sister, a chandler', hue: 'lise', tier: 'major', placeId: 'harbour', kind: 'kinship',
     bond: 86, attitude: 'Worried about you', values: ['family', 'keeping your word'], valuesKnown: ['family', 'keeping your word'],
+    // Two years older than Aren (21 when the coast's stories begin), and as tall.
     look: 'your height, your eyes, wax on her apron and a pencil behind one ear',
+    born: bornAt(23, 'lise'), height: 175, build: 'sturdy', temperament: ['proud', 'stubborn'],
     card: 'Two years older, practical, sharp-tongued with you and nobody else. Keeps a candle shop on the second quay and your room above it.',
     teaches: ['spark', 'hearthwarm'], // a chandler's two tricks
   }),
@@ -133,6 +148,7 @@ const people: Record<string, Person> = Object.fromEntries([
     id: 'hask', name: 'Oren Hask', short: 'Hask', role: 'Guildmaster, Couriers’ Guild', hue: 'hask', tier: 'major', placeId: 'hask_office', kind: 'mentorship',
     bond: 44, attitude: 'Expects results', values: ['reliability', 'discretion'], valuesKnown: ['reliability', 'discretion'], aliases: ['Guildmaster Hask', 'the Guildmaster'],
     look: 'grey, thin, an old windcaller’s pin on a black coat',
+    born: bornAt(62, 'hask'), height: 176, build: 'thin', temperament: ['demanding', 'reserved'],
     card: 'Grey, exact, sparing with praise. Gave you the letter and told you to ask no questions. A windcaller in his day, and still the best the Guild has.',
     teaches: ['featherstep', 'whisper', 'gale_push', 'windcallers_ear', 'long_step'],
     secret: 'He knows who sent the letter and is afraid of what happens if it is not delivered.',
@@ -141,12 +157,15 @@ const people: Record<string, Person> = Object.fromEntries([
   person({
     id: 'dace', name: 'Dace', short: 'Dace', role: 'Courier, Ferrymen’s Company', hue: 'dace', placeId: 'brinehold', kind: 'rivalry',
     bond: 22, attitude: 'Grudging respect', grievance: 'You took the Brinehold contract from under him.', values: ['winning fairly'], valuesKnown: [],
+    // Aren's age, 21 when the coast's stories begin.
     look: 'your age, a Ferrymen’s red sash, boots too clean for the road',
+    born: bornAt(21, 'dace'), height: 178, build: 'athletic', temperament: ['cocky', 'competitive'],
     card: 'Your age, better dressed, always arrives first and says so. Works for the rival company.',
   }),
   person({
     id: 'sela', name: 'Sela of the Old Mill', short: 'Sela', role: 'Lens-maker, Tobin’s master', hue: 'sela', placeId: 'old_mill', met: false, aliases: ['Sela', 'Tobin’s master'],
     look: 'small, white-haired, a jeweller’s loupe on a chain',
+    born: bornAt(71, 'sela'), height: 152, build: 'slight', temperament: ['private', 'exacting'],
     attitude: 'Unknown', card: 'A lens-maker who works late and sees nobody without an introduction. Tobin is in awe of her. She folds light as other people fold cloth.',
     teaches: ['glimmer', 'dusk_eyes', 'lantern_veil', 'false_image', 'cleanse', 'daybreak'],
     secret: 'The cracked lens was ground to read the hidden layer in a wax seal.',
@@ -325,6 +344,8 @@ export function glassRoadSeed(): StorySeed {
       },
       destiny: 2, destinyMax: 3, xp: 14, xpEarned: 35, silver: 34, purse: { mark: 34, copper: 12 },
       look: 'a courier’s oilskin satchel, salt-white boots, a sunburnt nose',
+      // 21: Lise is two years older, Dace his age.
+      born: bornAt(21, HERO_KEY), height: 175, build: 'wiry',
       items: [
         { id: 'letter', name: 'The sealed letter', kind: 'quest', text: 'Closed with the baron’s seal, or a copy of it. For the Glass Road waystation.', qty: 1 },
         { id: 'blade', name: 'Short blade', kind: 'gear', text: 'Your weapon in a fight.', qty: 1 },
@@ -380,8 +401,10 @@ const TO_A_STRANGER: Record<string, Partial<Person>> = {
   knifeman: { attitude: 'Watchful' },
   cudgel: { attitude: 'Watchful' },
   wardens: { attitude: 'Watchful' },
+  // Lise is Aren's height and Dace his age: beside a stranger neither is true, so their words here say neither.
   lise: {
     role: 'Chandler on the second quay', kind: 'friendship', attitude: 'Busy',
+    look: 'dark-eyed, wax on her apron and a pencil behind one ear',
     card: 'Practical, sharp-tongued, generous once she has made up her mind about someone. Keeps a candle shop on the second quay under a sign of three candles, and lets the room above it.',
   },
   hask: {
@@ -389,7 +412,11 @@ const TO_A_STRANGER: Record<string, Partial<Person>> = {
     card: 'Grey, exact, sparing with praise. Runs the Couriers’ Guild in Port Varn and is always short of couriers he can trust. A windcaller in his day, and still the best the Guild has.',
     secret: 'He is holding a sealed letter for the Glass Road waystation that he dares not give to anyone the baron’s people would know, and he knows who wrote it.',
   },
-  dace: { attitude: 'Sizing you up' },
+  dace: {
+    attitude: 'Sizing you up',
+    look: 'a Ferrymen’s red sash, boots too clean for the road',
+    card: 'Better dressed than any courier needs to be, always arrives first and says so. Works for the rival company.',
+  },
   sela: { secret: 'The cracked lens Tobin carries was ground to read the hidden layer in a wax seal.' },
 };
 

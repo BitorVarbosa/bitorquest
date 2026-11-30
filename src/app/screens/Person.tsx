@@ -5,8 +5,9 @@ import { Fragment, useState } from 'react';
 import { STAGES, stageIndex, stageName, toNextStage } from '../../engine';
 import { factsAbout, knowledgeOf } from '../../game/cards';
 import { FactList } from '../components/Tools';
-import { DescribeFields, describedOf } from '../components/Companions';
-import type { Described } from '../../game/creation';
+import { BodyLine, DescribeFields } from '../components/Companions';
+import { bodyOf, kindShown, temperamentOf } from '../../game/details';
+import { describeProblem, described, heightProblem, personForm, temperamentSentence, waitProblem, type DescribeForm } from '../describing';
 import { PARTY, canJoin } from '../../game/whereabouts';
 import { FACTS_MAX, type Session } from '../../game/session';
 import type { GameEvent, Person, Story } from '../../game/types';
@@ -22,7 +23,7 @@ import './person.css';
 
 type BondEvent = GameEvent & { bond: NonNullable<GameEvent['bond']> };
 
-/** The kind of a bond, as the data names it; drawn with t(KIND[p.kind]). */
+/** The kind of a bond, as the data names it; drawn with t(KIND[kind]), the kind as it may be shown (kindShown in game/details.ts). */
 export const KIND: Record<Person['kind'], string> = {
   friendship: m('friendship'), romance: m('romance'), mentorship: m('mentorship'), rivalry: m('rivalry'), kinship: m('kinship'),
 };
@@ -106,13 +107,36 @@ const historyHref = (id: string): string => href(`person/${encodeURIComponent(id
 
 function Profile({ session, p }: { session: Session; p: Person }) {
   const story = session.story;
-  /** The player's words on how they look and who they are, while being written. */
-  const [describing, setDescribing] = useState<Described | null>(null);
+  /** The player's words on how they look and who they are, and their age, height, build and temperament, while being written. */
+  const [describing, setDescribing] = useState<DescribeForm | null>(null);
+  /** Why the words were not kept: the game refused them, or a picture that looks under 18 was refused for an adult. */
   const [problem, setProblem] = useState<string | null>(null);
+  /** What the game said of the words just kept (a love made younger than 18 is a friendship now), said here, where they were kept. */
+  const [told, setTold] = useState<string | null>(null);
   const today = story.clock.day;
   const where = whereabouts(story, p, session.scene.placeId);
   const named = isNamed(p);
   const known = p.met || where.present;
+  // A love is shown as a friendship for someone under 18, and in a story without romance, whatever is stored.
+  const kind = kindShown(story, p);
+  // Their age today, height and build: shown like their looks. The temperament, like their personality, once met.
+  const body = bodyOf(p, story);
+  const bodyKnown = body.age !== null || body.height !== null || body.build !== null;
+  const temper = p.met ? temperamentSentence(temperamentOf(p)) : '';
+  // While a turn is under way, or a failed one waits to be tried again or taken back (which would undo the
+  // words), or the story is open in another window, nothing is kept: the foot says which.
+  const waiting = session.busy || session.held;
+  const why = describing ? (waitProblem(session) ?? describeProblem(describing, body.age, p.short || p.name, p.count > 1)) : null;
+  const keep = () => {
+    if (!describing) return;
+    // Pressing Keep ends the typing, as a phone may not leave the field first: a height that cannot be read is said now, and nothing is kept.
+    if (heightProblem(describing.height)) { setDescribing({ ...describing, typingHeight: false }); return; }
+    const before = session.notice;
+    const refused = session.describePerson(p.id, described(describing));
+    if (refused) { setProblem(refused); return; }
+    setDescribing(null);
+    if (session.notice && session.notice !== before) { setTold(session.notice); session.clearNotice(); }
+  };
   const events = bondEventsOf(story, p.id);
   const top = mattered(events);
   const rest = events.length - top.length;
@@ -152,7 +176,7 @@ function Profile({ session, p }: { session: Session; p: Person }) {
             <h1>{p.name}{p.count > 1 && <span className="t-2 num"> × {p.count}</span>}</h1>
             <p>{p.role}</p>
             <div className="inline">
-              {named && (p.bond > 0 || p.kind !== 'friendship') && <span className="tag">{cap(t(KIND[p.kind]))}</span>}
+              {named && (p.bond > 0 || kind !== 'friendship') && <span className="tag">{cap(t(KIND[kind]))}</span>}
               {p.inParty ? <span className="tag">{t('In your party')}</span> : where.present && <span className="tag">{t('In this scene')}</span>}
             </div>
           </div>
@@ -278,24 +302,32 @@ function Profile({ session, p }: { session: Session; p: Person }) {
 
           {/* Side column: what is known */}
           <div className="stack">
-            {named && known && (p.look || p.appearance || p.card || p.inParty) && (
+            {named && known && (p.look || p.appearance || p.card || p.inParty || bodyKnown || temper) && (
               <section className="card">
                 <header className="card-h">
                   <h2 className="card-t">{t('Who {name} is', { name })}</h2>
-                  {p.met && <button type="button" className="ib" disabled={session.busy} onClick={() => { setProblem(null); setDescribing(describedOf(p)); }} aria-label={t('Describe {name} in your own words', { name })} title={t('Describe {name} in your own words', { name })}><Icon name="edit" size={18} /></button>}
+                  {p.met && <button type="button" className="ib" disabled={waiting} onClick={() => { setProblem(null); setTold(null); setDescribing(personForm(p, story)); }} aria-label={t('Describe {name} in your own words', { name })} title={t('Describe {name} in your own words', { name })}><Icon name="edit" size={18} /></button>}
                 </header>
+                {bodyKnown && <p className="looks"><BodyLine body={body} /></p>}
                 {(p.appearance || p.look) && <p className="looks"><span className="looks-k">{t('Appearance')}</span>{p.met && p.appearance ? p.appearance : p.look}</p>}
-                {p.card && <p className="looks"><span className="looks-k">{t('Personality')}</span>{p.card}</p>}
+                {(temper || p.card) && <p className="looks"><span className="looks-k">{t('Personality')}</span>{temper}{temper && p.card ? ' ' : ''}{p.card}</p>}
+                {told && <p className="help pf-told" role="status"><Icon name="info" size={14} /><span>{told}</span></p>}
                 <p className="help">{p.met ? t('As the narrator plays them. The pencil puts them in your own words, or describes their looks from a picture.') : t('As the narrator plays them. What they look like now changes when the story changes it for good.')}</p>
               </section>
             )}
             {describing && (
               <Modal title={t('Who {name} is', { name })} onClose={() => setDescribing(null)} foot={
-                <button type="button" className="btn btn-primary" onClick={() => { const why = session.describePerson(p.id, describing); if (why) setProblem(why); else setDescribing(null); }}><Icon name="check" size={18} />{t('Keep these words')}</button>
+                // What keeps the words from being kept is said here, above the button, where it is seen whatever the dialog is scrolled to.
+                <div className="ds-foot">
+                  {(problem || why) && <p className="help t-err ds-why" role="alert">{problem ?? why}</p>}
+                  <button type="button" className="btn btn-primary" disabled={!!why} onClick={keep}><Icon name="check" size={18} />{t('Keep these words')}</button>
+                </div>
               }>
                 <p className="help">{t('The narrator plays {name} from these words from your next action on. Nothing is spent unless you put a picture into words.', { name })}</p>
-                <DescribeFields p={p} value={describing} onChange={setDescribing} language={story.settings.language === 'pt' ? 'pt' : 'en'} ledger={story.id} />
-                {problem && <p className="help t-err" role="alert">{problem}</p>}
+                <DescribeFields
+                  p={p} value={describing} kept={body.age} onChange={(d) => { setProblem(null); setDescribing(d); }} onRefused={setProblem}
+                  language={story.settings.language === 'pt' ? 'pt' : 'en'} ledger={story.id}
+                />
               </Modal>
             )}
             {named && known && (
@@ -487,5 +519,6 @@ export function PersonProfile({ id, view }: { id: string; view: 'profile' | 'his
       </StoryPage>
     );
   }
-  return view === 'history' && isNamed(p) ? <History session={session} p={p} /> : <Profile session={session} p={p} />;
+  // One profile's state (a description being written, what the game just said) is never carried over to the next person's.
+  return view === 'history' && isNamed(p) ? <History key={p.id} session={session} p={p} /> : <Profile key={p.id} session={session} p={p} />;
 }

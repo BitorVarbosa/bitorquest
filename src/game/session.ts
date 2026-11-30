@@ -21,7 +21,8 @@ import {
 import { listOf, m, tl, tln, type Lang } from '../i18n';
 import { Unusable } from './builder';
 import { describe, type Described } from './creation';
-import { APPEARANCE_MAX, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, relicsHere, teachableHere, whereLine, withinReach } from './cards';
+import { APPEARANCE_MAX, BUDGET, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, relicsHere, teachableHere, whereLine, withinReach } from './cards';
+import { HERO_KEY, ageEditProblem, ageOf, bodyOf, cleanAge, cleanBuild, cleanTemperament, heightLabel, isMinor, loveToFriendship, parseHeight, setDetails, temperamentOf, type DetailsHolder } from './details';
 import { BORROWED, XP_TO_LEARN_DISCIPLINE, borrowPower, hasNatureHeld, returnPowers, robPower, thiefIn, canAwakenDiscipline, canEat, canGet, canLearnDiscipline, canTakePower, disciplineArt, disciplineStage, disciplinesTaughtHere, dropRelics, eatRelic, giveBack, holdsDiscipline, powerFree, relicOf, setRelicAside, takeRelic, type CannotTakePower } from './arts';
 import { chapterEnds, chapterScenes, closeChapter, finalComes } from './chapters';
 import { applyExpansion, cleanExpansion } from './expand';
@@ -30,7 +31,7 @@ import { PARTY, applyFate, canJoin, joinParty, lapseSeeds, leaveParty, movePerso
 import { expandRequest, type ExpandOut } from './llm/architect';
 import { costOf, type Service } from './llm/models';
 import { PASSAGE_MIN_CHARS, firstPassageSoFar, parseReply, storyTextSoFar, type Flags, type StoryPart } from './llm/parse';
-import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, scribeRequest, transcriptChars, type ModelChoice } from './llm/requests';
+import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, scribeRequest, toldNext, transcriptChars, type ModelChoice } from './llm/requests';
 import type { EpilogueOut, RefereeOut, ScribeOut } from './llm/schemas';
 import { LlmError, type LlmErrorDetail, type LlmResponse, type MockHints, type Role, type Transport } from './llm/transport';
 import { applyUndo, undoOf } from './patch';
@@ -171,10 +172,76 @@ function openingLine(story: Story): string {
   const company = party.length ? ` why ${listOf(party, 'en')} ${party.length === 1 ? 'is' : 'are'} with ${you} and what they are to each other;` : '';
   return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: who ${you} is and the life they lead here (from YOU); where they are right now; why they are there today;${company} then what has just happened, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
 }
-/** What is said of someone now, as the parts the player can describe. */
-const describedNow = (p: Person): Described => ({ look: p.look ?? '', appearance: p.appearance ?? '', card: p.card });
+/**
+ * What is said of someone now, as the parts the player can describe: their words, and their age (today,
+ * or on day 1 for a world no story is played in yet), height, build and temperament as the game reads them.
+ */
+export function describedNow(p: Person, story?: { clock: { day: number } }): Described {
+  const body = bodyOf(p, story);
+  return { look: p.look ?? '', appearance: p.appearance ?? '', card: p.card, age: body.age, height: body.height, build: body.build ?? '', temperament: temperamentOf(p) };
+}
+
+/** The protagonist as the player describes them in play: how they look, and their age, height and build. No card and no temperament: the player plays the personality. */
+export type DescribedHero = Pick<Described, 'look' | 'appearance' | 'age' | 'height' | 'build'>;
+
+/** What is said of the protagonist now, as the parts the player can describe. */
+export function heroDescribedNow(story: Story): DescribedHero {
+  const me = story.protagonist;
+  const body = bodyOf(me, story);
+  return { look: me.look ?? '', appearance: me.appearance ?? '', age: body.age, height: body.height, build: body.build ?? '' };
+}
+
+/**
+ * How someone looks now, for the narrator, after the player changed it: the full description when that
+ * changed, else the few words. Empty when neither did. The player's words are in quotation marks, so
+ * that nothing in them reads as the engine's own clause ("On their card from now on: Age 25").
+ */
+function lookSaid(who: { look?: string; appearance?: string }, changed: readonly string[]): string {
+  return changed.includes('appearance') ? `Looks: “${who.appearance}”` : changed.includes('look') ? `Looks: “${who.look}”` : '';
+}
+
+/**
+ * The age, height, build and temperament the player changed, cleaned: a detail not given, or given as
+ * it already is, is not here, and nor is an age or a height given as a number that cannot be one (a
+ * screen should say so before it gets here; here, nothing is lost over it). An emptied one is here:
+ * null, '' or an empty list.
+ */
+type DetailsChange = { age?: number | null; height?: number | null; build?: string; temperament?: string[] };
+
+function detailsChanged(was: Partial<Described>, d: Partial<Described>): DetailsChange {
+  const out: DetailsChange = {};
+  if (d.age !== undefined) { const age = cleanAge(d.age); if ((age !== null || d.age === null) && age !== (was.age ?? null)) out.age = age; }
+  if (d.height !== undefined) { const height = parseHeight(d.height); if ((height !== null || d.height === null) && height !== (was.height ?? null)) out.height = height; }
+  if (d.build !== undefined) { const build = cleanBuild(d.build) ?? ''; if (build !== (was.build ?? '')) out.build = build; }
+  if (d.temperament !== undefined) { const words = cleanTemperament(d.temperament); if (words.join('\n') !== cleanTemperament(was.temperament).join('\n')) out.temperament = words; }
+  return out;
+}
+
+/**
+ * What changed of someone's age, height, build and temperament, for the narrator, in one short clause
+ * as the cards write them, said to replace what `where` says: "On their card from now on: Age 16;
+ * temperament: proud, aloof." The scene's packet is not written again until the next scene, and the
+ * narrator's instructions say that only such a line changes an age, a height or a build there. What was
+ * taken away is "left open": the game no longer sets it. Empty when nothing changed.
+ */
+function detailsSaid(story: Story, who: DetailsHolder, c: DetailsChange, where: 'On their card from now on' | 'On the YOU line from now on'): string {
+  const { age, height, build } = bodyOf(who, story);
+  const parts = [
+    'age' in c && age !== null ? `Age ${age}` : '',
+    'height' in c ? (height !== null ? heightLabel(height, 'en') : 'height left open') : '',
+    'build' in c ? (build ? `build: ${build}` : 'build left open') : '',
+    c.temperament ? (c.temperament.length ? `temperament: ${c.temperament.join(', ')}` : 'temperament left open') : '',
+  ].filter(Boolean);
+  return parts.length ? `${where}: ${parts.join('; ')}.` : '';
+}
 /** A line that begins with "//" or "((" is addressed to the narrator, not said in the story. */
 const OUT_OF_STORY = /^(?:\/\/+|\(\()\s*([\s\S]*?)\s*(?:\)\))?$/;
+/**
+ * An age at the head of a look, as the scribe is shown it or copies it: "16: ", "age 16: ", "age 16, ",
+ * "Age 16 - ", "Age 16. ", "Age: 16, ", "16, ", or "age 16" alone. Never "16-year-old", which is words,
+ * nor "1,62 m".
+ */
+const AGE_LEAD = /^\s*(?:age\s*:?\s*\d{1,4}\s*(?:[:,;.–—-]\s*|$)|\d{1,4}\s*(?::\s*|,\s+))/i;
 const ODDS_BAND = { story: 0.9, adventure: 0.65, brutal: 0.4 } as const;
 /** How far each tier of a power reaches, as the narrator is told it. The referee rates by the same scale (prompts.ts). */
 const REACH = ['', 'a small trick within arm’s length, for moments', 'one person or one room, for a scene', 'several people or a building', 'a crowd, a street, or something that lasts'] as const;
@@ -228,6 +295,16 @@ export class Session {
   get scene(): Scene { return currentScene(this.story); }
   get combat(): Combat | null { const c = this.scene.combat; return c && !c.over ? c : null; }
   get busy(): boolean { return this.phase !== 'idle'; }
+  /**
+   * The story is held where it stands, though nothing is being sent: a failed or declined turn (or
+   * question to the narrator) waits to be tried again or taken back, and taking it back, or trying a
+   * failed referee again, puts back the story as it was before that turn, so a change made meanwhile
+   * would be undone without a word; or the story is open in another window, which this one must not
+   * save over. A hold for the day's spending limit is not one: no turn was begun, so nothing is put back.
+   */
+  get held(): boolean {
+    return (!this.busy && (this.snapshot !== null || this.retaking !== null)) || this.blocker?.kind === 'elsewhere';
+  }
   get lastTurn(): Turn | null { const t = this.scene.turns; return t[t.length - 1] ?? null; }
   /** Passages of the latest turn not shown yet. While there are some, the input is replaced by Continue. */
   get unread(): number { const t = this.lastTurn; return t ? Math.max(0, t.groups.length - this.shown) : 0; }
@@ -633,8 +710,12 @@ export class Session {
     });
   }
 
-  /** Change a setting of this story. Settings that are part of the narrator's instructions apply from the next turn. */
+  /**
+   * Change a setting of this story. Settings that are part of the narrator's instructions apply from the
+   * next turn. Romance stays off while the protagonist is known to be under 18, whatever the screen asks.
+   */
   updateSettings(patch: Partial<StorySettings>): void {
+    if (patch.romance && isMinor(ageOf(this.story.protagonist, this.story))) patch = { ...patch, romance: false };
     Object.assign(this.story.settings, patch);
     // A story that no longer builds to an ending has no final chapter.
     if (patch.ending === 'endless') this.story.chapter.final = false;
@@ -819,15 +900,20 @@ export class Session {
     }
 
     const opening = scene.turns.length === 0;
-    // What changed between turns that the scene's packet does not say: told now, once. A scene that
-    // opens with this turn has a packet written after the change, and needs no telling.
-    // A power's line carries the power's id so that a newer one replaces it; the narrator is not shown the id.
-    if (story.tellNext?.length) { if (!opening) lines.unshift(...story.tellNext.map((l) => l.replace(/^power:[a-z0-9_]+: /, 'power: '))); delete story.tellNext; }
+    // What changed between turns that the scene's packet does not say: told now, once. Only a scene this
+    // very turn opened (a journey) has a packet written after the change, and needs no telling. A scene
+    // with no turns yet that was opened before (at the end of the last turn, by going back to its start,
+    // or as the story's first) has an older packet, which still says what was before the change.
+    // A power's line carries the power's id so that a newer one replaces it; the narrator is not shown the
+    // id (toldNext, which a question to the narrator before this turn is given too).
+    if (story.tellNext?.length) { if (!opening || scene === startedIn) lines.unshift(...toldNext(story)); delete story.tellNext; }
     if (opening && !lines.some((l) => l.startsWith('travel:'))) lines.unshift('new scene: set the place and who is there in two or three sentences before anything else.');
     hints.opening = opening;
     const s = story.protagonist.sheet;
     lines.push(`now: ${clockLabel(story.clock).replace(' · ', ', ')}. ${story.protagonist.name}: hit points ${s.hp}/${maxHp(s)}, energy ${s.energy}/${maxEnergy(s)}.`);
-    // What the narrator is shown as the player's line. Fixed once sent: it is replayed on every later turn of the scene.
+    // What the narrator is shown as the player's line. Fixed once sent: it is replayed on every later turn
+    // of the scene. It is kept as typed; the requests mark a typed line that begins as the engine's notes
+    // do (requests.ts typed).
     let userText = sp?.type === 'begin' ? '(The story begins.)' : toName ? `(to ${toName}) ${input.text}` : input.text;
     if (asked) {
       userText = `${toName ? `(to ${toName}) ` : ''}${asked.original} [The game asked: "${asked.question}" The player answered: ${input.text}]`;
@@ -1368,10 +1454,15 @@ export class Session {
         hints.moment = waiting.id;
       }
     }
-    // Cards for anyone or anything named that is not already in the packet, and memories the player reached for.
+    // Cards for anyone or anything named that the narrator has no card for yet, and memories the player
+    // reached for. A person has one when the scene's packet gave them one (someone past the packet's cards
+    // is only named under ALSO HERE), or an earlier turn of this scene sent it: each turn's engine note is
+    // sent again with every later turn of the scene. Someone not met yet is described in full, as the
+    // packet describes anyone met for the first time.
     const found = findMentions(story, input.clarifies ? `${input.clarifies.original} ${input.text}` : input.text, r.mentions);
-    const inScene = new Set(scene.cast);
-    for (const person of found.people.filter((x) => !inScene.has(x.id)).slice(0, 2)) lines.push(`card ${personCard(story, person)} ${whereLine(story, person)}`.trim());
+    const carded = new Set(scene.cast.filter((id) => story.world.people[id]).slice(0, BUDGET.peopleCards));
+    const sent = (id: string): boolean => scene.turns.some((t) => t.engineNote.includes(`\ncard [${id}] `));
+    for (const person of found.people.filter((x) => !carded.has(x.id) && !sent(x.id)).slice(0, 2)) lines.push(`card ${personCard(story, person, undefined, !person.met)} ${whereLine(story, person)}`.trim());
     for (const place of found.places.filter((x) => x.id !== scene.placeId).slice(0, 2)) lines.push(`place [${place.id}] ${place.name}: ${clip(place.card, 220)}`);
     if (r.recall.length) for (const e of recall(story, r.recall, 3)) lines.push(`memory ${recallLine(story, e)}`);
     return null;
@@ -1629,22 +1720,76 @@ export class Session {
   }
 
   /**
-   * The player's own words on how someone looks and who they are, between turns: on their card from
-   * now on, and told to the narrator at the next action. Empty words leave a part as it was.
+   * The player's own words on how someone looks and who they are, and their age, height, build and
+   * temperament, between turns: on their card from now on, and told to the narrator at the next action,
+   * only what changed. Empty words leave a part as it was; an emptied height, build or temperament is
+   * taken away. An age changes only as ageEditProblem allows: when it may not, nothing is changed and the
+   * reason is returned. Someone made younger than 18 is nobody's love from then on, and the player is told.
+   * Not while a turn is under way or `held`: giving up a failed turn would quietly undo the change.
    */
   describePerson(id: string, d: Described): string | null {
     const l = this.lang;
-    if (this.busy) return tl(l, 'Wait for the turn to finish.');
+    if (this.busy || this.held) return tl(l, 'Wait for the turn to finish.');
     const p = this.person(id);
     if (!p) return tl(l, 'There is nobody by that name in this story.');
-    const was = describedNow(p);
+    const story = this.story;
+    const was = describedNow(p, story);
     const changed = (['look', 'appearance', 'card'] as const).filter((k) => d[k].trim() && d[k].trim() !== was[k].trim());
-    if (!changed.length) return null;
+    // A group has no age, height, build or temperament: whatever is given for one is not kept.
+    const details = p.count > 1 ? {} : detailsChanged(was, d);
+    const problem = 'age' in details ? ageEditProblem(was.age ?? null, details.age ?? null, 'play', 'person') : null;
+    if (problem) return tl(l, problem);
+    if (!changed.length && !Object.keys(details).length) return null;
     this.between(() => {
-      describe(p, d);
-      const looks = changed.includes('look') || changed.includes('appearance') ? ` Looks: ${p.appearance || p.look}` : '';
-      const who = changed.includes('card') ? ` Who they are: ${p.card}` : '';
-      this.story.tellNext = [...(this.story.tellNext ?? []), `described (${p.name}): the player put how they see ${p.name} into their own words; keep to it from now on.${looks}${who}`];
+      const love = p.kind === 'romance';
+      describe(p, { look: d.look, appearance: d.appearance, card: d.card, ...details }, story.clock.day);
+      const friends = love && p.kind !== 'romance';
+      const words = changed.length ? `the player put how they see ${p.name} into their own words; keep to it from now on.` : '';
+      const looks = lookSaid(p, changed);
+      // In quotation marks, as the player's own words: see lookSaid.
+      const who = changed.includes('card') ? `Who they are: “${p.card}”` : '';
+      const said = [words, detailsSaid(story, p, details, 'On their card from now on'), friends ? 'Their bond is friendship from now on.' : '', looks, who].filter(Boolean).join(' ');
+      story.tellNext = [...(story.tellNext ?? []), `described (${p.name}): ${said}`];
+      if (friends) this.notice = tl(l, '{name} is under 18: your bond is friendship from now on.', { name: p.name });
+    });
+    return null;
+  }
+
+  /**
+   * The player's own words on how the protagonist looks, and their age, height and build, between turns:
+   * on the YOU line from the next scene, and told to the narrator at the next action, only what changed.
+   * The same rules as for anyone else (an age under 18 is never raised, a known one never taken away);
+   * a protagonist made younger than 18 has no romance in their story from then on, and nobody in it is a
+   * love. Returns why the age may not be changed, and then changes nothing; otherwise null. Not while a
+   * turn is under way or `held`, as for anyone else.
+   */
+  describeHero(d: DescribedHero): string | null {
+    const l = this.lang;
+    if (this.busy || this.held) return tl(l, 'Wait for the turn to finish.');
+    const story = this.story;
+    const me = story.protagonist;
+    const was = heroDescribedNow(story);
+    const changed = (['look', 'appearance'] as const).filter((k) => d[k].trim() && d[k].trim() !== was[k].trim());
+    const details = detailsChanged(was, { age: d.age, height: d.height, build: d.build });
+    const problem = 'age' in details ? ageEditProblem(was.age ?? null, details.age ?? null, 'play', 'hero') : null;
+    if (problem) return tl(l, problem);
+    if (!changed.length && !Object.keys(details).length) return null;
+    this.between(() => {
+      if (changed.includes('look')) me.look = clip(d.look.trim(), LOOK_MAX);
+      if (changed.includes('appearance')) me.appearance = clip(d.appearance.trim(), APPEARANCE_MAX);
+      setDetails(me, details, story.clock.day, HERO_KEY);
+      // Made younger than 18: the story's romance is switched off, as when such a story begins, and every love in it is a friendship.
+      const minor = 'age' in details && isMinor(ageOf(me, story));
+      const romanceEnds = minor && story.settings.romance;
+      if (minor) {
+        story.settings.romance = false;
+        loveToFriendship(story.world, story.clock.day, true);
+      }
+      const words = changed.length ? `the player put how they see ${me.name} into their own words; keep to it from now on.` : '';
+      const looks = lookSaid(me, changed);
+      const said = [words, detailsSaid(story, me, details, 'On the YOU line from now on'), romanceEnds ? 'This story has no romance from now on.' : '', looks].filter(Boolean).join(' ');
+      story.tellNext = [...(story.tellNext ?? []), `described (${me.name}): ${said}`];
+      if (romanceEnds) this.notice = tl(l, 'This story has no romance from now on: {name} is under 18.', { name: me.name });
     });
     return null;
   }
@@ -1767,7 +1912,7 @@ export class Session {
     try {
       const res = await this.call('architect', () => this.deps.transport.send(expandRequest(story, placeId, this.deps.models())), usage);
       if (res.stop === 'max_tokens' || !res.parsed) throw new Unusable('No usable answer came back.');
-      const x = cleanExpansion(res.parsed as ExpandOut, story.world, placeId);
+      const x = cleanExpansion(res.parsed as ExpandOut, story.world, placeId, story.clock.day);
       applyExpansion(story.world, x);
       // Every copy a turn is measured against grows with it: the one before the turn, and the one before its telling.
       for (const key of ['snapshot', 'told'] as const) {
@@ -1861,12 +2006,20 @@ export class Session {
       const p = this.person(a.who);
       if (p && a.attitude) { p.attitude = clip(a.attitude, 28); p.attitudeWhy = clip(a.why, 80); }
     }
-    // How someone looks, changed for good in the scene (a scar, a lost hat): the look is replaced, and the change heads the full description.
+    // How someone looks, changed for good in the scene (a scar, a lost hat): the look is replaced, and the
+    // change heads the full description, with the day it came, in the story's language like the rest of it.
     for (const x of (out?.looks ?? []).slice(0, 3)) {
       const who = x.who === 'you' ? story.protagonist : this.person(x.who);
       if (!who || !x.look?.trim() || (x.who !== 'you' && !scene.cast.includes(x.who))) continue;
-      who.look = clip(x.look, LOOK_MAX);
-      if (x.change?.trim()) who.appearance = clip(`${cap(x.change.trim().replace(/[.\s]+$/, ''))} (since day ${story.clock.day}).${who.appearance ? ` ${who.appearance}` : ''}`, APPEARANCE_MAX);
+      // The scribe is shown each look after its age ("- [tobin] age 16: …", "- [tobin] age 16"). An age
+      // copied into a new look would stay in it after the birthday, so it is taken off; a look that was
+      // nothing but the age is not kept, and the look stays as it was.
+      const look = x.look.replace(AGE_LEAD, '').trim();
+      if (look) who.look = clip(look, LOOK_MAX);
+      if (x.change?.trim()) {
+        const since = tl(this.lang, '{change} (since day {day}).', { change: cap(x.change.trim().replace(/[.\s]+$/, '')), day: story.clock.day });
+        who.appearance = clip(`${since}${who.appearance ? ` ${who.appearance}` : ''}`, APPEARANCE_MAX);
+      }
     }
     // Who left this place to stay elsewhere, and who died, as the scribe read it in the scene. Only people who were in it, and never a companion.
     for (const c of (out?.people ?? []).slice(0, 4)) {
@@ -2372,6 +2525,9 @@ export class Session {
           }
         }
         startScene(story, follow.moveTo ?? scene.placeId);
+        // A power this turn gave or took back after its own telling would wait to be told at the next
+        // turn; the new scene's packet, written just now, already has it.
+        delete story.tellNext;
       }
       // What the turn changed, written backwards and kept with it: rewinding is made of these.
       // Changes made between turns before this one are cleared here, so that this record puts them

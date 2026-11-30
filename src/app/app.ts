@@ -6,6 +6,7 @@ import { storyBook } from '../game/book';
 import { BudgetReached, WorldBuilder, newDraft, type BuildInput, type WorldDraft } from '../game/builder';
 import { proposeCharacter, startSeed, type CharacterProposal, type Described } from '../game/creation';
 import { APPEARANCE_MAX, LOOK_MAX } from '../game/cards';
+import type { Details } from '../game/details';
 import type { DocState } from '../game/ingest';
 import { anthropicTransport, checkKey } from '../game/llm/anthropic';
 import { mockTransport } from '../game/llm/mock';
@@ -896,9 +897,10 @@ class App {
 
   /**
    * Start a story in a world with a character, and have the narrator open its first scene. Returns
-   * the session, or the reason the story could not be started.
+   * the session, or the reason the story could not be started (a story never starts without the
+   * protagonist's age: see startSeed).
    */
-  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & { look?: string; appearance?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[] } = {}): Session | { problem: string } {
+  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; companions?: Record<string, Described> }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[] } = {}): Session | { problem: string } {
     const template = this.template(worldId);
     if (!template) return { problem: t('That world is not in the library.') };
     try {
@@ -1089,8 +1091,8 @@ class App {
    * picture is sent and then forgotten: it is never kept on the device or anywhere else, only the words
    * that come back are. Throws BudgetReached at the daily limit, and the transport's error otherwise.
    */
-  /** A picture of a companion put into words, once, on the cheapest model: how they look at a glance, and in full. The picture is not kept. */
-  async describePicture(picture: { data: string; mediaType: 'image/jpeg' }, who: string, note: string, language: 'en' | 'pt', ledger = 'pictures'): Promise<{ look: string; appearance: string }> {
+  /** A picture of a companion put into words, once, on the cheapest model: how old they look in it (null when the answer gave no age), whether they look under 18 (by that age, or else by the answer's words), how they look at a glance, and in full. The picture is not kept. */
+  async describePicture(picture: { data: string; mediaType: 'image/jpeg' }, who: string, note: string, language: 'en' | 'pt', ledger = 'pictures'): Promise<{ age: number | null; young: boolean; look: string; appearance: string }> {
     if (this.budget.spentToday() >= this.budget.cap()) throw new BudgetReached();
     const models = this.models();
     const hints = { you: '', input: note, place: '', opening: false, outcome: null, checkLabel: null, cast: [], exits: [], abilities: [], attemptable: [], teachable: [], threads: [], fight: null, fightOver: null, moment: null, aside: false, clarified: false, movedTo: null, held: null, turn: 0, picture: { who, note } };

@@ -3,6 +3,7 @@
 // are on the profile.
 import { useState, type CSSProperties } from 'react';
 import { STAGES, stageName } from '../../engine';
+import { kindShown } from '../../game/details';
 import type { Session } from '../../game/session';
 import type { Person } from '../../game/types';
 import { m, t, tn } from '../../i18n';
@@ -42,6 +43,8 @@ function Card({ session, p, group }: { session: Session; p: Person; group: Group
   const story = session.story;
   const named = isNamed(p);
   const present = group === 'party' || group === 'here';
+  // A love is shown as a friendship for someone under 18, and in a story without romance, whatever is stored.
+  const kind = kindShown(story, p);
 
   // One line: why they feel as they do, what they do in a fight (party), where they are (when not here).
   const facts: string[] = [];
@@ -60,7 +63,7 @@ function Card({ session, p, group }: { session: Session; p: Person; group: Group
             {p.count > 1 && <span className="t-2 num">× {p.count}</span>}
             {named && p.pinned && <span className="pinned"><Icon name="star" size={12} fill />{t('Pinned')}</span>}
           </div>
-          <div className="person-role">{named && p.kind !== 'friendship' && <><span className="ppl-kind">{cap(t(KIND[p.kind]))}</span> · </>}{p.role}</div>
+          <div className="person-role">{named && kind !== 'friendship' && <><span className="ppl-kind">{cap(t(KIND[kind]))}</span> · </>}{p.role}</div>
         </div>
         <div className="bond">
           {!named ? (

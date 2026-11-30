@@ -95,9 +95,15 @@ export function startScene(story: Story, placeId: string, number?: number, opene
   const last = story.scenes[story.scenes.length - 1];
   const n = number ?? (last ? last.n + 1 : 1);
   const cast = castOf(story, placeId);
+  // Who is met here for the first time, worked out before they are marked as met: the packet describes them in full.
+  const firstMet = new Set<string>();
   for (const id of cast) {
     const p = story.world.people[id];
-    if (p && p.count === 1 && p.tier !== 'extra') { p.met = true; delete p.unknown; }
+    if (p && p.count === 1 && p.tier !== 'extra') {
+      if (!p.met) firstMet.add(id);
+      p.met = true;
+      delete p.unknown;
+    }
   }
   const scene: Scene = {
     id: `s${n}`,
@@ -114,7 +120,7 @@ export function startScene(story: Story, placeId: string, number?: number, opene
     stats: { testsPassed: 0, threadAdvanced: false, fightsWon: 0, inDanger: false },
     ...(openedBy !== undefined ? { openedBy } : {}),
   };
-  scene.packet = buildPacket(story, scene);
+  scene.packet = buildPacket(story, scene, firstMet);
   story.scenes.push(scene);
   return scene;
 }

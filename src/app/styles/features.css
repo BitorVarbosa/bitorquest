@@ -65,8 +65,31 @@
 .purse-n{font-variant-numeric:tabular-nums;color:var(--c-gold)}
 
 /* ---------- Looks ---------- */
-.looks{margin:0;color:var(--c-text);line-height:1.5}
+/* A long word the player typed (a temperament, a name in a description) wraps instead of pushing the page wider. */
+.looks{margin:0;color:var(--c-text);line-height:1.5;overflow-wrap:anywhere}
 .looks-k{display:block;font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--c-text-3);margin-bottom:2px}
+
+/* ---------- Age, height and build ---------- */
+/* "16 years old · 1.62 m · slight": each part stays whole, and a line breaks only after a dot. */
+.body-line span{white-space:nowrap}
+/* One row of three short fields: the age and the height narrow, the build takes the rest, and goes under
+   them, whole, where a phone is too narrow for all three. */
+.ds-row{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.ds-row>.f{min-width:0}
+.ds-age{flex:0 0 64px}
+.ds-height{flex:0 0 96px}
+.ds-build{flex:1 1 150px}
+.ds-row .input{padding:0 10px}
+.ds-row .input-row .input{padding-right:2px}
+.ds-row .input::placeholder{font-size:var(--fs-sm)}
+.ds-unit{flex:none;padding-right:10px;font-size:var(--fs-sm);color:var(--c-text-3)}
+.describe textarea.ds-temper{min-height:0}
+/* A dialog's foot that says, above its button, what keeps it from being pressed. */
+.ds-foot{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.ds-why{flex:1 0 100%;margin:0;text-wrap:pretty}
+/* What the game said of words just kept, where they were kept. */
+.pf-told,.chr-told{display:flex;align-items:flex-start;gap:6px}
+.pf-told .i,.chr-told .i{flex:none;margin-top:2px;color:var(--c-accent-text)}
 
 /* ---------- Reference pictures: read once, then gone ---------- */
 .pic-btn{min-height:38px;font-size:var(--fs-sm)}

@@ -15,6 +15,7 @@
 import { GIFT_IN_PLAY, cleanArts, cleanGift } from '../engine';
 import { t } from '../i18n';
 import { buildPacket } from './cards';
+import { tidyDetails } from './details';
 import { putAwayScenes } from './story';
 import type { SceneArchive, Story } from './types';
 
@@ -152,6 +153,12 @@ export function upgrade(raw: unknown): Loaded {
       const arts = cleanArts(sheet.arts);
       if (arts) sheet.arts = arts; else delete sheet.arts;
     }
+    // Ages, heights, builds and temperaments are held to their shapes before anything reads them, and
+    // refused nowhere. A temperament that is a list is left as it is: an undo record kept with an
+    // earlier turn may point into it, and the readers filter it.
+    const people = isObject(story.world) && isObject(story.world.people) ? Object.values(story.world.people) : [];
+    for (const p of people) if (isObject(p)) tidyDetails(p, 'keep');
+    if (isObject(story.protagonist)) tidyDetails(story.protagonist as unknown as Record<string, unknown>, 'keep');
     const wrong = checkStory(story);
     if (wrong) throw new SaveError('damaged', t('This story cannot be opened: {reason}.', { reason: wrong }));
     // Whatever version it came from: finished scenes belong in storage, and only the last two stay in memory.

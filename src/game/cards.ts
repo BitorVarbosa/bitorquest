@@ -5,6 +5,7 @@
 // maximum length, and older material only ever arrives as a short summary.
 import { ABILITIES, OWN_POWER, PATHS, POWERS_MAX, SCHOOLS, abilitiesOf, clockLabel, commandOf, maxEnergy, maxHp, powerById, powersOf, schoolsOf, stageName, storyTraits, type Ability, type Clock, type HeldPower } from '../engine';
 import { CHAPTERS_SENT, chaptersForPacket } from './chapters';
+import { BUILD_MAX, TEMPERAMENT_MAX, TEMPERAMENT_WORD_MAX, ageOf, bodyOf, heightLabel, kindShown, temperamentOf, type DetailsHolder } from './details';
 import { hasMoney, purseWords } from './money';
 import { RELICS_MAX, neighbours } from './world';
 import type { Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story } from './types';
@@ -33,8 +34,10 @@ export const BUDGET = {
   personParty: 460,
   personNamed: 300,
   personCrowd: 130,
-  /** At most this many people get a card; the rest are listed by name. */
+  /** At most this many people get a card; the rest are listed by name, with their age when it is known. */
   peopleCards: 8,
+  /** The line that lists them (ALSO HERE): whole entries only, and a count of whoever does not fit. */
+  alsoHere: 400,
   knowledgeLine: 110,
   threads: 4,
   thread: 200,
@@ -54,6 +57,13 @@ export const BUDGET = {
   /** How someone looks at a glance (every scene), and in full (the scene they are first met in). */
   look: 100,
   appearance: 340,
+  /**
+   * Age, height and build ("Age 16 · 1.62 m · slight."), on every card and the YOU line; and temperament
+   * ("Temperament: proud, aloof, quick to laugh."), on every person's card. Each is as long as the longest
+   * the cleaners in details.ts let through, so neither is ever cut.
+   */
+  body: 'Age 1000 · 5.00 m · '.length + BUILD_MAX + 1,
+  temperament: 'Temperament: '.length + TEMPERAMENT_MAX * TEMPERAMENT_WORD_MAX + (TEMPERAMENT_MAX - 1) * 2 + 1,
   /** What the player kept as true about a person or a place, and about the story as a whole. */
   facts: 240,
   storyFacts: 400,
@@ -253,9 +263,10 @@ const KNOWS: Record<Knowing, string> = { there: 'Knows', told: 'Was told', heard
 /** Whether the moment that is waiting with someone is the one in which they ask for help with what they want: the bond has become Close, and they have not asked before. */
 export const asksIn = (p: Person): boolean => !!p.pendingMoment && p.bond >= 60 && !!p.wish?.trim() && !p.quest;
 
-export function bondLine(p: Person): string {
+/** How someone stands with the protagonist, for their card. The kind is the one that may be shown (a love is a friendship for anyone under 18, and in a story with no romance). */
+export function bondLine(story: Story, p: Person): string {
   if (p.bond <= 0) return `no bond; ${p.attitude.toLowerCase()}`;
-  return `${p.kind}, ${stageName(p.bond)} (${p.bond}/100); ${p.attitude.toLowerCase()}`;
+  return `${kindShown(story, p)}, ${stageName(p.bond)} (${p.bond}/100); ${p.attitude.toLowerCase()}`;
 }
 
 /** What the player kept as true about someone or something ("" for the story as a whole), newest first. */
@@ -269,10 +280,47 @@ function factsLine(story: Story, about: string, lead: string, budget: number, ma
   return facts.length ? clip(`${lead} ${facts.map((f) => f.text.replace(/[.\s]+$/, '')).join('; ')}.`, budget) : '';
 }
 
+/** The words a card gives for how someone looks: in full when `full` and there is a full description, else at a glance. Empty when nothing is said. */
+function looksText(who: { look?: string; appearance?: string }, full: boolean): string {
+  return full && who.appearance?.trim() ? clip(who.appearance, BUDGET.appearance) : who.look?.trim() ? clip(who.look, BUDGET.look) : '';
+}
+
 /** How someone looks, for a card: in full when `full` and there is a full description, else at a glance. Empty when nothing is said. */
 export function looksLine(who: { look?: string; appearance?: string }, full: boolean): string {
-  const text = full && who.appearance?.trim() ? clip(who.appearance, BUDGET.appearance) : who.look?.trim() ? clip(who.look, BUDGET.look) : '';
+  const text = looksText(who, full);
   return text ? `Looks: ${text.replace(/[.\s]+$/, '')}.` : '';
+}
+
+/**
+ * Whether a text already says these words, as whole words, whatever their case ("lean" is not in
+ * "clean-shaven"). Written without a lookbehind, which older Safari cannot read.
+ */
+function says(text: string, words: string): boolean {
+  const quoted = words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${quoted}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/**
+ * Age, height and build for a card, "Age 16 · 1.62 m · slight.", with only what is known; empty when
+ * nothing is. The game sets them (details.ts), so they are a segment of their own that nothing else on
+ * the card can cut, and a story kept before they existed gets no segment at all. The build is left out
+ * when `looks`, the words the card gives for how they look, already say it; a build with nothing before
+ * it is labelled ("Build: slight."), since one word alone could be read as part of the line next to it.
+ * Heights are in metres with a decimal point, whatever the story's language, like every other word a
+ * card gives the narrator.
+ */
+export function bodyLine(story: Story, who: DetailsHolder, looks = ''): string {
+  const { age, height, build } = bodyOf(who, story);
+  const said = build && !says(looks, build) ? build : '';
+  const parts = [age !== null ? `Age ${age}` : '', height !== null ? heightLabel(height, 'en') : ''].filter(Boolean);
+  if (!parts.length) return said ? clip(`Build: ${said}.`, BUDGET.body) : '';
+  return clip(`${[...parts, said].filter(Boolean).join(' · ')}.`, BUDGET.body);
+}
+
+/** A person's temperament for their card, "Temperament: proud, aloof, quick to laugh.": the words anyone who knows them would use. Empty when none are known. */
+export function temperamentLine(p: Person): string {
+  const words = temperamentOf(p);
+  return words.length ? clip(`Temperament: ${words.join(', ')}.`, BUDGET.temperament) : '';
 }
 
 /**
@@ -284,7 +332,7 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   if (p.count > 1) return clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd);
   // Companions and the story's major people have more to them (goals, a secret): they get the larger card.
   const budget = p.inParty || p.tier === 'major' ? BUDGET.personParty : BUDGET.personNamed;
-  const head = `[${p.id}] ${p.name} — ${p.role}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
+  const head = `[${p.id}] ${p.name} — ${p.role}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(story, p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
   const parts = [head];
   if (p.values.length) parts.push(`Values ${p.values.join(', ')}.`);
   if (p.grievance) parts.push(`Open grievance: ${p.grievance}`);
@@ -302,8 +350,11 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   // What the person has in mind is added after the description has been cut to its budget, each
   // memory with a budget of its own: a long description must never cost the person their memories.
   const known = memoriesFor(story, p, scene).map((k) => `${KNOWS[k.how]}: ${clip(k.event.text, BUDGET.knowledgeLine)} (day ${k.event.clock.day})`);
-  // How they look, and what the player kept as true about them, each with a budget of its own for the same reason.
-  return [clip(parts.join(' '), budget), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
+  // Their temperament, their age, height and build, how they look, and what the player kept as true
+  // about them, each with a budget of its own for the same reason. Every card has them, a card for
+  // someone named in passing too: an age must reach the narrator wherever the person does.
+  const looks = looksText(p, full);
+  return [clip(parts.join(' '), budget), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
 }
 
 /** What the protagonist carries, for the narrator: things that matter to the story first, the rest after, and a count of what does not fit. */
@@ -325,8 +376,8 @@ function carryingLine(story: Story): string {
 
 /**
  * The protagonist as the narrator is told of them. `full`: the story's first scene, in which their full
- * appearance is told; after that a few words stand in for it. What they carry and their purse each have
- * a budget of their own, after the sheet.
+ * appearance is told; after that a few words stand in for it. Their age, height and build, what they
+ * carry and their purse each have a budget of their own, after the sheet.
  */
 export function protagonistCard(story: Story, full = false): string {
   const p = story.protagonist;
@@ -350,7 +401,7 @@ export function protagonistCard(story: Story, full = false): string {
   );
   // The purse, in the world's own money. A world without money says so once, in the narrator's contract.
   const purse = hasMoney(story.world) ? clip(`Purse ${purseWords(story)}.`, BUDGET.purse) : '';
-  return [sheet, looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
+  return [sheet, bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
 }
 
 /** Where a power the protagonist holds came from, for the narrator. */
@@ -474,8 +525,37 @@ export function frontLine(f: Front): string {
   return `IN MOTION ${f.name}. ${soFar}${next}`;
 }
 
-/** The first message of a scene's conversation. Built once when the scene starts and never changed. */
-export function buildPacket(story: Story, scene: { n: number; placeId: string; cast: string[] }): string {
+/**
+ * Everyone past the packet's cards, on one line: by id and name, a group with its number, and a single
+ * person with their age when it is known ("[sela] Sela of the Old Mill (Age 15)"), since an age must
+ * reach the narrator wherever the person does. At most BUDGET.alsoHere characters, of whole entries only,
+ * so that an age is never cut off its name; whoever does not fit is counted. A story kept before ages
+ * existed gets the line it had whenever that fits.
+ */
+function alsoHereLine(story: Story, rest: Person[]): string {
+  const entries = rest.map((p) => {
+    const age = ageOf(p, story);
+    return `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''}${age !== null ? ` (Age ${age})` : ''}`;
+  });
+  const whole = `ALSO HERE ${entries.join(', ')}`;
+  if (whole.length <= BUDGET.alsoHere) return whole;
+  const shown: string[] = [];
+  let used = 'ALSO HERE '.length;
+  for (const [i, entry] of entries.entries()) {
+    // Room is kept for the count of whoever would come after this one.
+    if (used + entry.length + 2 + `and ${entries.length - i - 1} more`.length > BUDGET.alsoHere) { shown.push(`and ${entries.length - i} more`); break; }
+    shown.push(entry);
+    used += entry.length + 2;
+  }
+  return `ALSO HERE ${shown.join(', ')}`;
+}
+
+/**
+ * The first message of a scene's conversation. Built once when the scene starts and never changed.
+ * `firstMet`: the people of the cast being met for the first time in this scene. The scene marks them as
+ * met before its packet is built, so they are named here, and are described in full.
+ */
+export function buildPacket(story: Story, scene: { n: number; placeId: string; cast: string[] }, firstMet: ReadonlySet<string> = new Set()): string {
   const w = story.world;
   const place = w.places[scene.placeId];
   if (!place) throw new Error(`unknown place ${scene.placeId}`);
@@ -500,9 +580,9 @@ export function buildPacket(story: Story, scene: { n: number; placeId: string; c
   if (cast.length) {
     lines.push('PEOPLE HERE');
     // Someone met for the first time is described in full; after that a few words stand in for it.
-    for (const p of cast.slice(0, BUDGET.peopleCards)) lines.push(personCard(story, p, scene, !p.met || scene.n === 1));
+    for (const p of cast.slice(0, BUDGET.peopleCards)) lines.push(personCard(story, p, scene, firstMet.has(p.id) || !p.met || scene.n === 1));
     const rest = cast.slice(BUDGET.peopleCards);
-    if (rest.length) lines.push(`ALSO HERE ${rest.map((p) => `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''}`).join(', ')}`);
+    if (rest.length) lines.push(alsoHereLine(story, rest));
   } else {
     lines.push('PEOPLE HERE nobody else');
   }
@@ -573,8 +653,8 @@ export function endingLine(story: Story): string {
 
 /** The largest a packet can get, in characters: the sum of every budget above. Checked by the playtest. */
 export const PACKET_MAX_CHARS =
-  200 + 120 + BUDGET.place + BUDGET.facts + 2 + 160 + BUDGET.exits + BUDGET.you + BUDGET.appearance + 9 + BUDGET.carrying + 1 + BUDGET.purse + 1 + BUDGET.power + 1 + (POWERS_MAX - 1) * (BUDGET.powerMore + 1) +
-  BUDGET.peopleCards * (BUDGET.personParty + BUDGET.appearance + 9 + BUDGET.facts + 2 + 3 * (BUDGET.knowledgeLine + 28)) + 400 +
+  200 + 120 + BUDGET.place + BUDGET.facts + 2 + 160 + BUDGET.exits + BUDGET.you + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.carrying + 1 + BUDGET.purse + 1 + BUDGET.power + 1 + (POWERS_MAX - 1) * (BUDGET.powerMore + 1) +
+  BUDGET.peopleCards * (BUDGET.personParty + BUDGET.temperament + 1 + BUDGET.body + 1 + BUDGET.appearance + 9 + BUDGET.facts + 2 + 3 * (BUDGET.knowledgeLine + 28)) + 'PEOPLE HERE\n'.length + BUDGET.alsoHere + 1 +
   BUDGET.storyFacts + 1 + BUDGET.contest + 1 + BUDGET.ending + 1 +
   BUDGET.threads * BUDGET.thread + 2 * BUDGET.due +
   WORLD_SENT.seeds * (BUDGET.seed + 1) + WORLD_SENT.fronts * (BUDGET.front + 1) + WORLD_SENT.talk * (BUDGET.talk + 1) + RELICS_MAX * (BUDGET.relic + 1) +

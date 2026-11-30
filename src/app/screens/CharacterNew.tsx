@@ -16,8 +16,9 @@ import { STARTING_DRESSINGS, type CharacterProposal } from '../../game/creation'
 import { APPEARANCE_MAX, LOOK_MAX } from '../../game/cards';
 import { amountLabel, currenciesOf, startingIn } from '../../game/money';
 import { ENDING_DEFAULT, EndingChoice } from '../components/Ending';
-import { StartingCompanions } from '../components/Companions';
-import type { Described } from '../../game/creation';
+import { BodyFields, BodyLine, StartingCompanions } from '../components/Companions';
+import { ageOf, isMinor } from '../../game/details';
+import { ageProblem, bodyForm, bodyWords, describeProblem, described, heightProblem, heroProblem, typedBody, type BodyForm, type DescribeForm } from '../describing';
 import { modelInfo } from '../../game/llm/models';
 import type { WorldTemplate } from '../../game/types';
 import { DESTINY_BY_STYLE, creationRules } from '../../game/world';
@@ -95,8 +96,10 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   /** How the character looks: at a glance, and in full. Proposed with the sheet, or changed by the player. */
   const [look, setLook] = useState('');
   const [appearance, setAppearance] = useState('');
+  /** Their age, height and build, as typed. Proposed with the sheet; a story cannot begin without the age. */
+  const [body, setBody] = useState<BodyForm>({ age: '', height: '', build: '' });
   /** The companions who start at the character's side, as the player described them (only those changed). */
-  const [companions, setCompanions] = useState<Record<string, Described>>({});
+  const [companions, setCompanions] = useState<Record<string, DescribeForm>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [adding, setAdding] = useState<TraitKind | null>(null);
   /** The trait just added that still needs its particulars: its field takes the cursor. */
@@ -119,6 +122,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
       setCarrying(p.carrying);
       setLook(p.look);
       setAppearance(p.appearance);
+      setBody(bodyForm({ age: p.age, height: p.height, build: p.build || null }));
       setView('proposed');
     } catch (err) {
       if (ticket.current !== mine) return;
@@ -235,7 +239,19 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const editing = view === 'edit';
   const set = (fn: (d: CharacterDraft) => void) => { setProblem(null); setDraft((old) => { if (!old) return old; const next = structuredClone(old); fn(next); return next; }); };
   const over = c.left < 0;
-  const blocked = c.problems[0]?.area === 'points' ? t('{n} over the budget', { n: -c.left }) : c.problems[0]?.text ? t(c.problems[0].text) : null;
+  // Besides the sheet, before the story can begin: the protagonist's age (whether the story may have
+  // romance turns on it), a height that can be read, and anything typed for a companion that could not be kept as typed.
+  const heroWhy = heroProblem(body, null, 'creation');
+  const companionWhy = Object.entries(companions).map(([id, f]) => {
+    const p = template.world.people[id];
+    const why = p ? describeProblem(f, ageOf(p), p.short || p.name, p.count > 1) : null;
+    return p && why ? t('{name}: {problem}', { name: p.short || p.name, problem: why }) : null;
+  }).find((x) => x !== null) ?? null;
+  const ready = c.ok && !heroWhy && !companionWhy;
+  const blocked = (c.problems[0]?.area === 'points' ? t('{n} over the budget', { n: -c.left }) : c.problems[0]?.text ? t(c.problems[0].text) : null) ?? heroWhy ?? companionWhy;
+  // Their age as typed, and their height and build: shown with their looks when the proposal is read.
+  const typed = typedBody(body);
+  const underAge = typed.age !== null && isMinor(typed.age) && template.table.romance ? t('Under 18: this story will have no romance.') : null;
   const pointsProblem = c.problems.find((p) => p.area === 'points')?.text;
   const issues = (area: ProblemArea): ReactNode => c.problems.filter((p) => p.area === area).map((p, i) => <p key={i} className="help t-err" role="alert">{t(p.text)}</p>);
   const shown = draft.name.trim() || t('Unnamed');
@@ -270,9 +286,17 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const describeTrait = (kind: TraitKind, index: number, def: TraitDef, detail: string) => set((d) => { listOf(d, kind)[index] = detail.trim() ? `${def.name}: ${detail}` : def.name; });
 
   const begin = () => {
+    // Pressing Begin ends any typing, as a phone may not leave the field first: a height that cannot be
+    // read, the protagonist's or a companion's, is said now, and the story waits for it.
+    if (heightProblem(body.height) || Object.values(companions).some((f) => heightProblem(f.height))) {
+      setBody({ ...body, typingHeight: false });
+      setCompanions(Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, { ...f, typingHeight: false }])));
+      return;
+    }
     // A hero of an earlier story in this world, whose story has ended, is remembered in this one.
     const legend = a.nextLegend?.worldId === template.id ? a.nextLegend.text : null;
-    const got = a.startStory(template.id, { draft, carrying, look, appearance, companions }, { title: title.trim() || template.opening.title, settings: { style, ending: ending.ending, length: ending.length }, ...(legend ? { legends: [legend] } : {}) });
+    const words = Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, described(f)]));
+    const got = a.startStory(template.id, { draft, carrying, look, appearance, age: typed.age, height: typed.height, build: typed.build, companions: words }, { title: title.trim() || template.opening.title, settings: { style, ending: ending.ending, length: ending.length }, ...(legend ? { legends: [legend] } : {}) });
     if ('problem' in got) setProblem(got.problem); else { a.nextLegend = null; go('play'); }
   };
   const backToProposal = () => {
@@ -300,7 +324,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
             ? <button className="btn" type="button" onClick={backToProposal}>{t('Back to the proposal')}</button>
             : <button className="btn" type="button" onClick={() => { setName(draft.name); setView('ask'); }}>{t('Ask for a proposal')}</button>
           : <button className="btn" type="button" onClick={() => setView('edit')}><Icon name="edit" size={18} />{t('Edit')}</button>}
-        <button className="btn btn-primary" type="button" disabled={!c.ok} onClick={begin}>{t('Begin the story')}<Icon name="arrow" size={18} /></button>
+        <button className="btn btn-primary" type="button" disabled={!ready} onClick={begin}>{t('Begin the story')}<Icon name="arrow" size={18} /></button>
       </div>
     }>
       <div ref={page} className="cn-top" />
@@ -361,6 +385,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                   <input className="input" id="cn-look" type="text" value={look} maxLength={LOOK_MAX} autoComplete="off" onChange={(e) => setLook(e.target.value)} placeholder={t('For example: grey fedora, gold watch')} />
                   <p className="help">{t('The narrator keeps to this every scene.')}</p>
                 </div>
+                {/* Being made, the protagonist may be given any age; the story needs one to begin. */}
+                <BodyFields id="cn" value={body} onChange={(b) => { setProblem(null); setBody(b); }} ageWhy={ageProblem(body.age, null, 'creation', 'hero', true)} note={underAge} />
                 <div className="f">
                   <label className="label" htmlFor="cn-looks">{t('How you look')} <span className="t-2 cn-opt-label">{t('· optional')}</span></label>
                   <textarea className="input" id="cn-looks" rows={3} value={appearance} maxLength={APPEARANCE_MAX} onChange={(e) => setAppearance(e.target.value)} />
@@ -369,10 +395,14 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
               </div>
             </section>
           )}
-          {!editing && (look.trim() || appearance.trim()) && (
+          {!editing && (look.trim() || appearance.trim() || bodyWords(typed).length > 0) && (
             <section className="sec">
               <div className="sec-h"><h2>{t('How you look')}</h2></div>
-              <div className="card"><p className="looks">{appearance.trim() || look.trim()}</p></div>
+              <div className="card stack-s">
+                {bodyWords(typed).length > 0 && <p className="looks"><BodyLine body={typed} /></p>}
+                {(look.trim() || appearance.trim()) && <p className="looks">{appearance.trim() || look.trim()}</p>}
+                {underAge && <p className="help">{underAge}</p>}
+              </div>
             </section>
           )}
 

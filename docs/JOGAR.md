@@ -67,13 +67,15 @@ seu custa alguns centavos, uma vez só.
    estranho. Ninguém conhece você ainda.
 3. **Um mundo seu.** Descreva-o com as suas palavras (algumas linhas bastam, e pode ser tão longo quanto quiser), cite um cenário que o construtor de mundos já conheça, ou
    entregue ao aplicativo um documento seu (um arquivo de texto, Markdown ou PDF: as anotações da
-   sua campanha, um livro de cenário). Diga com quem você quer jogar e como a mesa deve funcionar
+   sua campanha, um livro de cenário). Diga quem você quer interpretar e como a mesa deve funcionar
    (quão mortal, com quais poderes, com ou sem romance), e escolha o português como língua da
    história. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
    preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Depois você cria
-   um personagem para ele: o construtor propõe uma ficha, as regras a conferem, e você pode mudar
-   qualquer parte. Se alguém começa a história ao seu lado, **Quem viaja com você** permite dizer
-   como é e quem é, com as suas palavras ou a partir de uma imagem (uma captura de tela serve: ela é
+   um personagem para ele: o construtor propõe uma ficha (com a sua idade, altura e físico), as
+   regras a conferem, e você pode mudar qualquer parte. A história não começa sem a idade do seu
+   personagem: se você começar com a ficha em branco, escreva-a. Se alguém começa a história ao seu
+   lado, **Quem viaja com você** permite dizer como é, a idade, a altura, o físico e o temperamento,
+   e quem é, com as suas palavras ou a partir de uma imagem (uma captura de tela serve: ela é
    descrita uma vez e não fica guardada). Dá para fazer o mesmo depois, no perfil, com o lápis. A
    história então abre com algumas linhas sobre quem você é, onde está e por quê, antes de tudo.
 
@@ -176,6 +178,71 @@ Amigável, De confiança, Próximo, Devotado.
   embora.
 - As pessoas se lembram do que você fez na frente delas, e do que lhes contaram. Um segredo está
   seguro com um amigo; quem não é seu amigo conta para quem estiver por perto.
+
+## Como as pessoas são
+
+Um perfil diz a idade, a altura e o físico de alguém, até onde se sabe, numa linha só
+("16 anos · 1,62 m · esguio"), acima da aparência. Depois que você conhece a pessoa, a
+personalidade dela começa pelo temperamento: até quatro palavras ou expressões curtas que quem a
+conhece usaria ("Orgulhoso, distante, ri fácil."). O construtor de mundos escreve tudo isso para as pessoas que
+cria.
+
+As idades são guardadas como números, não como palavras, e avançam com a história: um ano no tempo
+da história deixa todos um ano mais velhos, cada um no seu próprio aniversário. Os mortos ficam com a
+idade que tinham ao morrer. O narrador recebe a idade, a altura e o físico como fatos: nada que
+você guarde como verdade, nenhuma correção e nenhuma observação os muda. Numa história, só o lápis
+os muda.
+
+**O lápis.** No perfil de qualquer pessoa que você já conheceu, o lápis permite descrevê-la com as
+suas palavras: o que se vê dela de relance; a idade, a altura e o físico; a aparência completa
+(também a partir de uma imagem); quem ela é; e o temperamento. Escreva a altura em centímetros (162)
+ou em metros (1,62). Palavras deixadas em branco (a aparência, quem a pessoa é) não mudam aquela
+parte. Apagar a altura, o
+físico ou o temperamento remove essa parte, mas uma idade conhecida pode ser mudada, não apagada.
+Alguém a quem a história nunca deu uma idade pode receber uma aqui. Na tela Personagem, o lápis ao
+lado do seu nome faz o mesmo por você: a sua aparência, e a sua idade, altura e físico. Não a sua
+personalidade, que é você quem interpreta, nem a partir de uma imagem. O narrador segue as novas
+palavras a partir da sua próxima ação.
+
+**Menores de 18 anos.** Quando o jogo sabe a idade de alguém, estas regras valem em qualquer mundo,
+sejam quais forem os seus costumes, e em qualquer serviço:
+
+- Ninguém com menos de 18 anos é amor de ninguém: um vínculo assim é de amizade, e aparece como tal.
+- Se o seu personagem tem menos de 18 anos, a história não tem romance, e todo amor nela vira
+  amizade. Você é avisado disso antes de a história começar, e as configurações da história dizem
+  por quê. O mesmo acontece se depois você deixar o seu personagem com menos de 18 anos.
+- Uma idade abaixo de 18 anos não pode ser aumentada: ela avança com a história (voltar a história
+  para antes de uma mudança desfaz a mudança, como desfaz qualquer outra). Qualquer idade pode ser
+  diminuída. Se você der uma idade abaixo de 18 anos a quem não tinha nenhuma, ou baixar uma idade
+  para menos de 18, um aviso abaixo do campo Idade pede que você confira antes. Enquanto você cria
+  o seu personagem, a idade dele é escolha sua.
+- Uma imagem é julgada pela idade que a resposta diz que a pessoa aparenta: a idade dada na linha
+  da idade, sempre entendida da forma que dá menos idade ("uns 16" é 16, "18, talvez 16" é 16,
+  "ainda não tem 18" é 17), e qualquer número abaixo de 18 nessa linha, a não ser que esteja
+  contando coisas ("16, com tranças" conta como idade; "3 cicatrizes" não). Uma idade de 18 só vale
+  como a de um adulto quando escrita sem rodeios ("18", "Idade aparente: 18", "18-20"): "uns 18",
+  "18 ± 2", "18?" ou "18, segundo ela" podem ser de alguém com menos de 18, e também um 18 cujas
+  palavras chamem a pessoa de adolescente. Se nenhuma idade for lida, as palavras também contam: se
+  chamam a pessoa de criança ou adolescente, ou dão uma idade abaixo de 18 em anos ("de 16 anos").
+  Uma criança no colo de alguém, ou um filho adolescente, não é a pessoa. Uma imagem que parece
+  mostrar alguém com menos de 18 anos é recusada para quem tem 18 anos ou mais. Até outra imagem
+  substituir as palavras dela, ou você reescrever com as suas palavras a maior parte tanto do que se
+  vê da pessoa de relance quanto da aparência completa, sem chamá-la de criança ou adolescente,
+  essas palavras não podem ser guardadas com uma idade de 18 anos ou mais, e quem não tem idade
+  precisa receber uma antes. Quando a idade está em branco, a imagem a preenche com a idade
+  aparente, quando a resposta dá uma e a imagem não parece mostrar alguém com menos de 18 numa idade
+  de adulto, e você pode mudá-la.
+- O construtor de mundos não põe ninguém com menos de 18 anos num romance: um amor que ele escreve
+  vira amizade, a não ser que ele dê a idade da pessoa como 18 anos ou mais, sem rodeios (uma idade
+  incerta de 18 ou 19, como "uns 18" ou "19, mas pode ser mais nova", é tratada como desconhecida).
+  O narrador é avisado de que nada romântico ou sexual jamais envolve alguém com menos de 18 anos, ou
+  alguém que pareça ou seja descrito como criança ou adolescente, seja qual for a idade dada para
+  essa pessoa.
+
+Alguém de quem o jogo não sabe a idade, como todos numa história guardada antes de o jogo dar idade às
+pessoas, fica protegido apenas pelas instruções do narrador, pela regra do construtor de mundos e
+pela regra das imagens, até você dar uma idade a essa pessoa com o lápis; então estas regras passam
+a valer na hora, mas palavras guardadas antes não são conferidas de novo.
 
 ## O mundo segue
 

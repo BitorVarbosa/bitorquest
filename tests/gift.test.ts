@@ -733,7 +733,7 @@ describe('people with a power of their own', () => {
     expect(gifts.world.people.garrick!.teaches).toBeUndefined(); // nobody teaches a path here
     const focus = await demoTemplate();
     expect(Object.values(focus.world.people).some((p) => p.power)).toBe(false);
-    const story = newStory(startSeed(gifts, proposalFrom({} as CharacterOut, creationRules(gifts.world), 'Mako'), { id: 'cards', seed: 1 }), 0);
+    const story = newStory(startSeed(gifts, { ...proposalFrom({} as CharacterOut, creationRules(gifts.world), 'Mako'), age: 30 }, { id: 'cards', seed: 1 }), 0);
     const card = personCard(story, story.world.people.garrick!);
     expect(card).toContain('Power: Forge Hands (His hands glow like iron out of the fire, and burn what they close on.).');
     expect(card.indexOf('Power: Forge Hands')).toBeLessThan(card.indexOf('Huge forearms')); // before the description: a long one never costs it

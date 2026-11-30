@@ -1,5 +1,6 @@
 // Settings: for the whole app (the key, models, spending, look, prices, data) and for the story that is open.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ageOf, isMinor } from '../../game/details';
 import { estimateExpand } from '../../game/llm/architect';
 import { CACHE_WRITE_1H, CACHE_WRITE_5M, MODELS, PRICES_AS_OF, SERVICE_NAME, modelInfo, roleModels, serviceOf } from '../../game/llm/models';
 import { NARRATION_WORDS, PROSE } from '../../game/llm/prompts';
@@ -475,7 +476,13 @@ function StorySettingsTab() {
         {/* Tone and content */}
         <Section info={sec('tone')}>
           <div className="sets">
-            <Row label={t('Romance')} help={st.romance ? t('Welcome when you invite it. Each person decides for themselves whether they return it. Never with minors.') : t('This story has no romance.')}><Fixed>{st.romance ? t('On') : t('Off')}</Fixed></Row>
+            {/* A protagonist under 18 has no romance in their story, whatever the world's table said: the row says why it is off. */}
+            <Row
+              label={t('Romance')}
+              help={st.romance ? t('Welcome when you invite it. Each person decides for themselves whether they return it. Never with anyone under 18.')
+                : isMinor(ageOf(story.protagonist, story)) ? t('This story has no romance: {name} is under 18.', { name: story.protagonist.name })
+                  : t('This story has no romance.')}
+            ><Fixed>{st.romance ? t('On') : t('Off')}</Fixed></Row>
             <Row label={t('Violence')} help={t(VIOLENCE[st.violence])}><Fixed>{t(cap(st.violence))}</Fixed></Row>
             <Row label={t('Leave out')} help={st.leaveOut.trim() ? t('The narrator steers around: {text}.', { text: st.leaveOut.trim() }) : t('Nothing is listed. The narrator steers around whatever is.')}><Fixed>{st.leaveOut.trim() ? t('Listed') : t('Nothing')}</Fixed></Row>
           </div>

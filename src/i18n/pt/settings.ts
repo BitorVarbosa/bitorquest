@@ -214,7 +214,7 @@ export default {
   'under a cent': 'menos de um centavo',
   'Switched off, the narrator makes do with the one line and nothing is kept.': 'Desligado, o narrador se vira com a linha única e nada é guardado.',
   'Romance': 'Romance',
-  'Welcome when you invite it. Each person decides for themselves whether they return it. Never with minors.': 'Bem-vindo quando você o convida. Cada pessoa decide por si se retribui. Nunca com menores.',
+  'Welcome when you invite it. Each person decides for themselves whether they return it. Never with anyone under 18.': 'Bem-vindo quando você o convida. Cada pessoa decide por si se retribui. Nunca com ninguém menor de 18 anos.',
   'This story has no romance.': 'Esta história não tem romance.',
   'Violence': 'Violência',
   'Leave out': 'Deixar de fora',

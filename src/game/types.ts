@@ -176,6 +176,23 @@ export interface Person {
   look?: string;
   /** How they look in full, a few sentences: sent the first time the protagonist meets them, then `look` stands in for it. */
   appearance?: string;
+  /**
+   * The story day they were born on, usually long before day 1: their age is worked out from it and the
+   * clock (details.ts), so it grows with the story and never drifts. One person only: a group has none.
+   * Absent in anything kept before this, and whenever it is not known. Written by the world builder or
+   * a place filled in, and changed only by the player; never by a model in play.
+   */
+  born?: number;
+  /** How tall they are, in whole centimetres. One person only; absent in anything kept before this. Written by the world builder, changed only by the player. */
+  height?: number;
+  /** Their build, in a word or two ("slight", "broad-shouldered"). One person only; absent in anything kept before this. Written by the world builder, changed only by the player. */
+  build?: string;
+  /**
+   * Up to four words or short phrases anyone who knows them would use ("proud", "quick to laugh"). One
+   * person only; absent in anything kept before this. A model is told never to put a secret here; the
+   * player may write whatever they like. Written by the world builder, changed only by the player.
+   */
+  temperament?: string[];
 }
 
 /** How much one coin of a currency is worth: tiny (a meal costs hundreds), small, common (a meal costs a couple), large, great. */
@@ -433,6 +450,14 @@ export interface Protagonist {
   /** How they look at a glance, and in full: as for a person. The player plays their personality. */
   look?: string;
   appearance?: string;
+  /**
+   * The story day they were born on, their height in whole centimetres and their build, as for a person
+   * (their birthday is counted from details.HERO_KEY). No temperament: the player plays it. Absent in a
+   * story kept before this. Set when the story starts; changed only by the player.
+   */
+  born?: number;
+  height?: number;
+  build?: string;
   /** Abilities the protagonist has a source for and has not learned yet: shown by someone, or worked out by trying. */
   found?: Found[];
   /** In a world of gifts: new uses of their own power that worked once and can be kept as moves. The newest last; three at most. */

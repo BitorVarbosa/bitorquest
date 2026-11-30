@@ -5,6 +5,7 @@
 // start in them. The model never writes a number the rules depend on: it says a person is "able" in
 // a fight, and the numbers for "able" are here.
 import { ABILITIES, EFFECT_KINDS, GIFT_KINDS_MAX, PATHS, PLAIN_ANCESTRY, POWERS_MODES, abilitiesOf, checkAncestry, fightEffect, type CombatEffect, type CreationRules, type Path, type TableStyle } from '../engine';
+import { HEIGHT_MAX_CM, HEIGHT_MIN_CM, TEMPERAMENT_MAX, cleanBuild, cleanTemperament, parseHeight } from './details';
 import type { FightStats, PersonPower, World } from './types';
 
 /** At most this many disciplines, and items of power, in a world of gifts. */
@@ -230,6 +231,12 @@ export function checkWorld(world: World): string[] {
     if (!(p.count >= 1)) out.push(`${p.name} has no number`);
     if (p.bond < 0 || p.bond > 100) out.push(`${p.name} has a bond outside 0 to 100`);
     for (const id of p.teaches ?? []) if (!ABILITIES[id]) out.push(`${p.name} teaches "${id}", which is not an ability the game knows`);
+    // Age, height, build and temperament (details.ts): one person's, each in the shape its cleaner leaves it in.
+    if (p.count > 1 && (p.born !== undefined || p.height !== undefined || p.build !== undefined || p.temperament !== undefined)) out.push(`${p.name} are a group, and a group has no age, height, build or temperament`);
+    if (p.born !== undefined && !Number.isInteger(p.born)) out.push(`the birth day of ${p.name} is not a whole number`);
+    if (p.height !== undefined && parseHeight(p.height) !== p.height) out.push(`the height of ${p.name} is not a whole number of centimetres from ${HEIGHT_MIN_CM} to ${HEIGHT_MAX_CM}`);
+    if (p.build !== undefined && cleanBuild(p.build) !== p.build) out.push(`the build of ${p.name} is not a word or two`);
+    if (p.temperament !== undefined && (!Array.isArray(p.temperament) || !p.temperament.length || cleanTemperament(p.temperament).join('\n') !== p.temperament.join('\n'))) out.push(`the temperament of ${p.name} is not a list of up to ${TEMPERAMENT_MAX} short words`);
     if (p.power) {
       if (world.rules.powers !== 'gift') out.push(`${p.name} has a power of their own in a world that has none`);
       if (p.count > 1) out.push(`${p.name} are a group, and a group has no power of its own`);

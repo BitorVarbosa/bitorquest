@@ -60,7 +60,12 @@ describe('a narrator request', () => {
     const sys = (req.params.system as { text: string }[]).map((b) => b.text).join('');
     const tokens = approxTokens(sys);
     expect(tokens).toBeGreaterThan(512); // below this the current models do not cache at all
-    expect(tokens).toBeLessThan(2500);
+    // Measured at 2,568 once the rule on ages and on anyone under 18 was added (2026-11-20), at 2,575
+    // once it named the engine's "described" line as the one thing that changes an age (2026-11-29), and
+    // at 2,585 once it said that line never makes anyone under 18 older (2026-11-30). That rule is a
+    // safety rule that every story needs, and these instructions are cached for an hour, so the cap moved
+    // up from 2,500 to fit it with a small margin rather than lose words elsewhere.
+    expect(tokens).toBeLessThan(2600);
   });
 
   it('turns thinking off the way each model accepts', async () => {

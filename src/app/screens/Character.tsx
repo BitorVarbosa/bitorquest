@@ -8,10 +8,14 @@ import {
   type Ability, type Attribute, type GiftKind, type Found, type HeldPower, type Path, type RaiseBlocked, type Sheet, type SkillName, type TestResult, type TraitKind, type Worked,
 } from '../../engine';
 import { XP_TO_LEARN_DISCIPLINE, canAwakenDiscipline, canEat, canLearnDiscipline, canSetAside, hasNatureHeld, holdsDiscipline, relicOf } from '../../game/arts';
+import { APPEARANCE_MAX, LOOK_MAX } from '../../game/cards';
+import { bodyOf, isMinor } from '../../game/details';
 import type { Session } from '../../game/session';
 import { hasMoney, moneyOf, purseOf } from '../../game/money';
 import type { Item, Story } from '../../game/types';
 import { useApp } from '../app';
+import { BodyFields, BodyLine } from '../components/Companions';
+import { ageProblem, heightProblem, heroDescribed, heroForm, heroProblem, loweringNote, typedAge, waitProblem, type HeroForm } from '../describing';
 import { GiftCard, GiftFields, MoveCard, fightLine, toggleKind } from '../components/Gift';
 import type { IconName } from '../icons';
 import { href } from '../router';
@@ -889,11 +893,68 @@ function SpendDialog({ session, onClose }: { session: Session; onClose: () => vo
   );
 }
 
+/**
+ * The protagonist in the player's own words, between turns: how they look, and their age, height and
+ * build. No picture (a picture is for companions only) and no personality: the player plays that.
+ */
+function DescribeYou({ session, onClose, onTold }: { session: Session; onClose: () => void; onTold: (said: string) => void }) {
+  const story = session.story;
+  const me = story.protagonist;
+  const [value, setValue] = useState<HeroForm>(() => heroForm(story));
+  const [problem, setProblem] = useState<string | null>(null);
+  const kept = bodyOf(me, story).age;
+  // While a turn is under way, or a failed one waits to be tried again or taken back (which would undo the
+  // words), or the story is open in another window, nothing is kept: the foot says which.
+  const why = waitProblem(session) ?? heroProblem(value, kept, 'play');
+  const age = typedAge(value.age) ?? null;
+  // Made younger than 18, the protagonist's story has no romance from then on; and an age under 18,
+  // once lowered, is never raised again. Both are said before the words are kept.
+  const note = [
+    age !== null && isMinor(age) && story.settings.romance ? t('Under 18: this story will have no romance.') : '',
+    loweringNote(value.age, kept, 'play', 'hero') ?? '',
+  ].filter(Boolean).join(' ') || null;
+  const change = (next: HeroForm) => { setProblem(null); setValue(next); };
+  const keep = () => {
+    // Pressing Keep ends the typing, as a phone may not leave the field first: a height that cannot be read is said now, and nothing is kept.
+    if (heightProblem(value.height)) { setValue({ ...value, typingHeight: false }); return; }
+    const before = session.notice;
+    const refused = session.describeHero(heroDescribed(value));
+    if (refused) { setProblem(refused); return; }
+    if (session.notice && session.notice !== before) { onTold(session.notice); session.clearNotice(); }
+    onClose();
+  };
+  return (
+    <Modal title={t('Who {name} is', { name: me.name })} onClose={onClose} foot={
+      <div className="ds-foot">
+        {(problem || why) && <p className="help t-err ds-why" role="alert">{problem ?? why}</p>}
+        <button type="button" className="btn btn-primary" disabled={!!why} onClick={keep}><Icon name="check" size={18} />{t('Keep these words')}</button>
+      </div>
+    }>
+      <p className="help">{t('The narrator describes you from these words from your next action on. Your personality is yours to play.')}</p>
+      <div className="stack describe">
+        <div className="f">
+          <label className="label" htmlFor="chr-look">{t('At a glance')}</label>
+          <input className="input" id="chr-look" type="text" maxLength={LOOK_MAX} autoComplete="off" value={value.look} onChange={(e) => change({ ...value, look: e.target.value })} placeholder={t('For example: grey fedora, gold watch')} />
+          <p className="help">{t('The narrator keeps to this every scene.')}</p>
+        </div>
+        <BodyFields id="chr" value={value} onChange={(b) => change({ ...value, ...b })} ageWhy={ageProblem(value.age, kept, 'play', 'hero')} note={note} />
+        <div className="f">
+          <label className="label" htmlFor="chr-looks">{t('How you look')}</label>
+          <textarea className="input" id="chr-looks" rows={3} maxLength={APPEARANCE_MAX} value={value.appearance} onChange={(e) => change({ ...value, appearance: e.target.value })} />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function Character({ tab }: { tab: string }) {
   const a = useApp();
   const session = a.session;
   const [spend, setSpend] = useState(false);
   const [using, setUsing] = useState<string | null>(null);
+  const [describing, setDescribing] = useState(false);
+  /** What the game said of the words just kept (a story whose romance ended), said here, where they were kept. */
+  const [told, setTold] = useState<string | null>(null);
   if (!session) return null;
 
   const me = session.story.protagonist;
@@ -901,6 +962,9 @@ export function Character({ tab }: { tab: string }) {
   const current: TabId = tab === 'abilities' || tab === 'inventory' ? tab : 'sheet';
   const item = using ? me.items.find((i) => i.id === using) : undefined;
   const gems = Math.min(me.destinyMax, 8);
+  const body = bodyOf(me, session.story);
+  const bodyKnown = body.age !== null || body.height !== null || body.build !== null;
+  const looks = me.appearance || me.look;
 
   return (
     <StoryPage page="character" title={t('Character')}>
@@ -908,10 +972,16 @@ export function Character({ tab }: { tab: string }) {
         <header className="page-h">
           <div className="chr-id">
             <Avatar you={me.name} size="xl" />
-            <div>
-              <h1>{me.name}</h1>
+            <div className="grow">
+              {/* The pencil sits by the name, not beside the column: the words under the name keep the whole width. */}
+              <div className="chr-name">
+                <h1>{me.name}</h1>
+                <button type="button" className="ib chr-pen" disabled={session.busy || session.held} onClick={() => { setTold(null); setDescribing(true); }} aria-label={t('Describe {name} in your own words', { name: me.name })} title={t('Describe {name} in your own words', { name: me.name })}><Icon name="edit" size={18} /></button>
+              </div>
               <p>{cap(me.line)}</p>
-              {(me.appearance || me.look) && <p className="looks t-2">{me.appearance || me.look}</p>}
+              {/* Age, height and build go in front of the looks, not on a line of their own: this header is on every tab. */}
+              {(bodyKnown || looks) && <p className="looks t-2">{bodyKnown && <BodyLine body={body} />}{bodyKnown && looks ? '\u00a0· ' : ''}{looks}</p>}
+              {told && <p className="help chr-told" role="status"><Icon name="info" size={14} /><span>{told}</span></p>}
               <div className="inline chr-id-tags">
                 {me.ancestry && <span className="tag">{t(me.ancestry)}</span>}
                 {me.level && <span className="tag">{t(me.level)}</span>}
@@ -952,6 +1022,7 @@ export function Character({ tab }: { tab: string }) {
 
         {spend && <SpendDialog session={session} onClose={() => setSpend(false)} />}
         {item && <UseDialog session={session} item={item} onClose={() => setUsing(null)} />}
+        {describing && <DescribeYou session={session} onClose={() => setDescribing(false)} onTold={setTold} />}
       </div>
     </StoryPage>
   );

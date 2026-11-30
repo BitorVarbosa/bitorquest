@@ -91,7 +91,7 @@ export const ScribeOut = z.object({
     who: z.string().describe('A person id, or "you" for the protagonist.'),
     look: z.string().describe('How they look at a glance now, in at most twelve words.'),
     change: z.string().describe('What changed, a few words: "a scar across the left cheek", "lost the fedora".'),
-  })).describe('Almost always empty. Only when the transcript shows a lasting change to how someone looks (a wound that will scar, new clothes, a haircut, something lost or put on for good). Under LOOKS in the request is how they looked before.'),
+  })).describe('Almost always empty. Only when the transcript shows a lasting change to how someone looks (a wound that will scar, new clothes, a haircut, something lost or put on for good). Under LOOKS in the request is how they looked before. A look always fits the age given; never an age in years.'),
   chapter: z.object({
     summary: z.string().describe('The whole chapter in at most 70 words, past tense, addressed to the player as "you": what was done, what changed, what was promised or broken. It will never be rewritten.'),
     gist: z.string().describe('The chapter in one line of at most 18 words.'),

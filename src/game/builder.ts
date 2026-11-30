@@ -14,6 +14,7 @@ import { PATHS, isEffectKind, type PowerLevel, traitDef, traitDetail, ancestryCo
 import { m, t, tn } from '../i18n';
 import { cleanDisciplines, cleanRelics } from './arts';
 import { APPEARANCE_MAX, LOOK_MAX, clip } from './cards';
+import { cleanAge, cleanBuild, cleanTemperament, isMinor, parseHeight, setDetails } from './details';
 import { cleanMoney } from './money';
 import { clipNotes, digestRequest, docRead, estimateReading, noteRequest, notesAreEnough, type DocState } from './ingest';
 import {
@@ -286,21 +287,31 @@ function cleanPeople(raw: StepOut['people'], sk: StepOut['skeleton'], st: StepOu
   const ids = new Ids(places);
   let beside = 0;
   let strayed = 0;
+  let loves = 0;
   const people = (raw.people ?? []).filter((p) => typeof p?.name === 'string' && p.name.trim()).slice(0, 20).map((p) => {
     const where = String(p.place ?? '');
     if (!places.has(where)) strayed += 1;
     const withYou = !!p.travels_with_you && beside < input.table.companions;
     if (withYou) beside += 1;
+    const age = cleanAge(p.age);
+    const bond = BONDS.includes(p.bond) ? p.bond : 'friendship' as const;
+    // A love needs a known age of 18 or over, whatever the answer says: nobody under 18 is anyone's love,
+    // and an age left out or written so it cannot be read could be any age. What could grow with them is a
+    // friendship. Only a new answer is held to this: a world built before ages existed keeps its loves.
+    const unsureLove = bond === 'romance' && (age === null || isMinor(age));
+    if (unsureLove) loves += 1;
     return {
       id: ids.take(String(p.id ?? ''), p.name, 'person'), name: word(p.name, 40), short: word(p.short, 16, p.name.trim().split(/\s+/).slice(-1)[0]!.slice(0, 16)),
       role: word(p.role, 60, 'Someone of this place'), tier: p.tier === 'major' ? 'major' as const : 'recurring' as const,
       place: places.has(where) ? where : st.start_place,
+      // Kept in the answer's own terms, as the step is read back to the model: the age becomes a birth day only when the world is put together.
+      age, height_cm: parseHeight(p.height_cm), build: cleanBuild(p.build), temperament: cleanTemperament(p.temperament),
       card: word(p.card, 340, word(p.role, 340, word(p.name, 40))), secret: p.secret ? word(p.secret, 260) || null : null,
       look: word(p.look, LOOK_MAX), appearance: p.appearance ? word(p.appearance, APPEARANCE_MAX) || null : null,
       wish: p.wish ? word(p.wish, 160) || null : null,
       attitude: word(p.attitude, 24, 'Neutral'), why: p.why ? word(p.why, 80) || null : null,
       values: (Array.isArray(p.values) ? p.values : []).map((v) => word(v, 28)).filter(Boolean).slice(0, 4),
-      bond: BONDS.includes(p.bond) ? p.bond : 'friendship' as const,
+      bond: unsureLove ? 'friendship' as const : bond,
       fighter: FIGHTERS.includes(p.fighter) ? p.fighter : 'no' as const, fights_at_range: !!p.fights_at_range, travels_with_you: withYou,
       // Who practises a path, kept only in a world of paths and only when both words are ones the game knows.
       craft: input.table.powers === 'focus' && p.craft && (PATHS as readonly string[]).includes(p.craft.path) && p.craft.mastery in MASTERY ? { path: p.craft.path, mastery: p.craft.mastery } : null,
@@ -311,6 +322,7 @@ function cleanPeople(raw: StepOut['people'], sk: StepOut['skeleton'], st: StepOu
   });
   if (people.length < 3) throw new Unusable(m('Fewer than three people came back.'));
   if (strayed) notes.push(tn(strayed, '{n} person was placed somewhere that does not exist, and moved to where the story opens.', '{n} people were placed somewhere that does not exist, and moved to where the story opens.'));
+  if (loves) notes.push(tn(loves, '{n} person written as a love was not known to be 18 or over; they are a friend instead.', '{n} people written as loves were not known to be 18 or over; they are friends instead.'));
   const crowds = (raw.crowds ?? []).filter((c) => typeof c?.name === 'string' && c.name.trim()).slice(0, 6).map((c) => ({
     id: ids.take(String(c.id ?? ''), c.name, 'crowd'), name: word(c.name, 40), place: places.has(String(c.place)) ? String(c.place) : st.start_place,
     count: Math.round(clamp(c.count, 2, 20, 4)), card: word(c.card, 160, word(c.name, 40)), attitude: word(c.attitude, 24, 'Indifferent'),
@@ -432,7 +444,7 @@ export function assemble(draft: WorldDraft): World {
   const disciplines = table.powers === 'gift' ? cleanDisciplines(ru.disciplines ?? []) : [];
   const people: Record<string, Person> = {};
   pe.people.forEach((p, i) => {
-    people[p.id] = {
+    const person: Person = {
       id: p.id, name: p.name, short: p.short, role: p.role, hue: HUES[i % HUES.length]!, tier: p.tier, count: 1, card: p.card,
       ...(p.secret ? { secret: p.secret } : {}),
       // How they look (a draft kept by an earlier build says nothing of it).
@@ -449,6 +461,9 @@ export function assemble(draft: WorldDraft): World {
       // A discipline they practise (a draft kept by an earlier build has none).
       ...(table.powers === 'gift' && p.discipline && disciplines.some((d) => d.id === p.discipline) ? { trains: p.discipline } : {}),
     };
+    // Age, height, build and temperament (a draft kept by an earlier build has none): the age as a birth day, counted from day 1, where every story in the world begins.
+    setDetails(person, { age: p.age ?? null, height: p.height_cm ?? null, build: p.build ?? null, temperament: p.temperament ?? [] }, 1, p.id);
+    people[p.id] = person;
   });
   for (const c of pe.crowds) {
     people[c.id] = {

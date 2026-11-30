@@ -2,9 +2,10 @@
 // another take, letting time pass, and stories that end.
 import { describe, expect, it } from 'vitest';
 import { storyBook } from '../src/game/book';
-import { APPEARANCE_MAX, CARD_MAX, LOOK_MAX, PACKET_MAX_CHARS, buildPacket, personCard, protagonistCard } from '../src/game/cards';
+import { APPEARANCE_MAX, BUDGET, CARD_MAX, LOOK_MAX, PACKET_MAX_CHARS, buildPacket, personCard, protagonistCard } from '../src/game/cards';
 import { ENDING_CHAPTERS, finalComes } from '../src/game/chapters';
 import { proposalFrom, startSeed, startingCompanions } from '../src/game/creation';
+import { AGE_MAX, BUILD_MAX, HEIGHT_MAX_CM, HERO_KEY, TEMPERAMENT_WORD_MAX, bornFor } from '../src/game/details';
 import { pictureWords } from '../src/game/llm/requests';
 import type { CharacterOut } from '../src/game/llm/architect';
 import { mockArchitect } from '../src/game/llm/mockArchitect';
@@ -193,10 +194,22 @@ describe('things kept as true', () => {
   it('keeps the packet within its size with every card full', () => {
     const story = newStory(glassRoadSeed(), 0);
     for (const p of Object.values(story.world.people)) { p.appearance = 'x'.repeat(400); p.look = 'y'.repeat(200); }
+    // Age, height, build and temperament at the longest the cleaners let through, on every card and the YOU line.
+    const longest = { height: HEIGHT_MAX_CM, build: 'b'.repeat(BUILD_MAX) };
+    for (const p of Object.values(story.world.people)) Object.assign(p, longest, { born: bornFor(AGE_MAX, story.clock.day, p.id), temperament: ['s', 't', 'u', 'v'].map((c) => c.repeat(TEMPERAMENT_WORD_MAX)) });
+    Object.assign(story.protagonist, longest, { born: bornFor(AGE_MAX, story.clock.day, HERO_KEY) });
     for (const id of [...Object.keys(story.world.people), story.world.startPlace, '']) for (let i = 0; i < 4; i++) (story.facts ??= []).push({ id: `f${id}${i}`, about: id, text: 'z'.repeat(160), sceneId: 's1', day: 1 });
     story.contest = { label: 'q'.repeat(60), goal: 5, limit: 3, wins: 1, losses: 1, placeId: 'x', since: story.clock };
     story.chapter.final = true;
+    // Far more people than there are cards, each with a long name and an age: the line that lists those past the cards is at its longest.
+    for (let n = 0; n < 40; n++) story.world.people[`p${n}`] = { ...structuredClone(story.world.people.sela!), id: `p${n}`, name: 'n'.repeat(60), aliases: [] };
     const packet = buildPacket(story, { n: 1, placeId: 'lantern_market', cast: Object.keys(story.world.people) });
+    expect(packet.match(new RegExp(`Age 1000 · 5\\.00 m · b{${BUILD_MAX}}\\.`, 'g'))?.length).toBeGreaterThanOrEqual(4); // the YOU line and the cards
+    expect(packet).toContain(`Temperament: ${'s'.repeat(TEMPERAMENT_WORD_MAX)}, `);
+    const also = packet.split('\n').find((l) => l.startsWith('ALSO HERE '))!;
+    expect(also).toContain(' (Age 1000), ');
+    expect(also.length).toBeGreaterThan(BUDGET.alsoHere - 100);
+    expect(also.length).toBeLessThanOrEqual(BUDGET.alsoHere);
     expect(packet.length).toBeLessThanOrEqual(PACKET_MAX_CHARS);
   });
 });
@@ -405,15 +418,16 @@ describe('companions, as the player describes them', () => {
     await s.submit('I look around.');
     const told = text(h.requests.filter((r) => r.role === 'narrator').at(-1)!);
     expect(told).toContain('described (Mira)');
-    expect(told).toContain('Who they are: Dry, quick');
+    expect(told).toContain('Who they are: “Dry, quick');
     await s.submit('I wait a moment.');
     expect(text(h.requests.filter((r) => r.role === 'narrator').at(-1)!).match(/described \(Mira\)/g)?.length ?? 0).toBe(1);
     expect(s.describePerson('nobody', { look: 'x', appearance: '', card: '' })).toBe('There is nobody by that name in this story.');
   });
 
   it('turns the two lines of a picture’s answer into a look and a description, never cut mid-word', () => {
+    // An answer of the older shape has no line for the age: it has none, and is read as before.
     expect(pictureWords('Wide-brimmed fedora, charcoal suit\nA tall man in his forties. He wears a charcoal suit.', LOOK_MAX, APPEARANCE_MAX))
-      .toEqual({ look: 'Wide-brimmed fedora, charcoal suit', appearance: 'A tall man in his forties. He wears a charcoal suit.' });
+      .toEqual({ age: null, young: false, look: 'Wide-brimmed fedora, charcoal suit', appearance: 'A tall man in his forties. He wears a charcoal suit.' });
     const long = pictureWords(`At a glance: a fedora\nDescription: ${'He looks expensive. '.repeat(40)}`, LOOK_MAX, APPEARANCE_MAX);
     expect(long.look).toBe('a fedora');
     expect(long.appearance.length).toBeLessThanOrEqual(APPEARANCE_MAX);

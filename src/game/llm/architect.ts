@@ -24,7 +24,8 @@ export const BUILD_STEPS: { id: StepId; title: string; tokens: number }[] = [
   { id: 'rules', title: 'Rules for this world', tokens: 450 },
   { id: 'glossary', title: 'Names and glossary', tokens: 550 },
   { id: 'start', title: 'Starting area', tokens: 1400 },
-  { id: 'people', title: 'People', tokens: 2800 },
+  // About 26 tokens of it for each person's age, height, build and temperament.
+  { id: 'people', title: 'People', tokens: 3220 },
   { id: 'seeds', title: 'Story seeds', tokens: 1150 },
 ];
 
@@ -86,6 +87,22 @@ const power = z.object({
 }).nullable().describe('Only in a world where powers are personal: this person’s own power, if they have one. Null for everyone without one, and always null in any other world.');
 /** A discipline of the world that a person practises, where powers are personal and some are taught. */
 const discipline = id().nullable().describe('Only in a world with disciplines (see the rules): the id of the one this person practises, and could teach if it is taught. Null for most people, and always null in any other world.');
+// A person's age, height, build and temperament: asked for before their looks and card, which a model
+// writes after them and so writes to fit. Ranges are the cleaners' to hold (details.ts), never the
+// schema's: a minimum or a maximum here is moved into the description on Claude, and the answer is then
+// refused when it parses. A nullable number is written as type ["number","null"], not as an anyOf.
+const age = z.number().nullable().describe('Their age in whole years when the story begins; null only for a group or a being with no age.');
+// A place filled in during a story counts its people's ages from the day it is written (expand.ts), so
+// it asks for their age as it is then, not when the story began: a careful model would otherwise take
+// the years the story has run off everyone it writes.
+const ageNow = z.number().nullable().describe('Their age in whole years now, as the protagonist arrives; null only for a group or a being with no age.');
+const heightCm = z.number().nullable().describe('Their height in whole centimetres.');
+const build = z.string().nullable().describe('One or two words for their build: slight, wiry, broad-shouldered...');
+const temperament = z.array(z.string()).describe('Up to four words or short phrases anyone who knows them would use: proud, aloof, quick to laugh. Never a secret. Empty for a group.');
+/** The kind of bond, with the one rule that holds in every world. */
+const bondKind = z.enum(['friendship', 'romance', 'mentorship', 'rivalry', 'kinship']).describe('The kind of bond that could grow with them: romance only for someone 18 or over.');
+/** Said once in each request that writes people (not in every field): ages are numbers the game keeps, never words that go stale. */
+const NO_AGES_IN_TEXT = 'No ages in years in any text: age has its own field. For anyone under 18, say in their look whether they are a child or a teenager.';
 
 export const QuestionsOut = z.object({
   questions: z.array(z.object({
@@ -198,7 +215,8 @@ export const PeopleOut = z.object({
     role: z.string().describe('What they are, in a few words: "Guildmaster, Couriers’ Guild".'),
     tier: z.enum(['recurring', 'major']).describe('major: has goals and a secret and will matter for a long time. recurring: someone met again and again.'),
     place: id().describe('The id of the place where they are usually found.'),
-    card: z.string().describe('Two or three lines for the narrator: who they are, how they talk, what they want (their personality, not their looks).'),
+    age, height_cm: heightCm, build, temperament,
+    card: z.string().describe('Two or three lines for the narrator: who they are, what they want, how they talk; not their looks, age or temperament, which have fields of their own.'),
     look: z.string().describe('How they look at a glance, at most twelve words: "grey fedora, charcoal suit, gold watch".'),
     appearance: z.string().nullable().describe('Only for someone who starts at the protagonist’s side, or whose looks the player described: how they look, at most 50 words. Null for the rest.'),
     secret: z.string().nullable().describe('Something true about them that the protagonist does not know, or null.'),
@@ -206,7 +224,7 @@ export const PeopleOut = z.object({
     attitude: z.string().describe('How they feel about the protagonist at the start, in one or two words.'),
     why: z.string().nullable().describe('Why, in a few words, or null.'),
     values: z.array(z.string()).describe('Two or three things they care about, a word or two each.'),
-    bond: z.enum(['friendship', 'romance', 'mentorship', 'rivalry', 'kinship']).describe('The kind of bond that could grow with them.'),
+    bond: bondKind,
     fighter: z.enum(['no', 'weak', 'able', 'dangerous']).describe('How they would do in a fight.'),
     fights_at_range: z.boolean(),
     craft: z.object({
@@ -283,6 +301,10 @@ export const SeedsOut = z.object({
 
 export const CharacterOut = z.object({
   name: z.string(),
+  // Before the words about them, which are then written to fit. Nullable: a model that leaves one out still gives a usable proposal.
+  age: z.number().nullable().describe('Their age in whole years; 18 or over unless the premise makes them younger.'),
+  height_cm: heightCm,
+  build,
   line: z.string().describe('How the narrator would introduce them to a stranger: "a young courier of the Couriers’ Guild in Port Varn".'),
   look: z.string().describe('How they look at a glance, at most twelve words.'),
   appearance: z.string().describe('How they look, at most 50 words: build, face, hair, clothes, anything that marks them. From the premise, where it says; otherwise in keeping with it.'),
@@ -348,12 +370,13 @@ export const ExpandOut = z.object({
     role: z.string(),
     tier: z.enum(['recurring', 'major']),
     place: id().describe('The id of one of these places, or of the place being filled in when they are met on arrival.'),
-    card: z.string().describe('Two or three lines for the narrator: who they are, how they talk, what they want (their personality, not their looks).'),
+    age: ageNow, height_cm: heightCm, build, temperament,
+    card: z.string().describe('Two or three lines for the narrator: who they are, what they want, how they talk; not their looks, age or temperament, which have fields of their own.'),
     look: z.string().describe('How they look at a glance, at most twelve words.'),
     secret: z.string().nullable(),
     attitude: z.string().describe('How they take to a stranger, in one or two words.'),
     values: z.array(z.string()),
-    bond: z.enum(['friendship', 'romance', 'mentorship', 'rivalry', 'kinship']),
+    bond: bondKind,
     fighter: z.enum(['no', 'weak', 'able', 'dangerous']),
     fights_at_range: z.boolean(),
     craft: z.object({
@@ -401,7 +424,7 @@ What makes a world good to play in:
 - It is consistent. Use the ids and names already given, exactly. Refer only to places and people that exist.
 - It is the player's. Follow their description and their answers even where you would have chosen otherwise, and do not add what they asked to leave out.
 
-Ids are lower-case letters, digits and underscores. Never write game numbers (hit points, attributes, dice): describe, and the engine decides the numbers. Do not include real living people. Everyone in a romance is an adult.`;
+Ids are lower-case letters, digits and underscores. Never write game numbers (hit points, attributes, dice): describe, and the engine decides the numbers. Do not include real living people. Romance is only ever between people 18 or over, whatever the setting's customs: if the protagonist is to be under 18, nobody is written as a love of theirs or as drawn to them.`;
 
 const POWERS: Record<TableSettings['powers'], string> = {
   off: 'No powers: people get by on skill, gear and nerve.',
@@ -458,7 +481,7 @@ const INSTRUCTIONS: Record<StepId, (input: BuildInput) => string> = {
   rules: (input) => `STEP 3 OF 7: the rules for this world. Say how capable a starting character is and${input.table.powers === 'focus' ? ' how high a path may start,' : ''} what the ordinary people are called.${input.table.powers === 'gift' ? ' Powers here are personal; if the setting also has powers that many people share and train (a sense, a fighting art, an energy many practise), write up to four as disciplines, and mark any that cannot be taught. Otherwise the list of disciplines is empty.' : ''} Name the money of this world (or say it has none). If other peoples live here that a character could belong to, describe up to three, each as one to three traits from these lists (the number is what the trait costs or gives back; an ancestry may cost at most 3).\nAdvantages: ${traitNames('advantage')}.\nDrawbacks: ${traitNames('disadvantage')}.`,
   glossary: () => 'STEP 4 OF 7: what the narrator must always know. Write the short description of the world that will be in front of the narrator on every turn, and name the powers the protagonist will deal with.',
   start: () => 'STEP 5 OF 7: the starting area. Inside the place where the story begins, lay out eight to twelve places where the first sessions will be played, with the ways between them, and say where the first scene opens. A way that leads out of the starting place to another place on the map may be given too, by that place’s id.',
-  people: (input) => `STEP 6 OF 7: the people. Twelve to sixteen named people around the protagonist and the starting area, each in a place that exists, each wanting something. Name each one the way step 1 says the people of their place are named, no two alike. Their card is who they are and how they talk; how they look goes in "look" (and, for those at the protagonist's side or described by the player, in "appearance"): where the player described someone's looks, keep to it. Include people who could become friends, rivals${input.table.romance ? ', loves' : ''} and enemies.${input.table.powers === 'focus' ? ' Two or three of them practise a path and could teach it to someone they came to trust: abilities are learned from people.' : ''}${input.table.powers === 'gift' ? ' Powers here are personal: give a power of their own to those the setting would give one (as many or as few as it has), and fill "power" for each of them; the game puts it on their card, so do not repeat it there. If the world has disciplines, two or three people practise one: fill "discipline" with its id, including someone who could teach it to the protagonist one day.' : ''}${input.table.companions > 0 ? ` At most ${input.table.companions} may start at the protagonist’s side; it is fine if none does.` : ' Nobody starts at the protagonist’s side.'} Then up to five groups of unnamed people who fill the places.`,
+  people: (input) => `STEP 6 OF 7: the people. Twelve to sixteen named people around the protagonist and the starting area, each in a place that exists, each wanting something. Name each one the way step 1 says the people of their place are named, no two alike. Their card is who they are and how they talk; how they look goes in "look" (and, for those at the protagonist's side or described by the player, in "appearance"): where the player described someone's looks, keep to it. ${NO_AGES_IN_TEXT} Include people who could become friends, rivals${input.table.romance ? ', loves (18 or over)' : ''} and enemies.${input.table.powers === 'focus' ? ' Two or three of them practise a path and could teach it to someone they came to trust: abilities are learned from people.' : ''}${input.table.powers === 'gift' ? ' Powers here are personal: give a power of their own to those the setting would give one (as many or as few as it has), and fill "power" for each of them; the game puts it on their card, so do not repeat it there. If the world has disciplines, two or three people practise one: fill "discipline" with its id, including someone who could teach it to the protagonist one day.' : ''}${input.table.companions > 0 ? ` At most ${input.table.companions} may start at the protagonist’s side; it is fine if none does.` : ' Nobody starts at the protagonist’s side.'} Then up to five groups of unnamed people who fill the places.`,
   seeds: (input) => 'STEP 7 OF 7: how it begins. Title the first story and its first chapter, say what the protagonist is trying to do as it opens and how the first scene opens, and plant five to seven situations near the starting place for the story to find. The world goes on without the protagonist: for each situation say what people would say once it has ended with nobody stepping in, and where a situation or a stage of what is in motion takes a named person away, say who and where to.' + (input.table.powers === 'gift' ? ' Powers here are personal: also place up to two items of power where the story can find them, each bound up with one of these situations or carried by a named person. Most worlds are better with one or two than with none, and the player should have to earn them.' : ''),
 };
 
@@ -554,6 +577,7 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
     `- Drawbacks (points given back in brackets): ${traitNames('disadvantage')}.`,
     `- Ancestries: ${ancestries || '[plain] ordinary people'}.`,
     ...(powers ? [`- Abilities: ${abilities}.`] : []),
+    NO_AGES_IN_TEXT,
     'Spend every point. Make the character good at what the premise says they do, with drawbacks the story can use. The engine will correct anything that does not add up.',
   ].join('\n');
   return {
@@ -564,8 +588,8 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
   };
 }
 
-/** What filling in one place usually takes, in tokens: what is read and what is written. */
-const EXPAND_TOKENS = { read: 2200, written: 1300 };
+/** What filling in one place usually takes, in tokens: what is read and what is written (about 26 tokens of it for each person's age, height, build and temperament). */
+const EXPAND_TOKENS = { read: 2200, written: 1430 };
 
 /**
  * Fill in a sketched place: one request, made the first time a story goes there. It is told the world
@@ -605,7 +629,7 @@ export function expandRequest(story: Story, placeId: string, models: ModelChoice
     ...(w.names ? [`HOW PEOPLE ARE NAMED IN THIS WORLD: ${line(w.names, 900)}`] : []),
     `Names already used in this world (do not use them again): ${line(taken.join(', '), 900)}.`,
     '',
-    `FILL IT IN. Until now ${place.name} was one line on the map. Write what the narrator needs for the story to be played here: what it is like to arrive, four to six places inside it with the ways between them, three to five named people who live or work here and want something, up to two groups of unnamed people, and one or two situations waiting. Name the people ${w.names ? 'as HOW PEOPLE ARE NAMED says the people of this place are named' : 'the way the people of this world, and of this place in it, are named'}. People met on arrival are placed at [${place.id}] itself; the others in one of the places you make. Keep it consistent with the world and with what is in motion here. It is a place people live in, not a stage set for the protagonist.`,
+    `FILL IT IN. Until now ${place.name} was one line on the map. Write what the narrator needs for the story to be played here: what it is like to arrive, four to six places inside it with the ways between them, three to five named people who live or work here and want something, up to two groups of unnamed people, and one or two situations waiting. Name the people ${w.names ? 'as HOW PEOPLE ARE NAMED says the people of this place are named' : 'the way the people of this world, and of this place in it, are named'}. People met on arrival are placed at [${place.id}] itself; the others in one of the places you make. ${NO_AGES_IN_TEXT} Keep it consistent with the world and with what is in motion here. It is a place people live in, not a stage set for the protagonist.`,
     ...(w.rules.powers === 'gift' ? ['Powers in this world are personal: where the setting would give one of these people a power of their own, fill "power" for them; the game puts it on their card, so do not repeat it there.'] : []),
     // The world's disciplines, by id, for someone here who practises one.
     ...(w.rules.powers === 'gift' && w.disciplines?.length ? [`Disciplines of this world: ${w.disciplines.map((d) => `[${d.id}] ${d.name}`).join(', ')}. Fill "discipline" with the id for someone here who practises one; most people practise none.`] : []),

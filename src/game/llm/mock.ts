@@ -344,7 +344,8 @@ function mockAside(h: MockHints): string {
 }
 
 function mockScribe(h: MockHints, transcript: string): ScribeOut {
-  const typed = transcript.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2).trim());
+  // The player's lines, without the mark a request puts on one that begins like the engine's notes (requests.ts typed).
+  const typed = transcript.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2).replace(/^((?:\(to [^\n]*?\) )?)\(typed\) /, '$1').trim());
   const first = typed[0] ?? 'looked around';
   const witnesses = h.cast.filter((c) => c.count === 1).map((c) => c.id);
   const closes = /THIS SCENE ENDS CHAPTER (\d+)/.exec(transcript);
