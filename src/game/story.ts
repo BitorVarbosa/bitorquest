@@ -113,6 +113,8 @@ export function startScene(story: Story, placeId: string, number?: number, opene
     placeId,
     started: { ...story.clock },
     cast,
+    // As buildPacket cards them.
+    carded: cast.slice(0, BUDGET.peopleCards),
     packet: '',
     turns: [],
     summary: null,

@@ -453,6 +453,15 @@ export class Session {
     return !!v && !v.carried;
   }
 
+  /**
+   * Who the scene's packet gives a card, as kept when the scene started (Scene.carded). A scene saved before
+   * that was kept has it worked out from its cast as buildPacket does, less anyone who came in while it was played.
+   */
+  private packetCards(scene: Scene): string[] {
+    const ids = scene.carded ?? scene.cast.filter((id) => this.person(id) && !this.joinedHere(scene, id)).slice(0, BUDGET.peopleCards);
+    return ids.filter((id) => this.person(id));
+  }
+
   /** A person made for this scene for a speaker the world does not hold. Null for words that are nobody ("Voices"), and past a few in one scene. */
   private extraFor(scene: Scene, name: string): Person | null {
     const story = this.story;
@@ -1021,10 +1030,9 @@ export class Session {
     // Who is here as the turn begins. Someone gone before the narrator tells it (beaten in this turn's fight,
     // or left behind by its journey) may still have a word in the telling: theirs, and it moves nobody.
     const hereAtStart = castOf(story, startedIn.placeId);
-    // Who the scene's packet gives a card (the first people of its cast, as buildPacket does), taken before
-    // anything this turn changes the cast (a fight won takes the beaten out of it).
-    const packetCards = (sc: Scene): string[] => sc.cast.filter((x) => this.person(x)).slice(0, BUDGET.peopleCards);
-    const startCards = startedIn.turns.length === 0 ? packetCards(startedIn) : [];
+    // Who the scene's packet gives a card, taken before anything this turn changes the cast (a fight won takes
+    // the beaten out of it), for a scene saved before its cards were kept with it.
+    const startCards = startedIn.turns.length === 0 ? this.packetCards(startedIn) : [];
     const usage: UsageEntry[] = [];
     const asked = input.clarifies ?? null;
     // When the game asked what was meant, the log shows the first text with the answer under it.
@@ -1083,7 +1091,7 @@ export class Session {
     hints.opening = opening;
     // The scene's packet goes out with this request for the first time: whoever it gives a card has been
     // described in full if that was owed. (A scene this turn opened, a journey, has had no fight yet.)
-    if (opening) for (const id of scene === startedIn ? startCards : packetCards(scene)) delete this.person(id)!.cardOwed;
+    if (opening) for (const id of scene === startedIn ? startCards : this.packetCards(scene)) delete this.person(id)!.cardOwed;
     // Someone of the world who came into this scene because the telling had them speak (a visitor) had no
     // card in its packet: theirs now, once, whatever kind of turn this is (talk, a fight, a wait), so that
     // the narrator plays them as the world has them; in full when this was the first meeting.
@@ -1659,8 +1667,9 @@ export class Session {
     // sent again with every later turn of the scene. Someone not met yet is described in full, as the
     // packet describes anyone met for the first time.
     const found = findMentions(story, input.clarifies ? `${input.clarifies.original} ${input.text}` : input.text, r.mentions);
-    // The packet carded the scene's first people; someone who came in while it was played never had a card from it.
-    const carded = new Set(scene.cast.filter((id) => story.world.people[id] && !this.joinedHere(scene, id)).slice(0, BUDGET.peopleCards));
+    // The packet carded the scene's first people as they were when it started, whoever has left the cast since;
+    // someone who came in while it was played never had a card from it.
+    const carded = new Set(this.packetCards(scene));
     const sent = (id: string): boolean => scene.turns.some((t) => t.engineNote.includes(`\ncard [${id}] `));
     // People made for the scene have no card to give. Someone who came into this scene for the first time gets
     // the full one, with what they know chosen for meeting them here (as the visitor's card is); anyone else

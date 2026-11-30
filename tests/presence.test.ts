@@ -420,6 +420,38 @@ describe('who is here', () => {
     expect(await thinned(b)).toContain('burn scar');
   });
 
+  it('gives someone the packet only listed their card when named, after a fight took someone ahead of them out of the cast', async () => {
+    const h = harness();
+    const s = h.session;
+    const story = s.story;
+    const market = s.scene.placeId;
+    // A crowded market with Warden Kessa in it: Sela, never met, comes just past the packet's cards when the next scene opens.
+    addLocals(h, ['Abel', 'Bram', 'Cora', 'Dunn']);
+    Object.assign(story.world.people.sela!, { placeId: market, appearance: BURN });
+    const kessa = story.world.people.kessa!;
+    kessa.placeId = market;
+    kessa.fight = { ...kessa.fight!, hp: 1, armor: 0, skill: 0, fights: true };
+    h.narrator.push('The lamps are lit along the market.\n===\ntime: 30\nend: scene');
+    await s.submit('I wait.');
+    const n = s.scene.n;
+    expect(s.scene.cast.indexOf('sela')).toBe(8); // past the eight cards: under ALSO HERE
+    // Kessa, ahead of her in the cast, is beaten at once: Sela is now among the cast's first eight, still without a card.
+    story.rng = fixedDice(6);
+    h.referee.push({ ...REF, kind: 'fight', targets: ['kessa'] });
+    await s.submit('I attack Warden Kessa.');
+    expect([s.scene.n, s.scene.cast.indexOf('sela')]).toEqual([n, 7]);
+    // Named, she is given her card, in full (never described), once; someone the packet carded is not given theirs again.
+    await s.submit('I ask Sela what she wants, and Mira what she makes of her.');
+    expect(lastNote(h)).toContain('card [sela] ');
+    expect(lastNote(h)).toContain('burn scar');
+    expect(lastNote(h)).not.toContain('card [mira] ');
+    expect(story.world.people.sela!.cardOwed).toBeUndefined();
+    await s.submit('I ask Sela about the lens.');
+    expect(lastNote(h)).not.toContain('card [sela] ');
+    const sent = JSON.stringify(h.requests.filter((r) => r.role === 'narrator').at(-1)!.params);
+    expect(sent.split('card [sela] ').length - 1).toBe(1); // the first is still in front of the narrator
+  });
+
   it('lists someone made for the scene without empty parts', async () => {
     const h = harness();
     const s = h.session;

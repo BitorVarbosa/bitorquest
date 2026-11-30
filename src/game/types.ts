@@ -617,6 +617,12 @@ export interface Scene {
   /** Everyone present when the scene started (people ids), party first; then anyone who came in while it was played (see `visitors`). */
   cast: string[];
   /**
+   * Who the packet gives a card: the first people of the cast as it was when the scene started. Kept because
+   * the cast changes while the scene is played (a fight won takes the beaten out of it), and someone the
+   * packet only named must still be given their card when named. Absent in a scene saved before it was kept.
+   */
+  carded?: string[];
+  /**
    * People who came into the scene while it was played because the telling had them speak here, by id:
    * `from`, the place they were at before; `made`, a person made for this scene because the world held no
    * one by the name the narrator used (a bystander: "Porter"), who is gone again when the scene ends;
