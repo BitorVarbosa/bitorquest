@@ -2,10 +2,16 @@
 // The reply is plain text (cheap to produce, natural to stream). Parsing is forgiving: a line the
 // engine does not understand is ignored, never an error.
 import { BOND_TIERS, type BondTier } from '../../engine';
+import { repairSpeech, splitSpeech, type SpeechContext } from './speech';
 
+/**
+ * A paragraph of the story. Parts the speech repair made from a paragraph of prose (speech.ts) carry it
+ * as `raw`; a narration part that introduces the line after it is its `lead`; a line whose speaker was
+ * inferred from outside the reply (a "she" at its start) is a `guess`.
+ */
 export type StoryPart =
-  | { type: 'narration'; text: string }
-  | { type: 'say'; tag: string; manner: string | null; text: string; segs?: string[] };
+  | { type: 'narration'; text: string; lead?: true; raw?: string }
+  | { type: 'say'; tag: string; manner: string | null; text: string; segs?: string[]; guess?: true; raw?: string };
 
 export interface Flags {
   minutes: number | null;
@@ -38,8 +44,59 @@ export interface ParsedReply {
   flags: Flags;
 }
 
-const SEPARATOR = /^\s*={3,}\s*$/m;
-const SAY = /^@\s*([^:(\n]{1,40}?)\s*(?:\(([^)\n]{0,60})\))?\s*:\s*([\s\S]+)$/;
+/**
+ * Where the story ends and the facts begin: the first run of three or more "=". The contract asks for it
+ * alone on its own line; weaker models also write it at the end of a line of story ("…anger. ===") or with
+ * the facts after it on the same line ("=== time: 0 bond: …"). The story never needs one.
+ */
+const SEPARATOR = /={3,}/;
+/** A spoken line: "@tag (manner): words". The manner may run long ("(and now he is careful, because this is his own trade)"). */
+const SAY = /^@\s*([^:(\n]{1,40}?)\s*(?:\(([^)\n]{0,160})\))?\s*:\s*([\s\S]+)$/;
+
+/** A speaker tag without the markdown bold some models put around it ("**@mira:**", "@**mira** (low):"). */
+function plainTag(para: string): string {
+  if (!/^\*{1,2}@|^@[^:\n]*\*/.test(para)) return para;
+  const m = /^([^:\n]{1,220}):\**/.exec(para);
+  return m ? `${m[1]!.replace(/\*/g, '').trim()}:${para.slice(m[0].length)}` : para;
+}
+
+/** The keys of the facts the narrator writes after the story (the contract in prompts.ts lists them). */
+const FACT_KEYS = 'time|bond|attitude|thread|new-thread|promise|met|moment|settled|move|fight|got|paid|spent|gained|lost|end|suggest';
+/** A line that is one fact: the key, with the bullet or bold marks some models add ("- time: 5", "**time:** 5"). */
+const FACT_LINE = new RegExp(`^\\s*(?:[-*•]\\s+)?\\**\\s*(?:${FACT_KEYS})\\s*\\**\\s*:`, 'i');
+/** Where another fact begins inside a line that holds several ("time: 0 bond: mira | …"). */
+const FACT_INSIDE = new RegExp(`\\s+(?=\\**(?:${FACT_KEYS})\\**\\s*:\\s*\\S)`, 'gi');
+
+/**
+ * A reply cut into its story and its facts. Facts written on the separator's own line ("=== time: 0 bond:
+ * …", as one model did) are put one to a line; no other line is split, since a fact's own words may hold a
+ * key and a colon ("…what was lost: the letter"). Without a separator, lines of facts at the very end (with
+ * only blank lines between them) are the facts: a weaker model sometimes leaves the "===" out.
+ */
+function splitReply(reply: string): { story: string; facts: string } {
+  const m = SEPARATOR.exec(reply);
+  if (m) {
+    const after = reply.slice(m.index + m[0].length);
+    const eol = after.indexOf('\n');
+    const own = eol < 0 ? after : after.slice(0, eol);
+    return { story: reply.slice(0, m.index), facts: `${own.replace(FACT_INSIDE, '\n')}${eol < 0 ? '' : after.slice(eol)}` };
+  }
+  const lines = reply.split('\n');
+  let start = lines.length;
+  while (start > 0 && (!lines[start - 1]!.trim() || FACT_LINE.test(lines[start - 1]!))) start -= 1;
+  // Only lines that are surely facts, not story that happens to begin with one of their words ("Time: about
+  // an hour before the gates close." in an answer; "Met: nobody you knew."): a time in minutes, "end: scene",
+  // or a fact in the contract's "a | b" shape.
+  const tail = lines.slice(start);
+  if (!tail.some((l) => FACT_LINE.test(l)) || !tail.some(surelyFact)) return { story: reply, facts: '' };
+  return { story: lines.slice(0, start).join('\n'), facts: tail.join('\n') };
+}
+
+/** A fact line written as only the contract writes one. */
+const surelyFact = (line: string): boolean => {
+  const l = line.replace(/\*\*/g, '').trim().replace(/^[-*•]\s+/, '');
+  return /^time\s*:\s*\d+\s*$/i.test(l) || /^end\s*:\s*scene\s*$/i.test(l) || /^(?:bond|attitude|thread|promise|paid|spent|gained|suggest)\s*:[^|]*\|/i.test(l);
+};
 
 export function emptyFlags(): Flags {
   return { minutes: null, bonds: [], attitudes: [], threads: [], newThreads: [], promises: [], met: [], moveTo: null, fight: [], moments: [], seeds: [], got: [], paid: [], spent: [], gained: [], lost: [], endScene: false, suggestions: [] };
@@ -48,48 +105,12 @@ export function emptyFlags(): Flags {
 /** A passage holds at least this much story text before the next one starts (and so before the first Continue). */
 export const PASSAGE_MIN_CHARS = 220;
 
-/** The story text received so far: everything before the separator. */
+/** The story text received so far: everything before the separator (or before facts written without one). A run of "=" still arriving is held back. */
 export function storyTextSoFar(partial: string): string {
-  const m = SEPARATOR.exec(partial);
-  return (m ? partial.slice(0, m.index) : partial).replace(/\n?=+\s*$/, '').trimEnd();
+  return splitReply(partial).story.replace(/\n?=+\s*$/, '').trimEnd();
 }
 
-/**
- * A speech line may carry a gesture between its spoken parts:
- *   "You told me the thing you could afford to." A dry breath that is almost a laugh. "That's why I believe you."
- * This splits such a line into spoken words and gestures in turn, starting with spoken words (the
- * first entry is empty when the line opens with a gesture). A line with no quotation marks is all speech.
- */
-export function splitSpeech(line: string): string[] {
-  const s = line.trim();
-  if (!/["“”]/.test(s)) return [s];
-  const segs: string[] = [''];
-  let spoken = false;
-  let depth = 0;
-  let buf = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i]!;
-    if (c !== '"' && c !== '“' && c !== '”') { buf += c; continue; }
-    const prev = s[i - 1];
-    const next = s[i + 1];
-    const opens = c === '“' || (c === '"' && (prev === undefined || /[\s(\[—–-]/.test(prev)) && next !== undefined && !/\s/.test(next));
-    if (!spoken) {
-      if (opens) { segs.push(buf.trim()); buf = ''; spoken = true; depth = 0; } // a gesture ends, speech begins
-      else buf += c; // a stray closing mark
-    } else if (opens) { depth += 1; buf += c; } // a quotation inside the speech
-    else if (depth > 0) { depth -= 1; buf += c; }
-    else { segs.push(buf.trim()); buf = ''; spoken = false; } // speech ends
-  }
-  // What is left belongs to whichever kind was open; keep the alternation by padding with an empty entry.
-  const even = segs.length % 2 === 0;
-  if (buf.trim()) {
-    if (spoken !== even) segs.push('');
-    segs.push(buf.trim());
-  }
-  while (segs.length >= 2 && segs[0] === '' && segs[1] === '') segs.splice(0, 2);
-  while (segs.length > 1 && segs[segs.length - 1] === '') segs.pop();
-  return segs.length ? segs : [s];
-}
+export { splitSpeech };
 
 /** The spoken words and gestures of a speech beat. Lines saved before gestures were recorded are split from their text. */
 export function speechParts(text: string, segs?: string[]): { spoken: boolean; text: string }[] {
@@ -97,22 +118,28 @@ export function speechParts(text: string, segs?: string[]): { spoken: boolean; t
   return list.map((t, i) => ({ spoken: i % 2 === 0, text: t })).filter((x) => x.text);
 }
 
-export function parseStory(text: string): StoryPart[] {
+/** The paragraphs of a story text: blank lines between them, and every spoken line starts one of its own. */
+const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n|\n(?=\*{0,2}@)/).map((p) => p.trim()).filter(Boolean);
+
+/**
+ * The story text as narration and spoken lines. With a context (who is in the story, who spoke last),
+ * speech written as prose is read back as spoken lines (speech.ts); without one, only tagged lines are.
+ */
+export function parseStory(text: string, ctx?: SpeechContext): StoryPart[] {
   const parts: StoryPart[] = [];
-  for (const raw of text.split(/\n\s*\n|\n(?=@)/)) {
-    const para = raw.trim();
-    if (!para) continue;
-    const say = SAY.exec(para);
+  for (const para of paragraphsOf(text)) {
+    const say = SAY.exec(plainTag(para));
     if (say) {
       const whole = say[3]!.replace(/\s*\n\s*/g, ' ').trim();
       const line = whole.replace(/^[“"]\s*/, '').replace(/\s*[”"]$/, '');
       const segs = splitSpeech(whole);
-      parts.push({ type: 'say', tag: say[1]!.trim(), manner: say[2]?.trim() || null, text: line, ...(segs.length > 1 ? { segs } : {}) });
+      // The manner is kept whole; the bubble shortens a long one when it draws it.
+      parts.push({ type: 'say', tag: say[1]!.trim(), manner: say[2]?.replace(/\s+/g, ' ').trim() || null, text: line, ...(segs.length > 1 ? { segs } : {}) });
     } else {
       parts.push({ type: 'narration', text: para.replace(/\s*\n\s*/g, ' ') });
     }
   }
-  return parts;
+  return ctx ? repairSpeech(parts, ctx) : parts;
 }
 
 /**
@@ -124,26 +151,34 @@ export function parseStory(text: string): StoryPart[] {
  * line of "===" has arrived). When replies are not shown passage by passage, the first passage is
  * the whole story.
  */
-export function firstPassageSoFar(partial: string, paging: boolean): StoryPart[] | null {
+export function firstPassageSoFar(partial: string, paging: boolean, ctx?: SpeechContext): StoryPart[] | null {
   const ended = SEPARATOR.test(partial);
-  const parts = parseStory(storyTextSoFar(partial));
+  // Only whole paragraphs are read: one paragraph may become several parts once its speech is read back,
+  // and the last one may still be growing.
+  const paras = paragraphsOf(storyTextSoFar(partial));
+  const whole = ended ? paras : paras.slice(0, -1);
+  const parts = parseStory(whole.join('\n\n'), ctx);
   if (!paging) return ended && parts.length > 0 ? parts : null;
   const first: StoryPart[] = [];
   let size = 0;
   for (const p of parts) {
-    if (size >= PASSAGE_MIN_CHARS) break;
+    // A spoken line stays on the page of the sentence that leads into it (as groupBeats does).
+    const led = p.type === 'say' && first[first.length - 1]?.type === 'narration' && (first[first.length - 1] as { lead?: true }).lead;
+    if (size >= PASSAGE_MIN_CHARS && !led) break;
     first.push(p);
     size += p.text.length;
   }
-  return first.length > 0 && (ended || parts.length > first.length) ? first : null;
+  // Whole when the story text has ended, or when it is long enough from paragraphs that are themselves whole.
+  return first.length > 0 && (ended || size >= PASSAGE_MIN_CHARS) ? first : null;
 }
 
 const split = (s: string) => s.split('|').map((x) => x.trim());
 
 export function parseFlags(text: string): Flags {
   const f = emptyFlags();
+  // One fact to a line (splitReply has split the separator's own line), without the bullets and bold marks some models put around the key.
   for (const raw of text.split('\n')) {
-    const line = raw.trim();
+    const line = raw.replace(/\*\*/g, '').trim().replace(/^[-*•]\s+/, '');
     const at = line.indexOf(':');
     if (at < 1) continue;
     const key = line.slice(0, at).trim().toLowerCase();
@@ -219,9 +254,64 @@ export function parseFlags(text: string): Flags {
   return f;
 }
 
-export function parseReply(reply: string): ParsedReply {
-  const m = SEPARATOR.exec(reply);
-  const story = m ? reply.slice(0, m.index) : reply;
-  const facts = m ? reply.slice(m.index + m[0].length) : '';
-  return { parts: parseStory(story), flags: parseFlags(facts) };
+/** The facts of a reply, one to a line, without bullets or bold, keeping only the keys the contract names. */
+function factLines(facts: string): string[] {
+  return facts.split('\n')
+    .map((l) => l.replace(/\*\*/g, '').trim().replace(/^[-*•]\s+/, ''))
+    .filter((l) => FACT_LINE.test(l))
+    .map((l) => l.replace(/^([a-z-]+)\s*:\s*/i, (_m, k: string) => `${k.toLowerCase()}: `));
+}
+
+/** Text compared loosely: straight quotes, single spaces. */
+export const flatText = (s: string): string => s.replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+
+/** The story paragraphs of a reply, compared loosely: for finding paragraphs a model repeats from earlier replies. */
+export function storyParagraphs(reply: string): string[] {
+  return paragraphsOf(splitReply(reply).story).map(flatText).filter((p) => p.length >= REPEAT_MIN);
+}
+/** A paragraph this long or longer, repeated word for word, is a repeat (shorter ones may simply recur: "You nod."). */
+const REPEAT_MIN = 40;
+
+/** Spoken words and gestures as the contract writes them after a tag. */
+const spokenText = (p: Extract<StoryPart, { type: 'say' }>): string => (p.segs && p.segs.length > 1
+  ? p.segs.map((s, i) => (i % 2 === 0 ? (s ? `"${s}"` : '') : s)).filter(Boolean).join(' ')
+  : `"${p.text}"`);
+
+/**
+ * A reply in the contract's exact shape: narration paragraphs; each spoken line as `@tag (manner): "…"`
+ * with its gestures; then `===` and the reply's own facts that the contract knows, one to a line, in order.
+ * `parts` carry the tags to write (a person's id, or a label). This is what an open model that drifted from
+ * the shape is shown of its own reply afterwards. Not everything is reshaped:
+ *   - a paragraph of prose whose speaker was only guessed, or that holds the protagonist's own words, is
+ *     given as it was written (a wrong guess would teach the model a wrong speaker; the protagonist's
+ *     words are the player's to give, and are never shown to the model under a tag of their own);
+ *   - a paragraph the model repeated word for word from earlier in the scene (`seen`) is left out.
+ */
+export function canonicalReply(parts: StoryPart[], reply: string, seen: ReadonlySet<string> = new Set()): string {
+  const paras: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    if (p.raw !== undefined) {
+      const group: StoryPart[] = [];
+      while (i < parts.length && parts[i]!.raw === p.raw) group.push(parts[i++]!);
+      i -= 1;
+      const unsure = group.some((g) => g.type === 'say' && (g.guess || g.tag === 'you'));
+      paras.push(...(unsure ? [p.raw] : group.map((g) => (g.type === 'narration' ? g.text : `@${g.tag}${g.manner ? ` (${g.manner})` : ''}: ${spokenText(g)}`))));
+      continue;
+    }
+    if (p.type === 'narration') paras.push(p.text);
+    // A line the model tagged for the protagonist is left out: the player's words are in their own message,
+    // and words they never gave are not to be shown back as the model's example.
+    else if (p.tag !== 'you') paras.push(`@${p.tag}${p.manner ? ` (${p.manner})` : ''}: ${spokenText(p)}`);
+  }
+  // Paragraphs repeated word for word from earlier in the scene are left out, unless that would leave nothing.
+  const fresh = paras.filter((x) => !(flatText(x).length >= REPEAT_MIN && seen.has(flatText(x))));
+  const story = (fresh.length ? fresh : paras).join('\n\n');
+  const facts = factLines(splitReply(reply).facts);
+  return `${story}\n===${facts.length ? `\n${facts.join('\n')}` : ''}`;
+}
+
+export function parseReply(reply: string, ctx?: SpeechContext): ParsedReply {
+  const { story, facts } = splitReply(reply);
+  return { parts: parseStory(story, ctx), flags: parseFlags(facts) };
 }

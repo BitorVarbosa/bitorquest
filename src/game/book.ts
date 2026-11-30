@@ -3,19 +3,20 @@
 // is already kept on the device. The labels are in the story's language.
 import { tl, type Lang } from '../i18n';
 import { parseReply } from './llm/parse';
+import { lineName } from './speakers';
 import { sceneTitle } from './story';
 import type { Beat, Scene, SceneArchive, Story } from './types';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The story told in a scene's turns, as paragraphs of the book. The player's own actions are kept, set apart; dice are a quiet line. */
-function sceneHtml(turns: Scene['turns'], l: Lang, dice: boolean): string {
+function sceneHtml(turns: Scene['turns'], l: Lang, dice: boolean, you: string): string {
   const out: string[] = [];
   for (const turn of turns) {
     for (const b of turn.beats as Beat[]) {
       if (b.type === 'action') out.push(`<p class="act">${esc(b.text)}${b.clarified ? ` <span>(${esc(b.clarified)})</span>` : ''}</p>`);
       else if (b.type === 'narration') out.push(`<p>${esc(b.text)}</p>`);
-      else if (b.type === 'say') out.push(`<p class="say"><b>${esc(b.name)}</b>${b.manner ? ` <i>(${esc(b.manner)})</i>` : ''} “${esc(b.text)}”</p>`);
+      else if (b.type === 'say') out.push(`<p class="say"><b>${esc(lineName(b, you))}</b>${b.manner ? ` <i>(${esc(b.manner)})</i>` : ''} “${esc(b.text)}”</p>`);
       else if (b.type === 'check' && dice) {
         const r = b.result;
         const word = r.outcome === 'success' ? tl(l, 'Success') : r.outcome === 'cost' ? tl(l, 'Success at a cost') : r.outcome === 'forward' ? tl(l, 'Failed, with a way forward') : tl(l, 'Failed');
@@ -24,7 +25,7 @@ function sceneHtml(turns: Scene['turns'], l: Lang, dice: boolean): string {
     }
     // A turn kept before its beats held the telling: the reply itself, read as story.
     if (!turn.beats.some((b) => b.type === 'narration' || b.type === 'say') && turn.reply) {
-      for (const part of parseReply(turn.reply).parts) out.push(part.type === 'say' ? `<p class="say"><b>${esc(part.tag)}</b> “${esc(part.text)}”</p>` : `<p>${esc(part.text)}</p>`);
+      for (const part of parseReply(turn.reply).parts) out.push(part.type === 'say' ? `<p class="say"><b>${esc(lineName({ who: '', name: part.tag }, you))}</b> “${esc(part.text)}”</p>` : `<p>${esc(part.text)}</p>`);
     }
   }
   return out.join('\n');
@@ -50,7 +51,7 @@ export function storyBook(story: Story, kept: SceneArchive[], opts: { dice?: boo
       const title = titleOf(chapter);
       parts.push(`<section class="chapter"><h2><span>${esc(tl(l, 'Chapter {n}', { n: chapter }))}</span>${title ? esc(title) : ''}</h2>`);
     }
-    parts.push(`<h3>${esc(sceneTitle(story, scene))}</h3>`, sceneHtml(turns, l, opts.dice ?? true));
+    parts.push(`<h3>${esc(sceneTitle(story, scene))}</h3>`, sceneHtml(turns, l, opts.dice ?? true, story.protagonist.name));
   }
   if (chapter !== -1) parts.push('</section>');
   if (story.epilogue) {

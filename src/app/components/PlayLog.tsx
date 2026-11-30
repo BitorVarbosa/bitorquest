@@ -2,6 +2,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { AttackEvent, TestResult } from '../../engine';
 import { speechParts } from '../../game/llm/parse';
+import { shortManner } from '../../game/llm/speech';
+import { isProtagonistLine, lineName } from '../../game/speakers';
 import type { Asking, Session } from '../../game/session';
 import type { Aside, Beat, Person, Story, Turn } from '../../game/types';
 import { m, t } from '../../i18n';
@@ -180,11 +182,17 @@ export function condClass(c: string): string {
   return 'cond-3';
 }
 
-/** A spoken line. Words said aloud are in quotation marks; a gesture between them is set apart in a quieter colour. */
-function Say({ person, name, manner, text, segs, fresh, onPick, picked = false }: { person: Person | null; name: string; manner: string | null; text: string; segs?: string[]; fresh?: number; onPick?: () => void; picked?: boolean }) {
+/**
+ * A spoken line. Words said aloud are in quotation marks; a gesture between them is set apart in a quieter
+ * colour. Every line has a face: the person's, a plain one for someone with no card (an extra, or a name
+ * the story does not hold), the protagonist's own for their words. The protagonist's words stay on the
+ * story's side: the player's side is for what the player sent.
+ */
+function Say({ person, you = false, name, manner, text, segs, fresh, onPick, picked = false }: { person: Person | null; you?: boolean; name: string; manner: string | null; text: string; segs?: string[]; fresh?: number; onPick?: () => void; picked?: boolean }) {
+  const face = you ? <Avatar you={name} size="s" /> : person ? <Avatar person={person} size="s" /> : <span className="av av-s av-anon" aria-hidden="true"><Icon name="person" size={12} /></span>;
   return (
-    <article className={`say ${who(person)}${fresh !== undefined ? ' is-fresh' : ''}${onPick ? ' is-pick' : ''}${picked ? ' is-picked' : ''}`} style={fresh !== undefined ? ({ '--i': fresh } as CSSProperties) : undefined} onClick={onPick ? pickOnly(onPick) : undefined}>
-      <header className="say-h">{person && <Avatar person={person} size="s" />}<b className="say-n">{name}</b>{manner && <span className="say-m">{manner}</span>}</header>
+    <article className={`say ${you ? 'is-you' : who(person)}${fresh !== undefined ? ' is-fresh' : ''}${onPick ? ' is-pick' : ''}${picked ? ' is-picked' : ''}`} style={fresh !== undefined ? ({ '--i': fresh } as CSSProperties) : undefined} onClick={onPick ? pickOnly(onPick) : undefined}>
+      <header className="say-h">{face}<b className="say-n">{name}</b>{you && <span className="you">{t('You')}</span>}{manner && <span className="say-m">{shortManner(manner)}</span>}</header>
       <p>
         {speechParts(text, segs).map((part, i) => (part.spoken
           ? <span key={i}>{i > 0 ? ' ' : ''}“{part.text}”</span>
@@ -232,7 +240,7 @@ export function AskCard({ asking, you, onDrop }: { asking: Asking; you: string; 
 const pickOnly = (fn: () => void) => () => { if (!window.getSelection()?.toString()) fn(); };
 
 /** Passages of a turn the player may pick, to keep as true or to correct: which one is picked, what picking does, and what shows under the picked one. */
-export interface Pickable { at: number | null; on: (i: number, text: string, who: string | null) => void; bar: ReactNode }
+export interface Pickable { at: number | null; on: (i: number, text: string, who: string | null, said?: string) => void; bar: ReactNode }
 
 /** The dice of a turn that are still being thrown: where that stands, and what the cards call when they are thrown and when they land. */
 export interface TurnTable { table: Table; animate: boolean; onThrow: () => void; onLanded: (at: number) => void }
@@ -288,7 +296,12 @@ export function TurnView({ turn, story, shown, table, latest = false, freshFirst
           case 'check': return <CheckCard key={i} result={b.result} opposedBy={b.opposedBy ? people[b.opposedBy] ?? null : null} table={thrown} />;
           case 'attack': return <ClashCard key={i} beat={b} table={thrown} />;
           case 'narration': return [line, <p key={i} className={`narr${fresh !== undefined ? ' is-fresh' : ''}${pick ? ' is-pick' : ''}${pick?.at === i ? ' is-picked' : ''}`} style={freshStyle} onClick={pick ? pickOnly(() => pick.on(i, b.text, null)) : undefined}>{b.text}</p>, pick?.at === i ? <div key={`bar-${i}`}>{pick.bar}</div> : null];
-          case 'say': return [line, <Say key={i} person={b.who ? people[b.who] ?? null : null} name={b.name} manner={b.manner} text={b.text} segs={b.segs} fresh={fresh} picked={pick?.at === i} onPick={pick ? () => pick.on(i, `${b.name}: “${b.text}”`, b.who || null) : undefined} />, pick?.at === i ? <div key={`bar-${i}`}>{pick.bar}</div> : null];
+          case 'say': {
+            const you = isProtagonistLine(b, story.protagonist.name);
+            const name = lineName(b, story.protagonist.name);
+            const by = b.who && b.who !== 'you' ? b.who : null;
+            return [line, <Say key={i} person={by ? people[by] ?? null : null} you={you} name={name} manner={b.manner} text={b.text} segs={b.segs} fresh={fresh} picked={pick?.at === i} onPick={pick ? () => pick.on(i, `${name}: “${b.text}”`, by, b.text) : undefined} />, pick?.at === i ? <div key={`bar-${i}`}>{pick.bar}</div> : null];
+          }
           case 'notes': return <div key={i} className={fresh !== undefined ? 'is-fresh' : undefined} style={freshStyle}><Notes notes={b.notes} people={people} /></div>;
           case 'scene': return <h2 key={i} className="scene">{b.title}</h2>;
         }

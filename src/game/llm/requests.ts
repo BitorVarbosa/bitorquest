@@ -23,9 +23,10 @@ import { disciplinesTaughtHere } from '../arts';
 import { castOf, clip, exitsFrom, frontsAt, teachableHere, withinReach } from '../cards';
 import { ADULT, ageIn, ageNumberIn, ageOf, boundIn, cleanAge, isMinor, isNumberWord, kindShown, looksYoung, minorNumberIn, saysMinorAge, smallestAgeNumber, type DetailsHolder } from '../details';
 import { amountLabel, hasMoney, moneyOf, purseOf } from '../money';
+import { resolveSpeaker } from '../speakers';
 import type { Person, Scene, Story } from '../types';
-import { modelInfo } from './models';
-import { NARRATION_WORDS, SCRIBE_SYSTEM, asideNote, narratorContract, refereeSystem, worldCore } from './prompts';
+import { modelInfo, serviceOf } from './models';
+import { NARRATION_WORDS, SCRIBE_SYSTEM, asideNote, formatReminder, narratorContract, refereeSystem, worldCore } from './prompts';
 import { parseReply } from './parse';
 import { EpilogueOut, ScribeOut, refereeOutFor } from './schemas';
 import type { LlmRequest, MessageParams, MockHints } from './transport';
@@ -47,9 +48,16 @@ export const SCENE_MAX_CHARS = 24_000;
 
 export function transcriptChars(scene: Scene): number {
   let n = 0;
-  for (const t of scene.turns) n += t.userText.length + t.engineNote.length + t.reply.length;
+  for (const t of scene.turns) n += t.userText.length + t.engineNote.length + replayed(t).length;
   return n;
 }
+
+/**
+ * A narrator's reply as every later request of its scene gives it back: in the contract's shape when an
+ * open model strayed from it (Turn.shaped), else exactly as received. Story turns and asides use the same
+ * text, so they share their cached beginning.
+ */
+export const replayed = (t: { reply: string; shaped?: string }): string => t.shaped ?? t.reply;
 
 type Msg = Anthropic.MessageParam;
 // Always the same shape (one text block), with or without a cache marker, so that moving the marker
@@ -96,10 +104,13 @@ export function narratorRequest(
   for (const t of scene.turns) {
     messages.push(user(typed(t.userText)));
     messages.push({ role: 'system', content: t.engineNote });
-    messages.push({ role: 'assistant', content: t.reply });
+    messages.push({ role: 'assistant', content: replayed(t) });
   }
   messages.push(user(typed(now.userText), true));
-  messages.push({ role: 'system', content: now.engineNote });
+  // An open model is reminded of the reply's shape at the very end of each request; the reminder is never
+  // kept in the scene, so nothing before it changes and the cache is untouched. Claude needs no reminder.
+  const open = serviceOf(models.narrator) !== 'anthropic';
+  messages.push({ role: 'system', content: open ? `${now.engineNote}\n${formatReminder(story, scene)}` : now.engineNote });
 
   const { thinks, ...thinking } = thinkingFor(models.narrator, models.effort);
   const base = NARRATION_WORDS[story.settings.narration].maxTokens;
@@ -138,7 +149,7 @@ export function asideRequest(story: Story, scene: Scene, question: string, model
   scene.turns.forEach((t, i) => {
     messages.push(user(typed(t.userText), i === last));
     messages.push({ role: 'system', content: t.engineNote });
-    messages.push({ role: 'assistant', content: t.reply });
+    messages.push({ role: 'assistant', content: replayed(t) });
   });
   // Questions already asked at this same point come along, so that a follow-up makes sense.
   for (const a of (scene.asides ?? []).filter((x) => x.after === scene.turns.length).slice(-3)) {
@@ -167,7 +178,8 @@ export function asideRequest(story: Story, scene: Scene, question: string, model
 function personTag(p: Person, gift = false, sceneId = ''): string {
   const power = gift && p.count === 1 && p.power && p.power.takenIn !== sceneId ? `has a power: ${p.power.name}` : '';
   const bits = [p.inParty ? 'party' : '', p.bond > 0 ? `bond ${p.bond}` : '', p.attitude.toLowerCase(), power].filter(Boolean).join(', ');
-  return `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''} (${bits})`;
+  // Someone made for the scene has none of these (people of the world always have an attitude).
+  return `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''}${bits ? ` (${bits})` : ''}`;
 }
 
 export function refereeRequest(
@@ -274,7 +286,13 @@ export function scribeRequest(
     lines.push(`> ${typed(t.userText)}`);
     const result = t.engineNote.split('\n').filter((l) => /^(check|fight|result|round)/i.test(l)).join(' / ');
     if (result) lines.push(`[engine] ${result}`);
-    lines.push(parseReply(t.reply).parts.map((x) => (x.type === 'say' ? `${x.tag}: "${x.text}"` : x.text)).join('\n'));
+    // The reply as written, prose and all (the scribe reads "she says" better than any rule), with each
+    // speaker tag the model wrote looked up: the id of someone in the scene however the tag was written, or
+    // "you". Any other tag stays as the model wrote it: the scribe is never shown an id it has no PEOPLE
+    // entry for (nor, under LOOKS, an age), such as that of someone elsewhere whose first name a stranger
+    // shares. A tag that keeps to the format (an id from the scene, or "you") is written as it always was.
+    const tagOf = (tag: string) => { const s = resolveSpeaker(story, tag, scene.cast); return s.kind === 'person' && scene.cast.includes(s.person.id) ? s.person.id : s.kind === 'you' ? 'you' : tag; };
+    lines.push(parseReply(t.reply).parts.map((x) => (x.type === 'say' ? `${tagOf(x.tag)}: "${x.text}"` : x.text)).join('\n'));
   }
   // What is in motion where the scene was played, and still going: the scribe says if the protagonist held any of it back.
   const moving = frontsAt(story, scene.placeId).filter((f) => !f.stopped && f.stage < f.stages.length);

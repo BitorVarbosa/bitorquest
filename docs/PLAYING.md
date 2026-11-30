@@ -45,6 +45,12 @@ the service of its model. To keep a story wholly private, put every role on Veni
 Mixing has one catch. When another service writes the story but Claude still judges your actions or
 keeps the records, Claude reads every scene, so Anthropic's usage policy applies to all of it.
 
+Some open models keep the game's format less well than Claude: they write dialogue the way a novel
+does ("Too risky," she says), name speakers loosely, or slip the game's notes into the story. The
+game reads such replies the way it reads Claude's, puts every line it can attribute in its speaker's
+bubble, and reminds the model of the format at each turn. Among Venice's narrators, Gemma 4
+Uncensored keeps to it best.
+
 ## What it costs
 
 With Claude's recommended models a turn costs well under a cent: a few hundred turns to the dollar. At
@@ -84,9 +90,13 @@ Type what your character does or says, in your own words. Then:
 - The **narrator** tells what happens.
 - When a scene ends, the **scribe** writes it up, so that the story remembers.
 
-"To" beside the text box directs your words at one person in the scene. Choosing "The narrator" there
-asks a question outside the story, as you would ask a game master: what a passage meant, what you
-could do, how a rule works. Nothing happens in the story when you do.
+"To" beside the text box directs your words at one person in the scene, or at a group. Whoever just
+spoke to you comes first there, and in the people panel, where everyone here has **Talk**. Someone the
+narrator brings into the scene by having them speak is there for as long as you stay: a person you
+know goes back to where they were when you leave, and a passer-by the story made up (a porter, "the
+woman at the stall") is gone when the scene ends. Choosing "The narrator" there asks a question
+outside the story, as you would ask a game master: what a passage meant, what you could do, how a
+rule works. Nothing happens in the story when you do.
 
 Suggestions under the text box are only suggestions. You can always type something else.
 

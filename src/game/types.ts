@@ -136,6 +136,12 @@ export interface Person {
   pinned: boolean;
   /** The protagonist has met them (otherwise only heard of). */
   met: boolean;
+  /**
+   * Met when the telling had them come into a scene and speak, and the narrator has not been given their
+   * full card since (the scene ended, or the protagonist left, before a turn sent it): the next card it gets
+   * for them, in a scene's packet or in a turn's note, is the full one, as for anyone met for the first time.
+   */
+  cardOwed?: boolean;
   /** The protagonist has never heard of them: they are listed nowhere until they are met or named in the story. */
   unknown?: boolean;
   /** Ids of the abilities this person practises and could teach, to someone they know well enough. */
@@ -508,7 +514,8 @@ export type Note =
 export type Beat =
   | { type: 'scene'; title: string }
   | { type: 'action'; text: string; to: string | null; /** The answer the player gave when the game asked what they meant. */ clarified?: string }
-  | { type: 'narration'; text: string }
+  /** `lead`: it introduces the spoken line right after it (speech read back from prose): a page never ends between them. */
+  | { type: 'narration'; text: string; lead?: true }
   /** `segs`, when present, splits the line into spoken words and gestures in turn, starting with spoken words. */
   | { type: 'say'; who: string; name: string; manner: string | null; text: string; segs?: string[] }
   | { type: 'check'; result: TestResult; opposedBy: string | null }
@@ -545,6 +552,15 @@ export interface Turn {
   engineNote: string;
   /** The narrator's reply, exactly as received. Replayed as plain text; never edited afterwards. */
   reply: string;
+  /**
+   * The reply as it is sent back to the narrator in later requests, when that differs from `reply`: the
+   * same story in the contract's exact shape (speech written as prose made spoken lines where the speaker
+   * is certain, speakers by id, the facts one to a line after "==="), without paragraphs it repeated word
+   * for word from earlier in the scene. Kept only for an open model's reply (Venice, NanoGPT), so that it
+   * sees well-formed replies of its own and keeps to the shape. Fixed when the turn is kept, so the
+   * requests that follow begin the same way. Absent for Claude, and on turns kept before this.
+   */
+  shaped?: string;
   usage: UsageEntry[];
   cost: number;
   suggestions: string[];
@@ -553,9 +569,11 @@ export interface Turn {
   /**
    * What another take needs to tell the turn again with the same results: how many of the beats are the
    * engine's (the action, the dice), whether it opened its scene, and whether the engine moved the
-   * protagonist. Absent on turns played before takes existed: they cannot be told again.
+   * protagonist. Absent on turns played before takes existed: they cannot be told again. `left`: who was
+   * here as the turn began and was gone before the narrator told it (beaten in its fight, or left behind on
+   * its journey): a word of theirs in the telling is theirs, and moves nobody.
    */
-  prep?: { engine: number; opening: boolean; moved: boolean; wait?: number };
+  prep?: { engine: number; opening: boolean; moved: boolean; wait?: number; left?: string[] };
   /** What applying the narrator's facts changed, written backwards: taking it off gives the story as the engine left it before the telling. */
   flagsUndo?: Undo | null;
   /**
@@ -595,8 +613,17 @@ export interface Scene {
   chapter: number;
   placeId: string;
   started: Clock;
-  /** Everyone present when the scene started (people ids), party first. */
+  /** Everyone present when the scene started (people ids), party first; then anyone who came in while it was played (see `visitors`). */
   cast: string[];
+  /**
+   * People who came into the scene while it was played because the telling had them speak here, by id:
+   * `from`, the place they were at before; `made`, a person made for this scene because the world held no
+   * one by the name the narrator used (a bystander: "Porter"), who is gone again when the scene ends;
+   * `first`, this was the first time the protagonist met them. Someone of the world goes back to `from`
+   * when the protagonist leaves the place, unless they travel with the protagonist by then or were moved
+   * meanwhile; while the story stays at the place they stay too, into the next scene. Absent when nobody came.
+   */
+  visitors?: Record<string, { from: string; made?: true; first?: true; /** Came in during an earlier scene at this same place: this scene's packet has their card. */ carried?: true }>;
   /** The scene packet: the first message of the conversation, frozen when the scene starts. */
   packet: string;
   turns: Turn[];

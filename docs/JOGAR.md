@@ -49,6 +49,12 @@ Misturar tem um porém. Quando outro serviço escreve a história, mas o Claude 
 ou mantém os registros, o Claude lê cada cena, e por isso a política de uso da Anthropic vale para
 tudo.
 
+Alguns modelos abertos seguem o formato do jogo pior que o Claude: escrevem os diálogos como num
+romance ("Arriscado demais", diz ela), nomeiam quem fala de qualquer jeito, ou deixam escapar as notas
+do jogo no meio da história. O jogo lê essas respostas como lê as do Claude, põe no balão de quem fala
+cada fala que consegue atribuir, e lembra o modelo do formato a cada turno. Entre os narradores da
+Venice, o Gemma 4 Uncensored é o que melhor segue o formato.
+
 ## Quanto custa
 
 Com os modelos recomendados do Claude, um turno custa bem menos de um centavo de dólar: algumas
@@ -91,7 +97,11 @@ Escreva o que o seu personagem faz ou diz, com as suas palavras. Então:
 - O **narrador** conta o que acontece.
 - Quando uma cena termina, o **escriba** faz o registro dela, para que a história se lembre.
 
-O "Para", ao lado da caixa de texto, dirige as suas palavras a uma pessoa da cena. Escolher ali "O
+O "Para", ao lado da caixa de texto, dirige as suas palavras a uma pessoa da cena, ou a um grupo.
+Quem acabou de falar com você aparece primeiro ali e no painel de pessoas, onde todos que estão na
+cena têm **Conversar**. Alguém que o narrador traz para a cena ao fazê-lo falar fica ali enquanto você
+ficar: uma pessoa que você conhece volta para onde estava quando você sai, e um passante inventado
+pela história (um carregador, "a mulher da barraca") some quando a cena termina. Escolher ali "O
 narrador" faz uma pergunta fora da história, como se pergunta a um mestre de jogo: o que um trecho
 quis dizer, o que você poderia fazer, como uma regra funciona. Nada acontece na história.
 

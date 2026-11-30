@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from 'react';
 import { factsAbout } from '../../game/cards';
 import { modelInfo } from '../../game/llm/models';
 import { FACTS_MAX, type Session } from '../../game/session';
+import { fold } from '../../game/speakers';
 import { currentScene } from '../../game/story';
 import type { Fact, Person, Story, Turn } from '../../game/types';
 import { t } from '../../i18n';
@@ -81,8 +82,8 @@ export function TakeBar({ session }: { session: Session }) {
 
 // ---------- Keep this, and That's wrong ----------
 
-/** A passage the player has picked in the log: its text and, for a spoken line, who spoke it. */
-export interface Picked { n: number; i: number; text: string; who: string | null }
+/** A passage the player has picked in the log: its text and, for a spoken line, who spoke it and the words alone. */
+export interface Picked { n: number; i: number; text: string; who: string | null; said?: string }
 
 /** Under a picked passage: keep it as true, or say it is wrong. */
 export function PassageBar({ onKeep, onWrong }: { onKeep: () => void; onWrong: () => void }) {
@@ -106,11 +107,17 @@ function aboutChoices(story: Story): { id: string; label: string; person?: Perso
   ];
 }
 
-/** A first guess at what a passage is about: who spoke it, else the first person of the scene it names, else the story. */
+/**
+ * A first guess at what a passage is about: who spoke it, else the first person of the scene its words
+ * name (whole words: "Mirall" is not Mira, and a speaker's own name is not what they said), else the story.
+ */
 function guessAbout(story: Story, picked: Picked): string {
-  if (picked.who && story.world.people[picked.who]) return picked.who;
-  const text = picked.text.toLowerCase();
-  const named = aboutChoices(story).find((c) => c.person && (text.includes(c.person.name.toLowerCase()) || text.includes((c.person.short || '').toLowerCase())));
+  // Only someone a fact can stay with: not an extra (a passer-by the story made up is gone when the scene ends).
+  const speaker = picked.who ? story.world.people[picked.who] : undefined;
+  if (speaker && speaker.count === 1 && speaker.tier !== 'extra') return speaker.id;
+  const words = ` ${fold(picked.said ?? picked.text).replace(/'s?(?= |$)/g, '')} `;
+  const names = (p: Person) => [p.name, p.short].map((n) => fold(n ?? '')).filter(Boolean);
+  const named = aboutChoices(story).find((c) => c.person && names(c.person).some((n) => words.includes(` ${n} `)));
   return named?.id ?? '';
 }
 

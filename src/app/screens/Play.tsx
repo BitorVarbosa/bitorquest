@@ -225,12 +225,13 @@ function PersonCard({ story, p, open, onToggle, onTalk }: { story: Story; p: Per
               <span className="mood">{p.attitude}</span>
             </>
           ) : (
-            <><span className="mood">{p.attitude}</span>{named && <small>{t('No bond yet')}</small>}</>
+            <>{p.attitude && <span className="mood">{p.attitude}</span>}{named && <small>{t('No bond yet')}</small>}</>
           )}
         </div>
-        {!p.inParty && named && <button className="btn talk-sm" onClick={onTalk}>{t('Talk')}</button>}
+        {/* Anyone here can be spoken to: someone with a card, an extra the story brought in, a group. */}
+        {!p.inParty && <button className="btn talk-sm" onClick={onTalk} aria-label={t('Talk to {name}', { name: p.name })}>{t('Talk')}</button>}
       </div>
-      {!p.inParty && (p.attitudeWhy || p.count > 1 || !named) && <p className="person-note">{p.attitudeWhy ? `${cap(p.attitudeWhy)}.` : p.card}</p>}
+      {!p.inParty && (p.attitudeWhy || p.count > 1 || !named) && (p.attitudeWhy || p.card.trim()) && <p className="person-note">{p.attitudeWhy ? `${cap(p.attitudeWhy)}.` : p.card}</p>}
       {p.inParty && (
         <div className="person-detail">
           {p.pendingMoment && <p className="moment"><Icon name="spark" size={16} fill /><span><T text="<b>New stage: {stage}</b>{name} wants a moment with you. Give them some quiet time in the story and it will come." vars={{ stage: t(p.pendingMoment), name: p.name }} /></span></p>}
@@ -250,14 +251,13 @@ function PersonCard({ story, p, open, onToggle, onTalk }: { story: Story; p: Per
           </div>
         </div>
       )}
-      {named && (
-        <div className="person-foot">
-          <button className="link foot-talk" onClick={onTalk}><Icon name="chat" size={16} />{t('Talk')}</button>
-          {p.inParty
-            ? <button className="link" onClick={onToggle} aria-expanded={open}>{open ? t('Less') : t('More')}<Icon name="down" size={14} strong className="chev" /></button>
-            : <a className="link" href={href(`person/${p.id}`)}>{t('Profile')}<Icon name="right" size={14} strong /></a>}
-        </div>
-      )}
+      {/* On a wide screen Talk lives here, for anyone here; a profile only for someone with a card. */}
+      <div className="person-foot">
+        <button className="link foot-talk" onClick={onTalk} aria-label={t('Talk to {name}', { name: p.name })}><Icon name="chat" size={16} />{t('Talk')}</button>
+        {p.inParty
+          ? <button className="link" onClick={onToggle} aria-expanded={open}>{open ? t('Less') : t('More')}<Icon name="down" size={14} strong className="chev" /></button>
+          : named && <a className="link" href={href(`person/${p.id}`)}>{t('Profile')}<Icon name="right" size={14} strong /></a>}
+      </div>
     </article>
   );
 }
@@ -589,9 +589,20 @@ export function Play() {
   /** Where the view is being held, until the reader scrolls by hand. */
   const hold = useRef<Hold | null>(null);
 
-  const present = castOf(story, scene.placeId).map((id) => story.world.people[id]).filter((p): p is Person => !!p);
-  // "To" is a person who is here, nobody in particular, or the narrator (a question outside the story).
-  const toValid = to === NARRATOR ? NARRATOR : to && present.some((p) => p.id === to && p.count === 1) ? to : null;
+  // Who is here, those who spoke in what is on screen of the newest reply first: the person who just
+  // spoke to you is never behind "Show more" in the panel, nor at the bottom of "Who is this for?".
+  // Someone the reply brought in shows up once their first line is read, not while it waits for Continue.
+  const newest = s.lastTurn;
+  const readTo = newest && s.shown < newest.groups.length ? newest.groups[s.shown] ?? Infinity : Infinity;
+  const spoke = new Set<string>();
+  const ahead = new Set<string>();
+  (newest?.beats ?? []).forEach((b, i) => { if (b.type === 'say' && b.who) (i < readTo ? spoke : ahead).add(b.who); });
+  const hereBefore = before && ahead.size ? new Set(castOf(before, currentScene(before).placeId)) : null;
+  const unread = (id: string) => !!hereBefore && ahead.has(id) && !spoke.has(id) && !hereBefore.has(id);
+  const present = castOf(story, scene.placeId).filter((id) => !unread(id)).map((id) => story.world.people[id]).filter((p): p is Person => !!p)
+    .sort((a, b) => Number(spoke.has(b.id)) - Number(spoke.has(a.id)));
+  // "To" is someone here (a group too), nobody in particular, or the narrator (a question outside the story).
+  const toValid = to === NARRATOR ? NARRATOR : to && present.some((p) => p.id === to) ? to : null;
   const party = present.filter((p) => p.inParty);
   const others = present.filter((p) => !p.inParty);
   const waiting = present.some((p) => p.pendingMoment);
@@ -715,7 +726,7 @@ export function Play() {
   holdingRef.current = holding;
 
   const talkTo = (p: Person) => {
-    if (p.count === 1) setTo(p.id);
+    setTo(p.id);
     setPanel(false);
     window.setTimeout(() => (document.querySelector('.field input') as HTMLInputElement | null)?.focus(), 0);
   };
@@ -730,7 +741,7 @@ export function Play() {
   const still = !s.busy && !holding && !s.blocker;
   const pickIn = (n: number): Pickable | undefined => (still ? {
     at: picked?.n === n ? picked.i : null,
-    on: (i, text, whom) => setPicked(picked?.n === n && picked.i === i ? null : { n, i, text, who: whom }),
+    on: (i, text, whom, said) => setPicked(picked?.n === n && picked.i === i ? null : { n, i, text, who: whom, ...(said !== undefined ? { said } : {}) }),
     bar: <PassageBar onKeep={() => setFact('keep')} onWrong={() => setFact('wrong')} />,
   } : undefined);
   // Under the newest turn, once it is read: tell it again, or go back to another telling.

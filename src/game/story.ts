@@ -100,7 +100,8 @@ export function startScene(story: Story, placeId: string, number?: number, opene
   for (const id of cast) {
     const p = story.world.people[id];
     if (p && p.count === 1 && p.tier !== 'extra') {
-      if (!p.met) firstMet.add(id);
+      // And someone met in passing whom the narrator was never described (Person.cardOwed).
+      if (!p.met || p.cardOwed) firstMet.add(id);
       p.met = true;
       delete p.unknown;
     }

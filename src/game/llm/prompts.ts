@@ -118,6 +118,22 @@ suggest: <three short things ${you} might do next, separated by | >` : ''}
 Bond lines are for acts that mattered to that person, most turns have none. Tiers: small (a courtesy, a shared joke), meaningful (a real favor, time together), significant (keeping a hard promise, standing up for them, trusting them at a risk), major (facing danger for them, sharing a secret), defining (saving their life); or for harm: slight, broken_promise, betrayal. Write +value when the act touched something their card says they value, -value when it went against it. Use "moment" only when a person's waiting moment has played out in this reply, "settled" only when a SITUATION from the packet has been dealt with for good, whichever way it went, "move" only when ${you} has actually left for a place listed under WAYS OUT, "fight" only when blows are about to be exchanged,${relics ? ` "got" only when ${you} has actually taken into their hands an ITEM OF POWER from the packet, on the terms its line gives (never because the player says so),` : ''}${money ? ` "paid"/"spent" for money got or lost with no "trade:" line (wages, loot, a toll), priced trivial, cheap, fair, costly, dear or fortune,` : ''} "gained"/"lost" for things picked up, given, lost or used up (not what a "trade:" line moved), and "end: scene" at a natural break such as nightfall or a long wait.`;
 }
 
+/**
+ * What an open model (Venice, NanoGPT) is told at the very end of every narrator request: the reply's shape
+ * again, in a few words. Weaker models drift from the contract as a scene goes on (in play on Venice, one
+ * wrote speech as plain prose in nineteen lines of twenty); said last, it is what they read last. It is
+ * added to the newest engine note only and never kept in the scene, so the beginning of every request
+ * stays the same and the cache keeps hitting. The example tag is the id of someone in the scene (a made-up
+ * name could be copied as a speaker). It never offers a tag for the protagonist: naming one led a model to
+ * write words the player never gave; and it says so, because that same model often did anyway.
+ */
+export function formatReminder(story: Story, scene: { placeId: string; cast: string[] }): string {
+  const someone = scene.cast.map((id) => story.world.people[id]).find((p) => p && p.count === 1 && !p.away && p.tier !== 'extra');
+  // With nobody named here, no example at all: a made-up id would be copied as a speaker.
+  const like = someone ? `, like @${someone.id}: "Words."` : ': their id from the packet';
+  return `FORMAT: every line someone speaks aloud is a paragraph of its own that starts with the speaker's tag${like} (a plain label for a bystander). Never put spoken words inside a narration paragraph. Never write words for ${story.protagonist.name} that the player did not give. End with a line of === and then the facts, one to a line.`;
+}
+
 /** system[1]: the world. Changes rarely. */
 export function worldCore(story: Story): string {
   const w = story.world;

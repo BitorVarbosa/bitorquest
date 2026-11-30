@@ -250,7 +250,7 @@ export const SeedsOut = z.object({
   story_title: z.string().describe('A title for the first story in this world, two to five words.'),
   chapter_title: z.string().describe('A title for its first chapter, two to four words.'),
   main_thread: z.string().describe('What the protagonist is trying to do when the story opens, one sentence, written as a task.'),
-  opening: z.string().describe('How the first scene opens, for the narrator, in three short sentences: what brought the protagonist to this place today (and why anyone at their side is with them); where they are and what they are doing; and what is just happening that they must answer.'),
+  opening: z.string().describe('How the first scene opens, for the narrator, in three short sentences: what brought the protagonist to this place today (and why anyone at their side is with them); where they are and what they are doing; and what is just happening that they must answer. It happens at the place where the first scene opens, among the people there.'),
   opening_hour: z.number().describe('The hour of the day at which it opens, from 0 to 23.'),
   seeds: z.array(z.object({
     id: id(),

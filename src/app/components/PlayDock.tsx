@@ -22,7 +22,7 @@ export const NARRATOR = '@narrator';
 function ToButton({ story, present, to, onOpen }: { story: Story; present: Person[]; to: string | null; onOpen: () => void }) {
   const out = to === NARRATOR;
   const person = to && !out ? story.world.people[to] ?? null : null;
-  const anyone = present.some((p) => p.count === 1);
+  const anyone = present.length > 0;
   const label = out ? t('the narrator, outside the story') : person?.name ?? (anyone ? t('everyone here') : t('no one in particular'));
   return (
     // type="button": inside the form a plain button would send whatever is typed.
@@ -34,24 +34,30 @@ function ToButton({ story, present, to, onOpen }: { story: Story; present: Perso
   );
 }
 
+/**
+ * Who a line can be for: everyone here (a crowd or a group too, and anyone the story brought into the
+ * scene), in the order the screen gives them, so whoever just spoke comes first.
+ */
 function ToSheet({ present, to, pick, onClose }: { present: Person[]; to: string | null; pick: (id: string | null) => void; onClose: () => void }) {
-  const named = present.filter((p) => p.count === 1);
   return (
     <Modal title={t('Who is this for?')} onClose={onClose}>
       <p className="t-caps">{t('In the story')}</p>
       <div className="card card-flush">
         <button type="button" className="row" onClick={() => pick(null)}>
           <span className="av av-anon" aria-hidden="true"><Icon name="people" size={18} /></span>
-          <span className="grow"><span className="row-t">{named.length ? t('Everyone here') : t('No one in particular')}</span><span className="row-s">{named.length ? t('Said or done in front of whoever is present') : t('There is nobody here to speak to')}</span></span>
+          <span className="grow"><span className="row-t">{present.length ? t('Everyone here') : t('No one in particular')}</span><span className="row-s">{present.length ? t('Said or done in front of whoever is present') : t('There is nobody here to speak to')}</span></span>
           {!to && <Icon name="check" className="t-accent" />}
         </button>
-        {named.map((p) => (
-          <button type="button" key={p.id} className={`row ${who(p)}`} onClick={() => pick(p.id)}>
-            <Avatar person={p} />
-            <span className="grow"><span className="row-t">{p.name}</span><span className="row-s">{p.role}{p.inParty ? ` · ${t('in your party')}` : ''}</span></span>
-            {to === p.id && <Icon name="check" className="t-accent" />}
-          </button>
-        ))}
+        {present.map((p) => {
+          const sub = `${p.role}${p.inParty ? ` · ${t('in your party')}` : ''}`.replace(/^ · /, '');
+          return (
+            <button type="button" key={p.id} className={`row ${who(p)}`} onClick={() => pick(p.id)}>
+              <Avatar person={p} />
+              <span className="grow"><span className="row-t">{p.name}{p.count > 1 ? ` ×${p.count}` : ''}</span>{sub && <span className="row-s">{sub}</span>}</span>
+              {to === p.id && <Icon name="check" className="t-accent" />}
+            </button>
+          );
+        })}
       </div>
       <p className="t-caps">{t('Out of the story')}</p>
       <div className="card card-flush">

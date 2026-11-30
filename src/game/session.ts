@@ -19,7 +19,7 @@ import {
   type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type GiftKind, type NewCombatant, type Path, type Power, type Rng,
 } from '../engine';
 import { listOf, m, tl, tln, type Lang } from '../i18n';
-import { Unusable } from './builder';
+import { Unusable, slug } from './builder';
 import { describe, type Described } from './creation';
 import { APPEARANCE_MAX, BUDGET, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, relicsHere, teachableHere, whereLine, withinReach } from './cards';
 import { HERO_KEY, ageEditProblem, ageOf, bodyOf, cleanAge, cleanBuild, cleanTemperament, heightLabel, isMinor, loveToFriendship, parseHeight, setDetails, temperamentOf, type DetailsHolder } from './details';
@@ -29,9 +29,11 @@ import { applyExpansion, cleanExpansion } from './expand';
 import { advanceFronts, frontOpen, setBack, stopFront } from './fronts';
 import { PARTY, applyFate, canJoin, joinParty, lapseSeeds, leaveParty, movePerson, sendAway, tell, walkingOut } from './whereabouts';
 import { expandRequest, type ExpandOut } from './llm/architect';
-import { costOf, type Service } from './llm/models';
-import { PASSAGE_MIN_CHARS, firstPassageSoFar, parseReply, storyTextSoFar, type Flags, type StoryPart } from './llm/parse';
-import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, scribeRequest, toldNext, transcriptChars, type ModelChoice } from './llm/requests';
+import { costOf, serviceOf, type Service } from './llm/models';
+import { PASSAGE_MIN_CHARS, canonicalReply, firstPassageSoFar, flatText, parseReply, storyParagraphs, storyTextSoFar, type Flags, type StoryPart } from './llm/parse';
+import type { SpeechContext } from './llm/speech';
+import { fold, isProtagonistLine, resolveSpeaker, speechNames } from './speakers';
+import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, replayed, scribeRequest, toldNext, transcriptChars, type ModelChoice } from './llm/requests';
 import type { EpilogueOut, RefereeOut, ScribeOut } from './llm/schemas';
 import { LlmError, type LlmErrorDetail, type LlmResponse, type MockHints, type Role, type Transport } from './llm/transport';
 import { applyUndo, undoOf } from './patch';
@@ -151,6 +153,8 @@ interface Prepared {
   usage: UsageEntry[];
   /** The engine took the protagonist to another place this turn: the route's time is the time that passed. */
   moved: boolean;
+  /** Who was here as the turn began and is gone before the narrator tells it (Turn.prep.left). */
+  left: string[];
   /** Run after the reply has been applied (for example: mark a waiting moment as played). */
   after: (() => void)[];
   /** Sent to the narrator with this request only, after the engine's note, and never kept: the player's word on another take. */
@@ -161,6 +165,13 @@ interface Prepared {
 
 const YOU = 'you';
 
+/** At most this many people are made in one scene for speakers the world does not hold. */
+export const MADE_PER_SCENE = 6;
+/** Words a model may put in a speaker's place that are nobody to speak to (folded, as speakers.ts compares). */
+const NOBODY = new Set(['voice', 'voices', 'a voice', 'everyone', 'everybody', 'someone', 'somebody', 'all', 'both', 'others', 'several', 'many', 'crowd', 'the crowd', 'chorus', 'narrator', 'engine', 'system', 'unknown',
+  'id', 'person id', 'person', 'name', 'speaker', 'tag', 'label',
+  'voz', 'vozes', 'todos', 'todas', 'alguem', 'multidao', 'narrador']);
+
 /**
  * What the narrator is told when it opens a story. The player knows nothing yet, so the first passages
  * say, briefly and in this order, who the protagonist is, where they are, why they are there and why
@@ -170,7 +181,10 @@ function openingLine(story: Story): string {
   const you = story.protagonist.name;
   const party = Object.values(story.world.people).filter((p) => p.inParty && !p.away).map((p) => p.name);
   const company = party.length ? ` why ${listOf(party, 'en')} ${party.length === 1 ? 'is' : 'are'} with ${you} and what they are to each other;` : '';
-  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: who ${you} is and the life they lead here (from YOU); where they are right now; why they are there today;${company} then what has just happened, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
+  // The scene's place is named: a world builder's opening may set the scene somewhere else (seen with an
+  // open model), and the people the game knows to be present are the ones at this place.
+  const place = story.world.places[story.scenes[story.scenes.length - 1]?.placeId ?? '']?.name;
+  return `story opening: this is the first scene of the story, and ${you} has not acted yet. The player knows nothing of this world or this moment yet, so begin with a brief introduction before anything happens, each part a short passage of its own: who ${you} is and the life they lead here (from YOU); where they are right now${place ? ` (${place}: the scene is set there)` : ''}; why they are there today;${company} then what has just happened, from this: ${story.opening ?? 'the scene the packet describes.'} The whole introduction is a few plain sentences, no history lesson and no lists: the player should know where they are, who they are and what is going on as fast as possible. Bring in whoever the packet says is present, and stop at the first moment where what happens next is the player's choice.`;
 }
 /**
  * What is said of someone now, as the parts the player can describe: their words, and their age (today,
@@ -332,13 +346,164 @@ export class Session {
     if (l.first) beats.push(...this.storyBeats(l.first));
     return { n: this.story.totals.turns + 1, beats, groups: [0] };
   }
-  /** The narrator's paragraphs as the log shows them: narration, and speech with the speaker looked up. */
+  /**
+   * The narrator's paragraphs as the log shows them: narration, and speech with the speaker looked up
+   * (speakers.ts): a person, the protagonist (who "you"), or a name that is nobody's, written as a name.
+   */
   private storyBeats(parts: StoryPart[]): Beat[] {
+    const here = castOf(this.story, this.scene.placeId);
     return parts.map((part): Beat => {
-      if (part.type !== 'say') return { type: 'narration', text: part.text };
-      const person = this.person(part.tag.toLowerCase());
-      return { type: 'say', who: person?.id ?? '', name: person?.name ?? part.tag, manner: part.manner, text: part.text, ...(part.segs ? { segs: part.segs } : {}) };
+      if (part.type !== 'say') return { type: 'narration', text: part.text, ...(part.lead ? { lead: true as const } : {}) };
+      const s = resolveSpeaker(this.story, part.tag, here);
+      const [who, name] = s.kind === 'person' ? [s.person.id, s.person.name] : s.kind === 'you' ? [YOU, this.story.protagonist.name] : ['', s.name];
+      return { type: 'say', who, name, manner: part.manner, text: part.text, ...(part.segs ? { segs: part.segs } : {}) };
     });
+  }
+
+  /**
+   * What the reader of a reply needs to read speech written as prose (speech.ts), or undefined when it is
+   * not read that way. Only an open model's replies are (Venice, NanoGPT): Claude keeps to the contract,
+   * and its prose, quotes and all, is read exactly as it always was. The context is what the people here
+   * are called (name, short name, aliases, the first word of a long name), and who a "she" at the start of
+   * the reply is: the person the player spoke to, else the last one to speak in the scene.
+   */
+  private speechContext(input: { to: string | null; text: string }): SpeechContext | undefined {
+    const to = input.to;
+    if (serviceOf(this.deps.models().narrator) === 'anthropic') return undefined;
+    const story = this.story;
+    const here = castOf(story, this.scene.placeId).map((id) => this.person(id)).filter((p): p is Person => !!p);
+    const names = speechNames(here);
+    const you = story.protagonist.name;
+    let lastSpeaker: string | null = to && to !== YOU && this.person(to) ? to : null;
+    for (const t of [...this.scene.turns].reverse()) {
+      if (lastSpeaker) break;
+      // The last line by someone other than the protagonist (lines kept before lines were resolved included).
+      const say = [...t.beats].reverse().find((b): b is Extract<Beat, { type: 'say' }> => b.type === 'say' && !isProtagonistLine(b, you));
+      if (say) lastSpeaker = say.who || say.name;
+    }
+    // Words for the people here beyond the usual ones: their roles and the names of their groups.
+    const nouns = here.flatMap((p) => `${p.role} ${p.count > 1 ? p.name : ''}`.toLowerCase().split(/[^\p{L}]+/u)).filter((w) => w.length >= 4);
+    return { lang: this.lang, names, lastSpeaker, said: input.text, you: [you, you.split(/\s+/)[0] ?? ''].filter(Boolean), nouns };
+  }
+
+  /**
+   * Whoever speaks in a telling is in the scene, so that the player can speak to them. Who is here is
+   * where people are (castOf), and the narrator cannot move anyone, so before this a weaker model that
+   * voiced someone from elsewhere, or someone it made up, left the player talking to "nobody here".
+   *   - Someone of the world from another place comes into the scene (a visitor) when they speak under a
+   *     name that is surely theirs (id, whole name, short name, alias: speakers.ts calls it strong) on a
+   *     line whose speaker the reply itself says, or when "met:" names them and the reply does too. They
+   *     go back where they were when the protagonist leaves the place (sendVisitorsHome).
+   *   - A speaker the world does not hold ("Porter", "Mirall Quillhaven") is made for the scene: an extra
+   *     who can be spoken to while it lasts and is gone when it ends. Never one made in an earlier scene:
+   *     the "woman" of one scene is not the woman of the next.
+   * A guessed speaker (a "she" carried in from before the reply) or a weak match brings nobody in: it only
+   * names the line. Speech beats are pointed at the person they now have. Undone with the telling.
+   */
+  private bringSpeakersIn(scene: Scene, parts: StoryPart[], telling: Beat[], met: string[], left: readonly string[] = [], journey = false): void {
+    const story = this.story;
+    const here = new Set(castOf(story, scene.placeId));
+    // Who was here as the turn began and is gone before its telling (`left`: beaten in its fight, or left
+    // behind by its journey, whose reply tells the leaving too) may still have a word in it, a parting one or
+    // a last one: the line is theirs, and they stay where they are.
+    const behind = new Set(left.filter((id) => !here.has(id) && this.person(id)));
+    const come = (p: Person, made = false) => {
+      if (here.has(p.id) || p.inParty || p.away) return;
+      const first = !made && !p.met;
+      (scene.visitors ??= {})[p.id] = { from: p.placeId, ...(made ? { made: true as const } : {}), ...(first ? { first: true as const } : {}) };
+      p.placeId = scene.placeId;
+      if (!scene.cast.includes(p.id)) scene.cast.push(p.id);
+      // Met now, though the narrator has not been told who they are: the next card it gets for them is the
+      // full one, whenever and wherever that is (in this scene, the next turn's note sends it).
+      if (p.count === 1) { if (first && p.tier !== 'extra') p.cardOwed = true; p.met = true; }
+      delete p.unknown;
+      here.add(p.id);
+    };
+    parts.forEach((part, i) => {
+      const b = telling[i];
+      if (part.type !== 'say' || b?.type !== 'say' || b.who === YOU || part.guess) return;
+      const s = resolveSpeaker(story, part.tag, [...here, ...behind]);
+      if (s.kind === 'person') {
+        // Someone made a line or two earlier in this same reply: the later lines are theirs too.
+        if (!b.who) { b.who = s.person.id; b.name = s.person.name; }
+        if (s.strong && !behind.has(s.person.id)) come(s.person);
+        return;
+      }
+      if (s.kind !== 'label') return;
+      // Nobody is made on a journey: a stranger's line may belong to the leaving or to the arrival.
+      if (journey) return;
+      const made = this.extraFor(scene, s.name);
+      if (!made) return;
+      b.who = made.id;
+      b.name = made.name;
+      come(made, true);
+    });
+    // "met:" alone is weak (models write ids they make up): only someone the narration also names comes in
+    // (not one a character only talks about: "We should see Sela tomorrow").
+    const told = fold(parts.filter((p) => p.type === 'narration').map((p) => p.text).join(' '));
+    for (const id of met) {
+      const p = this.person(id);
+      if (p && !behind.has(p.id) && [p.name, p.short].some((n) => n && fold(n).length >= 3 && ` ${told} `.includes(` ${fold(n)} `))) come(p);
+    }
+  }
+
+  /** Whether someone came into this scene while it was played (rather than being in it, or carried into its packet, from the start). */
+  private joinedHere(scene: Scene, id: string): boolean {
+    const v = scene.visitors?.[id];
+    return !!v && !v.carried;
+  }
+
+  /** A person made for this scene for a speaker the world does not hold. Null for words that are nobody ("Voices"), and past a few in one scene. */
+  private extraFor(scene: Scene, name: string): Person | null {
+    const story = this.story;
+    const key = fold(name);
+    if (!key || NOBODY.has(key) || key.split(' ').some((w) => NOBODY.has(w))) return null;
+    // Made earlier in this same scene under the same name: the same one.
+    const madeHere = Object.entries(scene.visitors ?? {}).filter(([, v]) => v.made).map(([id]) => story.world.people[id]).filter((p): p is Person => !!p);
+    const same = madeHere.find((p) => fold(p.name) === key);
+    if (same) return same;
+    // A scene does not fill up with made people: past a few, a speaker stays a name on the line.
+    if (madeHere.length >= MADE_PER_SCENE) return null;
+    // An id no world builder or filled-in place can produce ("__" never comes out of slug()), and never
+    // given again in another scene: what refers to a person gone with their scene (an undo record, an event)
+    // can never land on someone else.
+    const base = `${slug(name) || 'extra'}__${scene.id}`;
+    let id = base;
+    for (let i = 2; Object.hasOwn(story.world.people, id) || Object.hasOwn(story.world.places, id); i++) id = `${base}_${i}`;
+    // Made at "nowhere": coming into the scene places them here and records them as made for it.
+    const p: Person = {
+      id, name, short: name, role: '', hue: '', tier: 'extra', count: 1, card: '', placeId: 'nowhere',
+      inParty: false, pinned: false, met: true, kind: 'friendship', bond: 0, attitude: '', values: [], valuesKnown: [],
+      grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 }, aliases: [],
+    };
+    story.world.people[id] = p;
+    return p;
+  }
+
+  /** People made for a scene are gone when it ends (before the scribe writes it up: it never records them). */
+  private dropMade(scene: Scene): void {
+    const story = this.story;
+    for (const [id, v] of Object.entries(scene.visitors ?? {})) {
+      if (!v.made) continue;
+      delete story.world.people[id];
+      scene.cast = scene.cast.filter((x) => x !== id);
+      delete scene.visitors![id];
+    }
+    if (scene.visitors && !Object.keys(scene.visitors).length) delete scene.visitors;
+  }
+
+  /**
+   * Visitors from elsewhere go back where they came from once the protagonist leaves the place: after the
+   * scribe has read the scene, so that whoever died in it died here (and dropped here what they carried).
+   * Not someone who travels with the protagonist now, nor one the scribe moved or saw die.
+   */
+  private sendVisitorsHome(scene: Scene, leaving: boolean): void {
+    if (!leaving || !scene.visitors) return;
+    for (const [id, v] of Object.entries(scene.visitors)) {
+      const p = this.person(id);
+      if (p && !p.inParty && !p.away && p.placeId === scene.placeId) p.placeId = v.from;
+    }
+    delete scene.visitors;
   }
 
   subscribe(fn: () => void): () => void {
@@ -355,7 +520,7 @@ export class Session {
   private get lang(): Lang { return this.story.settings.language === 'pt' ? 'pt' : 'en'; }
   /** A word of the rules (an ability, a stage of a bond, a path) in the story's language. */
   private rule(word: string): string { return tl(this.lang, word); }
-  private person(id: string): Person | undefined { return this.story.world.people[id]; }
+  private person(id: string): Person | undefined { return Object.hasOwn(this.story.world.people, id) ? this.story.world.people[id] : undefined; }
   private name(id: string): string { return id === YOU ? this.story.protagonist.name : (this.person(id)?.name ?? id); }
 
   // ---------- What the player can do ----------
@@ -853,6 +1018,13 @@ export class Session {
     const story = this.story;
     const startedIn = this.scene;
     let scene = startedIn;
+    // Who is here as the turn begins. Someone gone before the narrator tells it (beaten in this turn's fight,
+    // or left behind by its journey) may still have a word in the telling: theirs, and it moves nobody.
+    const hereAtStart = castOf(story, startedIn.placeId);
+    // Who the scene's packet gives a card (the first people of its cast, as buildPacket does), taken before
+    // anything this turn changes the cast (a fight won takes the beaten out of it).
+    const packetCards = (sc: Scene): string[] => sc.cast.filter((x) => this.person(x)).slice(0, BUDGET.peopleCards);
+    const startCards = startedIn.turns.length === 0 ? packetCards(startedIn) : [];
     const usage: UsageEntry[] = [];
     const asked = input.clarifies ?? null;
     // When the game asked what was meant, the log shows the first text with the answer under it.
@@ -909,6 +1081,20 @@ export class Session {
     if (story.tellNext?.length) { if (!opening || scene === startedIn) lines.unshift(...toldNext(story)); delete story.tellNext; }
     if (opening && !lines.some((l) => l.startsWith('travel:'))) lines.unshift('new scene: set the place and who is there in two or three sentences before anything else.');
     hints.opening = opening;
+    // The scene's packet goes out with this request for the first time: whoever it gives a card has been
+    // described in full if that was owed. (A scene this turn opened, a journey, has had no fight yet.)
+    if (opening) for (const id of scene === startedIn ? startCards : packetCards(scene)) delete this.person(id)!.cardOwed;
+    // Someone of the world who came into this scene because the telling had them speak (a visitor) had no
+    // card in its packet: theirs now, once, whatever kind of turn this is (talk, a fight, a wait), so that
+    // the narrator plays them as the world has them; in full when this was the first meeting.
+    const cardNow = this.scene;
+    for (const [id, v] of Object.entries(cardNow.visitors ?? {})) {
+      const p = this.person(id);
+      if (!p || v.made || v.carried || !p.card || p.placeId !== cardNow.placeId) continue;
+      if (cardNow.turns.some((t) => t.engineNote.includes(`\ncard [${id}] `)) || lines.some((l) => l.startsWith(`card [${id}] `))) continue;
+      lines.push(`card ${personCard(story, p, cardNow, !!v.first || !!p.cardOwed)} ${whereLine(story, p)}`.trim());
+      delete p.cardOwed;
+    }
     const s = story.protagonist.sheet;
     lines.push(`now: ${clockLabel(story.clock).replace(' · ', ', ')}. ${story.protagonist.name}: hit points ${s.hp}/${maxHp(s)}, energy ${s.energy}/${maxEnergy(s)}.`);
     // What the narrator is shown as the player's line. Fixed once sent: it is replayed on every later turn
@@ -919,7 +1105,9 @@ export class Session {
       userText = `${toName ? `(to ${toName}) ` : ''}${asked.original} [The game asked: "${asked.question}" The player answered: ${input.text}]`;
       lines.unshift('clarified: the game asked the player what they meant, and the answer in brackets settles it. Where the answer and the first text differ, follow the answer.');
     }
-    return { input, userText, beats, lines, opening, hints, usage, moved: scene !== startedIn, after, ...(this.waitNow ? { wait: this.waitNow } : {}) };
+    const hereNow = new Set(castOf(story, scene.placeId));
+    const left = hereAtStart.filter((id) => !hereNow.has(id));
+    return { input, userText, beats, lines, opening, hints, usage, moved: scene !== startedIn, left, after, ...(this.waitNow ? { wait: this.waitNow } : {}) };
   }
 
   /** Why time cannot be let pass now, by the rules alone, or null. In the story's language. */
@@ -1357,6 +1545,15 @@ export class Session {
         const can = canJoin(story, who);
         if (can.ok) {
           joinParty(who);
+          // Someone who came into the scene while it was played had no card in its packet: theirs now, unless
+          // a turn sent it (in full if they were never described), so that the narrator plays the companion.
+          const v = scene.visitors?.[who.id];
+          if (v && !v.carried && !v.made && !scene.turns.some((t) => t.engineNote.includes(`\ncard [${who.id}] `))) {
+            lines.push(`card ${personCard(story, who, scene, !!v.first || !!who.cardOwed)} ${whereLine(story, who)}`.trim());
+            delete who.cardOwed;
+          }
+          // Someone who came into the scene and now travels with the protagonist no longer goes back.
+          delete scene.visitors?.[who.id];
           lines.push(`company: ${p.name} asks ${who.name} to come along, and ${who.name} agrees: they travel with ${p.name} from now on. Play the yes in their own voice.`);
           beats.push({ type: 'notes', notes: [{ kind: 'company', who: who.id, text: tl(this.lang, '{name} joins your party', { name: who.name }), tone: 'good' }] });
         } else if (can.reason === 'already') {
@@ -1379,6 +1576,8 @@ export class Session {
         // A crowd or a passer-by cannot come along: the asking is plain talk.
       } else if (who) {
         leaveParty(who, scene.placeId);
+        // Told to stay here, they stay here: not sent back anywhere when the scene ends.
+        delete scene.visitors?.[who.id];
         lines.push(`company: at ${p.name}'s word, ${who.name} no longer travels with them and stays here for now. Play how ${who.name} takes it.`);
         beats.push({ type: 'notes', notes: [{ kind: 'company', who: who.id, text: tl(this.lang, '{name} leaves your party and stays at {place}', { name: who.name, place: story.world.places[scene.placeId]?.name ?? tl(this.lang, 'this place') }), tone: 'plain' }] });
       }
@@ -1460,9 +1659,17 @@ export class Session {
     // sent again with every later turn of the scene. Someone not met yet is described in full, as the
     // packet describes anyone met for the first time.
     const found = findMentions(story, input.clarifies ? `${input.clarifies.original} ${input.text}` : input.text, r.mentions);
-    const carded = new Set(scene.cast.filter((id) => story.world.people[id]).slice(0, BUDGET.peopleCards));
+    // The packet carded the scene's first people; someone who came in while it was played never had a card from it.
+    const carded = new Set(scene.cast.filter((id) => story.world.people[id] && !this.joinedHere(scene, id)).slice(0, BUDGET.peopleCards));
     const sent = (id: string): boolean => scene.turns.some((t) => t.engineNote.includes(`\ncard [${id}] `));
-    for (const person of found.people.filter((x) => !carded.has(x.id) && !sent(x.id)).slice(0, 2)) lines.push(`card ${personCard(story, person, undefined, !person.met)} ${whereLine(story, person)}`.trim());
+    // People made for the scene have no card to give. Someone who came into this scene for the first time gets
+    // the full one, with what they know chosen for meeting them here (as the visitor's card is); anyone else
+    // gets the card as it was, full if never met or never described (Person.cardOwed).
+    for (const person of found.people.filter((x) => !carded.has(x.id) && !sent(x.id) && !lines.some((l) => l.startsWith(`card [${x.id}] `)) && !scene.visitors?.[x.id]?.made).slice(0, 2)) {
+      const came = !!scene.visitors?.[person.id]?.first && !scene.visitors[person.id]!.carried;
+      lines.push(`card ${personCard(story, person, came ? scene : undefined, !person.met || came || !!person.cardOwed)} ${whereLine(story, person)}`.trim());
+      delete person.cardOwed;
+    }
     for (const place of found.places.filter((x) => x.id !== scene.placeId).slice(0, 2)) lines.push(`place [${place.id}] ${place.name}: ${clip(place.card, 220)}`);
     if (r.recall.length) for (const e of recall(story, r.recall, 3)) lines.push(`memory ${recallLine(story, e)}`);
     return null;
@@ -1938,12 +2145,18 @@ export class Session {
    * the caller to show on the turn the player is looking at: the turn that ended the scene, or the
    * journey that left it.
    */
-  private async closeScene(scene: Scene, usage: UsageEntry[], ending: string | null = null): Promise<Note[]> {
+  private async closeScene(
+    scene: Scene, usage: UsageEntry[], ending: string | null = null,
+    /** The protagonist leaves the place (rather than the story pausing there). */ leaving = true,
+    /** The scene is only cut because its transcript grew long: the people made for it are still here. */ keepMade = false,
+  ): Promise<Note[]> {
     const notes: Note[] = [];
     if (scene.ended) return notes;
     const story = this.story;
     scene.ended = true;
     scene.combat = null;
+    // People made for the scene are gone before anything reads who was here (the scribe never records them).
+    if (!keepMade) this.dropMade(scene);
     // A power copied or taken for the scene goes back, and one that was taken is its owner's again.
     const lent = (story.protagonist.sheet.arts ?? []).find((a) => a.id === BORROWED);
     const owner = giveBack(story);
@@ -1954,7 +2167,7 @@ export class Session {
       story.protagonist.xpEarned += xp;
       notes.push({ kind: 'xp', amount: xp });
     }
-    if (scene.turns.length === 0) { scene.summary = null; return notes; }
+    if (scene.turns.length === 0) { scene.summary = null; this.sendVisitorsHome(scene, leaving); return notes; }
     // Does the chapter end here? Decided by rule, before the scribe is asked, so that the one call can write the chapter up too.
     const lastOfChapter = chapterEnds(story);
     const earlier = lastOfChapter ? chapterScenes(story).filter((sc) => sc !== scene).map((sc) => sc.summary ?? '').filter(Boolean) : null;
@@ -2045,6 +2258,8 @@ export class Session {
       scene.summary = clip(`${scene.summary} ${left}`, 380);
       notes.push({ kind: 'company', who: p.id, text: tl(this.lang, '{name} leaves your party: {grievance}', { name: p.name, grievance: p.grievance ?? '' }), tone: 'bad' });
     }
+    // Visitors from elsewhere go home now, if the protagonist is leaving: the scribe has read the scene as it was.
+    this.sendVisitorsHome(scene, leaving);
     this.phase = before;
     return notes;
   }
@@ -2098,7 +2313,8 @@ export class Session {
 
   private bond(who: string, tier: BondTier, value: 'touches' | 'offends' | null, text: string, notes: Note[], scene: Scene): void {
     const p = this.person(who);
-    if (!p || p.count > 1) return;
+    // Someone made for this scene only (a bystander the narrator voiced) is gone when it ends: no bond to keep.
+    if (!p || p.count > 1 || scene.visitors?.[who]?.made) return;
     const day = this.story.clock.day;
     const small = p.smallGains.day === day ? p.smallGains.points : 0;
     // An act that matters, done for someone who holds a grievance, is the amends: the grievance is settled, and the act counts in full.
@@ -2435,6 +2651,8 @@ export class Session {
       // Another take may carry the player's note on the telling: sent with this request only, never kept in the transcript.
       const sent = prepared.note ? `${engineNote}\n${prepared.note}` : engineNote;
       const req = narratorRequest(story, scene, { userText: prepared.userText, engineNote: sent, opening: prepared.opening }, this.deps.models(), prepared.hints);
+      // Read with the same context the reply is kept with, so the passage on screen is the one that stays.
+      const speech = this.speechContext(prepared.input);
       let received = '';
       const res = await this.call('narrator', () => this.deps.transport.send(req, {
         signal: this.abort?.signal,
@@ -2443,7 +2661,7 @@ export class Session {
           // The first passage goes on screen once, whole, the moment its last paragraph is complete.
           // What arrives after it is not shown: it waits for Continue.
           if (!this.live || this.live.first) return;
-          const first = firstPassageSoFar(received, this.deps.paging());
+          const first = firstPassageSoFar(received, this.deps.paging(), speech);
           if (first) { this.live.first = first; this.emit(); }
         },
       }), prepared.usage);
@@ -2471,13 +2689,25 @@ export class Session {
     const story = this.story;
     const scene = this.scene;
     {
-      const parsed = parseReply(reply);
-      const beats = [...prepared.beats, ...this.storyBeats(parsed.parts)];
+      const parsed = parseReply(reply, this.speechContext(prepared.input));
+      const telling = this.storyBeats(parsed.parts);
+      const beats = [...prepared.beats, ...telling];
       // The story as the engine left it, before the telling: another take starts again from here.
       const told = JSON.stringify(story);
       this.told = told;
       // Someone the protagonist had never heard of was named in the telling: now they have.
       for (const p of unknownNamedIn(story, parsed.parts.map((part) => part.text).join(' '))) delete p.unknown;
+      // Whoever speaks in the telling is here, and can be spoken to.
+      this.bringSpeakersIn(scene, parsed.parts, telling, parsed.flags.met, prepared.left, prepared.moved);
+      // An open model's reply that strayed from the contract's shape is sent back to it from now on in that
+      // shape (canonicalReply), so that it sees well-formed replies of its own (it imitates them), without
+      // paragraphs it repeated word for word from earlier in the scene. Claude's are sent as received.
+      const canon = serviceOf(this.deps.models().narrator) === 'anthropic' ? null
+        : canonicalReply(parsed.parts.map((p, i) => {
+          const b = telling[i];
+          return p.type === 'say' && b?.type === 'say' ? { ...p, tag: b.who === YOU ? 'you' : b.who || b.name } : p;
+        }), reply, new Set(scene.turns.flatMap((t) => storyParagraphs(replayed(t)))));
+      const shaped = canon && flatText(canon) !== flatText(reply) ? canon : null;
       const notes: Note[] = [];
       const follow = this.applyFlags(parsed.flags, prepared, scene, notes);
       if (notes.length) beats.push({ type: 'notes', notes });
@@ -2490,9 +2720,9 @@ export class Session {
       const usage = again ? [...again.usage, ...prepared.usage] : prepared.usage;
       const turn: Turn = {
         n: story.totals.turns, input: prepared.input.clarifies?.original ?? prepared.input.text, to: prepared.input.to, clock: { ...story.clock },
-        beats, groups: groupBeats(beats, this.deps.paging()), userText: prepared.userText, engineNote, reply,
+        beats, groups: groupBeats(beats, this.deps.paging()), userText: prepared.userText, engineNote, reply, ...(shaped ? { shaped } : {}),
         usage, cost: usage.reduce((sum, u) => sum + u.cost, 0), suggestions: parsed.flags.suggestions,
-        prep: { engine: prepared.beats.length, opening: prepared.opening, moved: prepared.moved, ...(prepared.wait ? { wait: prepared.wait } : {}) },
+        prep: { engine: prepared.beats.length, opening: prepared.opening, moved: prepared.moved, ...(prepared.wait ? { wait: prepared.wait } : {}), ...(prepared.left.length ? { left: prepared.left } : {}) },
         ...(again ? { takes: again.takes.includes(reply) ? again.takes : [...again.takes, reply] } : {}),
       };
       scene.turns.push(turn);
@@ -2503,7 +2733,9 @@ export class Session {
       const tooLong = transcriptChars(scene) > SCENE_MAX_CHARS;
       if (!this.combat && !story.over && (follow.moveTo || follow.endScene || tooLong)) {
         const extra: UsageEntry[] = [];
-        const closing = await this.closeScene(scene, extra);
+        // A scene cut only because its transcript grew long goes on as it was: nobody made for it leaves.
+        const split = tooLong && !follow.moveTo && !follow.endScene;
+        const closing = await this.closeScene(scene, extra, null, !!follow.moveTo, split);
         if (closing.length) {
           const tail = turn.beats[turn.beats.length - 1];
           if (tail?.type === 'notes') tail.notes.push(...closing);
@@ -2524,7 +2756,16 @@ export class Session {
             turn.cost = turn.usage.reduce((sum, u) => sum + u.cost, 0);
           }
         }
-        startScene(story, follow.moveTo ?? scene.placeId);
+        // Whoever came in and was never described to the narrator is described in full in the next packet
+        // they are in (Person.cardOwed), this one or a later one.
+        const next = startScene(story, follow.moveTo ?? scene.placeId);
+        // The story pauses at the same place: whoever came in and is still here is in the next scene too (and in
+        // its packet, which carries their card), not someone the scribe saw go elsewhere or die. People made for
+        // the scene stay only when it was cut for length, and go at its real end wherever they are.
+        if (!follow.moveTo && scene.visitors) {
+          const stay = Object.entries(scene.visitors).filter(([id, v]) => { const p = this.person(id); return !!p && (!!v.made || (p.placeId === scene.placeId && !isAway(p))); });
+          if (stay.length) next.visitors = Object.fromEntries(stay.map(([id, v]) => [id, { from: v.from, carried: true as const, ...(v.made ? { made: true as const } : {}) }]));
+        }
         // A power this turn gave or took back after its own telling would wait to be told at the next
         // turn; the new scene's packet, written just now, already has it.
         delete story.tellNext;
@@ -2580,7 +2821,7 @@ export class Session {
     const check = beats.find((b): b is Extract<Beat, { type: 'check' }> => b.type === 'check');
     if (check) { hints.outcome = check.result.outcome; hints.checkLabel = check.result.label; }
     return {
-      input, userText: turn.userText, beats, lines: turn.engineNote.split('\n').slice(1), opening: prep.opening, hints, usage: [], moved: prep.moved, after: [], ...(prep.wait ? { wait: prep.wait } : {}),
+      input, userText: turn.userText, beats, lines: turn.engineNote.split('\n').slice(1), opening: prep.opening, hints, usage: [], moved: prep.moved, left: prep.left ?? [], after: [], ...(prep.wait ? { wait: prep.wait } : {}),
       ...(note.trim() ? { note: `retake: the player asked for this turn to be told again. Their note on the telling, about how it is told and never about what succeeds: "${clip(note.trim(), 200)}"` } : { note: 'retake: the player asked for this turn to be told again, differently: the same results, told afresh.' }),
     };
   }
@@ -2808,7 +3049,7 @@ export class Session {
       const item = takeRelic(story, id);
       const relic = relicOf(story, item ?? undefined);
       if (!item || !relic) continue;
-      this.record(scene, { text: tl(this.lang, 'You took {item}.', { item: item.name }), importance: 3, reach: 'local', actors: [], witnesses: scene.cast.filter((x) => this.person(x)?.count === 1) });
+      this.record(scene, { text: tl(this.lang, 'You took {item}.', { item: item.name }), importance: 3, reach: 'local', actors: [], witnesses: scene.cast.filter((x) => this.person(x)?.count === 1 && this.person(x)?.tier !== 'extra') });
       notes.push({ kind: 'info', text: relic.use === 'eaten'
         ? tl(this.lang, 'You have {item}. Eat it, in the story or on the Character screen, and its power is yours for good.', { item: item.name })
         : tl(this.lang, 'You have {item}. Its power, {power}, is yours while you carry it.', { item: item.name, power: relic.power.name }) });
@@ -2833,7 +3074,7 @@ export class Session {
     }
     for (const a of f.attitudes) {
       const p = this.person(a.who);
-      if (p) { p.attitude = clip(a.attitude, 28); p.attitudeWhy = a.why ? clip(a.why, 80) : p.attitudeWhy; }
+      if (p && !scene.visitors?.[p.id]?.made) { p.attitude = clip(a.attitude, 28); p.attitudeWhy = a.why ? clip(a.why, 80) : p.attitudeWhy; }
     }
     // A thread's note is "<word>: <the narrator's words>", or the word alone: the screen sets what is before the first colon in bold.
     for (const t of f.threads) {
@@ -2856,7 +3097,15 @@ export class Session {
       story.commitments.push({ id: nextId('c', story), text: clip(pr.text, 120), dueLabel: clip(pr.due || tl(this.lang, 'when you can'), 40), dueDay: null, done: false });
       notes.push({ kind: 'promise', text: clip(pr.text, 120) });
     }
-    for (const id of f.met) { const p = this.person(id); if (p) p.met = true; }
+    // Someone never met whom "met:" names but who is not here (only talked about: "met:" alone brings nobody
+    // in) has not been described to the narrator: the first card it gets for them is the full one.
+    const hereNow = f.met.length ? new Set(castOf(story, scene.placeId)) : null;
+    for (const id of f.met) {
+      const p = this.person(id);
+      if (!p) continue;
+      if (!p.met && p.count === 1 && p.tier !== 'extra' && !hereNow!.has(p.id)) p.cardOwed = true;
+      p.met = true;
+    }
 
     // Money and things that changed hands in the story, outside the engine's trades. The narrator names
     // a price word; the rules set the amount. A fortune comes only with something finished in the same reply.
@@ -2956,7 +3205,9 @@ export function groupBeats(beats: Beat[], paging: boolean): number[] {
   beats.forEach((b, i) => {
     if (b.type !== 'narration' && b.type !== 'say') return;
     const len = b.text.length;
-    if (seenStory && size >= PASSAGE_MIN_CHARS) { groups.push(i); size = 0; }
+    // A spoken line stays on the page of the sentence that leads into it.
+    const led = b.type === 'say' && beats[i - 1]?.type === 'narration' && (beats[i - 1] as { lead?: true }).lead;
+    if (seenStory && size >= PASSAGE_MIN_CHARS && !led) { groups.push(i); size = 0; }
     seenStory = true;
     size += len;
   });

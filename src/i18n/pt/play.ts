@@ -187,6 +187,7 @@ export default {
   'Pinned': 'Em destaque',
   'No bond yet': 'Sem vínculo ainda',
   'Talk': 'Conversar',
+  'Talk to {name}': 'Conversar com {name}',
   '<b>New stage: {stage}</b>{name} wants a moment with you. Give them some quiet time in the story and it will come.': '<b>Nova etapa: {stage}</b>{name} quer um momento com você. Dê a essa pessoa um tempo tranquilo na história e ele virá.',
   'Moments that mattered': 'Momentos que importaram',
   'today': 'hoje',

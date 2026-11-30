@@ -59,6 +59,9 @@
 .say-h{display:flex;align-items:center;gap:var(--sp-2);margin-bottom:5px;min-height:22px}
 .say-n{font-size:var(--fs-md);color:var(--p)}
 .say-m{font-size:var(--fs-sm);font-style:italic;color:var(--c-text-2)}
+/* The protagonist's own spoken words: on the story's side (the player's side is for what the player sent), outlined in their colour */
+.say.is-you{border-color:var(--c-accent-line)}
+.say.is-you .say-n{color:var(--c-accent-text)}
 .say p,.act p{font-size:var(--fs-speech);line-height:var(--lh-speech);text-wrap:pretty}
 .aside{font-family:var(--font-story);font-style:italic;line-height:1;color:var(--c-text-2)} /* line-height 1: the serif must not stretch the sans line */
 
@@ -87,7 +90,10 @@ body[data-mode="input"] :is(.go,.go-row),body[data-mode="continue"] .compose{dis
 .sg:hover>span{border-color:var(--c-accent-text);color:var(--c-accent-text)}
 .field{display:flex;align-items:center;height:50px;padding-right:2px;border:1px solid var(--c-line-strong);border-radius:var(--r-lg);background:var(--c-card)}
 .field:focus-within{border-color:var(--c-accent-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent)}
-.to{flex:none;height:48px;display:flex;align-items:center;gap:6px;padding:0 6px 0 var(--sp-3);border-right:1px solid var(--c-line);border-radius:11px 0 0 11px;font-size:var(--fs-md)}
+.to{flex:0 1 auto;min-width:0;max-width:min(50%,calc(100% - 196px));height:48px;display:flex;align-items:center;gap:6px;padding:0 6px 0 var(--sp-3);border-right:1px solid var(--c-line);border-radius:11px 0 0 11px;font-size:var(--fs-md)}
+/* A long name (a bystander the story named "Woman with laundry") is cut short, never the box to type in. */
+.to>*{flex:none}
+.to>b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .to-k{color:var(--c-text-2)}
 .to .i{color:var(--c-text-2)}
 .field input{flex:1;min-width:0;height:48px;padding:0 10px;border:0;outline:0;background:none;font-size:var(--fs-lg)}

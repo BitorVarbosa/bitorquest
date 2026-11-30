@@ -265,7 +265,8 @@ export const asksIn = (p: Person): boolean => !!p.pendingMoment && p.bond >= 60 
 
 /** How someone stands with the protagonist, for their card. The kind is the one that may be shown (a love is a friendship for anyone under 18, and in a story with no romance). */
 export function bondLine(story: Story, p: Person): string {
-  if (p.bond <= 0) return `no bond; ${p.attitude.toLowerCase()}`;
+  // Someone made for a scene has no attitude (people of the world always have one).
+  if (p.bond <= 0) return p.attitude ? `no bond; ${p.attitude.toLowerCase()}` : 'no bond';
   return `${kindShown(story, p)}, ${stageName(p.bond)} (${p.bond}/100); ${p.attitude.toLowerCase()}`;
 }
 
@@ -332,7 +333,7 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   if (p.count > 1) return clip(`[${p.id}] ${p.name} ×${p.count} — ${p.role}. ${p.card}`, BUDGET.personCrowd);
   // Companions and the story's major people have more to them (goals, a secret): they get the larger card.
   const budget = p.inParty || p.tier === 'major' ? BUDGET.personParty : BUDGET.personNamed;
-  const head = `[${p.id}] ${p.name} — ${p.role}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(story, p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
+  const head = `[${p.id}] ${p.name}${p.role ? ` — ${p.role}` : ''}${p.inParty ? ', in your party' : ''}. ${cap(bondLine(story, p))}${p.attitudeWhy ? ` (${p.attitudeWhy})` : ''}.`;
   const parts = [head];
   if (p.values.length) parts.push(`Values ${p.values.join(', ')}.`);
   if (p.grievance) parts.push(`Open grievance: ${p.grievance}`);
