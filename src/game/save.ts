@@ -17,8 +17,9 @@ import { t } from '../i18n';
 import { buildPacket } from './cards';
 import { tidyDetails } from './details';
 import { cleanLaws } from './laws';
+import { CORE_MAX, cleanCore, isPeopleNorm } from './world';
 import { holdScales } from './scales';
-import { cleanNotes, cleanSample } from './telling';
+import { cleanNotes, samplesOf } from './telling';
 import { putAwayScenes } from './story';
 import type { SceneArchive, Story } from './types';
 
@@ -168,8 +169,10 @@ export function upgrade(raw: unknown): Loaded {
     // earlier turn may point into it, and the readers filter it.
     // A writing sample and the player's wishes reach the narrator word for word too (telling.ts): held to their shape.
     if (isObject(story.settings)) {
-      const sample = cleanSample(story.settings.sample);
-      if (sample) story.settings.sample = sample; else delete story.settings.sample;
+      // A story keeps up to three samples (decision 120); the one a story kept before that is moved into the list.
+      const samples = samplesOf(story.settings);
+      delete story.settings.sample;
+      if (samples.length) story.settings.samples = samples; else delete story.settings.samples;
       const notes = cleanNotes(story.settings.notes);
       if (notes) story.settings.notes = notes; else delete story.settings.notes;
     }
@@ -178,7 +181,11 @@ export function upgrade(raw: unknown): Loaded {
       const laws = cleanLaws(story.world.laws);
       if (laws.length) story.world.laws = laws; else delete story.world.laws;
     }
+    // What the narrator is always told of the world can be the player's own words (decision 117): held to its length on every read.
+    if (isObject(story.world) && typeof story.world.core === 'string' && story.world.core.length > CORE_MAX) story.world.core = cleanCore(story.world.core);
     // Power scales (decision 112) are read into every fight and check: held to the ones there are, and to the world's highest.
+    // How strong most people are (decision 121) is one of three words, or not said.
+    if (isObject(story.world) && isObject(story.world.rules) && !isPeopleNorm(story.world.rules.people)) delete story.world.rules.people;
     if (isObject(story.world) && isObject(story.world.rules)) holdScales(story.world, isObject(story.protagonist) ? story.protagonist : undefined);
     const people = isObject(story.world) && isObject(story.world.people) ? Object.values(story.world.people) : [];
     for (const p of people) if (isObject(p)) tidyDetails(p, 'keep');

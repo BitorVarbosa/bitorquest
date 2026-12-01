@@ -275,7 +275,7 @@ export function refereeRequest(
   const params: MessageParams = {
     model: models.referee,
     max_tokens: 500,
-    system: refereeSystem(mode),
+    system: refereeSystem(mode, story.settings.style),
     messages: [user(text)],
     ...(info.thinkingOff ? { thinking: info.thinkingOff as MessageParams['thinking'] } : {}),
     output_config: { effort: 'low' },
@@ -315,14 +315,16 @@ export function scribeRequest(
   // on anyone under 18 goes by it, so nobody whose age is known is left out. The number is labelled, so
   // that it is not read as the start of the look and copied into a new one. A group has no age and gets
   // no line, and nor does someone with neither, as before ages existed.
-  const lookLine = (id: string, who: DetailsHolder, look: string | undefined): string[] => {
+  // What someone has on for now (decision 118) follows the look, so that the scribe can say when they change back.
+  const lookLine = (id: string, who: DetailsHolder, look: string | undefined, wearing: string | undefined): string[] => {
     const age = ageOf(who, story);
-    if (age === null) return look ? [`- [${id}] ${look}`] : [];
-    return [look ? `- [${id}] age ${age}: ${look}` : `- [${id}] age ${age}`];
+    const on = wearing ? `${look ? '; ' : ''}wearing now: ${wearing}` : '';
+    if (age === null) return look || on ? [`- [${id}] ${look ?? ''}${on}`] : [];
+    return [look || on ? `- [${id}] age ${age}: ${look ?? ''}${on}` : `- [${id}] age ${age}`];
   };
   const looks = [
-    ...lookLine('you', story.protagonist, story.protagonist.look),
-    ...cast.filter((p) => p.count === 1).flatMap((p) => lookLine(p.id, p, p.look)),
+    ...lookLine('you', story.protagonist, story.protagonist.look, story.protagonist.wearing?.what),
+    ...cast.filter((p) => p.count === 1).flatMap((p) => lookLine(p.id, p, p.look, p.wearing?.what)),
   ];
   const fixed = (story.facts ?? []).filter((f) => f.fixed && f.sceneId === scene.id).map((f) => `- ${f.text}`);
   const text = [

@@ -80,15 +80,25 @@ seu custa alguns centavos, uma vez só.
    entregue ao aplicativo um documento seu (um arquivo de texto, Markdown ou PDF: as anotações da
    sua campanha, um livro de cenário). Diga quem você quer interpretar e como a mesa deve funcionar
    (quão mortal, com quais poderes, com ou sem romance), e escolha o português como língua da
-   história. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
+   história. Se quiser, defina também o **poder** do mundo: como um novo herói começa (Novato,
+   Veterano, Campeão ou Lenda: 5, 7, 10 ou 12 pontos), quão fortes são a maioria das pessoas dali (não
+   lutam, sabem se defender, ou são lutadores treinados) e as escalas de poder. O que ficar em "Pela
+   minha descrição" o construtor escolhe; o que você definir, ele segue. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
    preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Você também pode
    escrever as **leis** do mundo, o que é sempre verdade lá ("Não existe magia", "Os mortos continuam
    mortos"): o narrador as recebe palavra por palavra a cada turno de toda história ali. As leis da sua
    descrição são encontradas durante a construção e aparecem quando você lê o resultado; para um mundo
-   construído antes, o cartão dele em Mundos pode encontrá-las por menos de um centavo. Depois você cria
+   construído antes, o cartão dele em Mundos pode encontrá-las por menos de um centavo. **O que o
+   narrador sempre recebe sobre este mundo**, a descrição curta do construtor que vai a cada turno,
+   aparece ao lado das leis (pode ter spoilers) e é sua para mudar: quando você lê o mundo, no cartão
+   dele em Mundos para as histórias começadas depois, e nas Configurações de uma história só para ela.
+   Depois você cria
    um personagem para ele: o construtor propõe uma ficha (com a sua idade, altura e físico, e algumas
    linhas sobre quem você é, que o narrador lê em todas as cenas), as regras a conferem, e você pode
-   mudar qualquer parte. A história não começa sem a idade do seu
+   mudar qualquer parte. Escolha antes, na mesma tela, **com que força você começa**: o nível do mundo
+   é só o de costume, e a proposta é feita com os pontos que você escolheu. Abaixo dos seus números, a
+   ficha diz como você se sairia um contra um com um lutador fraco, um capaz e um perigoso deste mundo.
+   A história não começa sem a idade do seu
    personagem: se você começar com a ficha em branco, escreva-a. Se alguém começa a história ao seu
    lado, **Quem viaja com você** permite dizer como é, a idade, a altura, o físico e o temperamento,
    e quem é, com as suas palavras ou a partir de uma imagem (uma captura de tela serve: ela é
@@ -156,15 +166,18 @@ quando a história começa (fechado até você abrir: uma história se joga bem 
 criação do mundo, como o padrão de toda história começada nele; e nas Configurações de uma história
 ("Narrativa", "Tom e conteúdo"), a qualquer momento.
 
-- **Estilo de escrita**: Simples, Claro ou Literário. Ou, em vez disso, **uma amostra de escrita**: um
-  trecho de que você gosta da voz, a página de um livro ou um trecho de uma história sua (toque nele,
-  depois em **Mais**, **Usar como amostra de escrita**). O narrador toma a voz dele, as palavras, o
-  ritmo e o humor, e nada mais: nenhuma das pessoas, dos lugares ou dos acontecimentos. A sua história
-  continua na segunda pessoa e no presente, e continua dizendo com clareza o que aconteceu. As amostras
-  ficam só neste aparelho, trinta no máximo, e nunca num mundo que você compartilha; o arquivo de uma
-  história leva a dela. Uma amostra deixa cada turno mais longo em mais ou menos o tamanho dela: lida
-  do cache no Claude, sai barata lá, mas é paga por inteiro na Venice e na NanoGPT. A tela diz quantos
-  tokens.
+- **Estilo de escrita**: Simples, Claro ou Literário. Ou, em vez disso, **amostras de escrita**: até
+  três trechos de que você gosta da voz, a página de um livro ou um trecho de uma história sua (toque
+  nele, depois em **Mais**, **Usar como amostra de escrita**). O narrador toma a voz deles, as
+  palavras, o ritmo e o humor, e nada mais: nenhuma das pessoas, dos lugares ou dos acontecimentos. A
+  sua história continua na segunda pessoa e no presente, e continua dizendo com clareza o que
+  aconteceu. As amostras de uma história dividem o espaço de uma amostra, 2.400 caracteres, então três
+  custam por turno o mesmo que uma. Você guarda, muda e deixa amostras de lado em **Configurações,
+  Amostras de escrita**, ou ao escolhê-las; elas ficam só neste aparelho (amostras feitas em outro
+  aparelho ou em outro endereço não estão lá), trinta no máximo, e nunca num mundo que você
+  compartilha; o arquivo de uma história leva as dela. As amostras deixam cada turno mais longo em mais
+  ou menos o tamanho delas: lidas do cache no Claude, saem baratas lá, mas são pagas por inteiro na
+  Venice e na NanoGPT. A tela diz quantos tokens.
 - **Os seus desejos**, algumas linhas cada: **como é contada** ("fale sem rodeios, com a palavra de
   todo dia para as coisas") e **o que você quer da história** ("um mistério com reviravolta, e tempo
   para explorar"). As sugestões embaixo só preenchem as caixas. Os desejos moldam as palavras e o que o
@@ -183,7 +196,13 @@ valem, digam o que disserem estes campos.
 
 - **Cinco atributos**: Força, Habilidade, Resistência, Armadura, Poder de Fogo. Um teste rola um
   dado de seis faces contra o atributo adequado, um ponto mais fácil com a perícia certa, mais
-  difícil para uma tarefa difícil. Um 6 sempre falha.
+  difícil para uma tarefa difícil. Um 6 sempre falha. Só se pede um teste quando há algo de verdade
+  em jogo: ir até alguém, conversar, perguntar ou olhar em volta nunca pede, em estilo nenhum. O
+  estilo História só testa nos momentos dramáticos; o Brutal testa todo risco de verdade.
+- **Pontos de destino**, alguns por capítulo (nenhum no estilo Brutal). Com 0 pontos de vida, um põe
+  você de pé. Antes de jogar o dado de um teste, **Crítico** gasta um no lugar: o teste dá certo do
+  melhor jeito, e o turno é contado de novo, o que é um pedido a mais ao narrador. Numa luta, a gema
+  ao lado de **Ataque** faz o seu próximo ataque tirar 6, sem custo a mais.
 - **Pontos de vida e energia.** A energia paga as técnicas. O descanso recupera os dois.
 - **As lutas** são jogadas rodada a rodada: atacar, defender, usar uma técnica ou um item, fugir ou
   se render. Os oponentes são descritos pelo quanto parecem feridos, nunca por um número. Com 0
@@ -279,7 +298,12 @@ Amigável, De confiança, Próximo, Devotado.
   fazer por aquela pessoa algo que importe. Um companheiro magoado, que já não seja Amigável, vai
   embora.
 - As pessoas se lembram do que você fez na frente delas, e do que lhes contaram. Um segredo está
-  seguro com um amigo; quem não é seu amigo conta para quem estiver por perto.
+  seguro com um amigo; quem não é seu amigo conta para quem estiver por perto. Peça a alguém que
+  lembre de algo ("lembre a senha: lanterna azul") e a pessoa guarda isso; pergunte depois.
+- **O que você veste.** Troque de roupa para o baile, vista uma armadura ou um disfarce, e a partir da
+  cena seguinte o narrador sabe que você está assim, e o mesmo vale para os companheiros. A tela do
+  personagem e um perfil dizem o que a pessoa está vestindo agora; **De volta às roupas de sempre**
+  desfaz isso.
 
 ## Como as pessoas são
 

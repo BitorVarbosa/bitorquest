@@ -8,9 +8,9 @@ import { GIFT_RANK_MAX } from '../../engine';
 import type { StorySettings, World } from '../../game/types';
 import { useApp, type AppSettings } from '../app';
 import { EndingChoice } from '../components/Ending';
-import { LawsEditor, LawsHelp } from '../components/Laws';
-import { ProseRows, WishesFields, useClaudeNarrator } from '../components/Telling';
-import { sampleTokens } from '../../game/telling';
+import { CoreEditor, LawsEditor, LawsHelp } from '../components/Laws';
+import { ProseRows, SampleLibrary, WishesFields, useClaudeNarrator } from '../components/Telling';
+import { samplesOf, samplesTokens } from '../../game/telling';
 import { waitProblem } from '../describing';
 import { downloadStory, fileSize } from '../files';
 import { listOf, locale, m, t, tn } from '../../i18n';
@@ -29,6 +29,7 @@ const APP_SECTIONS: SectionInfo[] = [
   { id: 'key', label: m('Services and keys'), icon: 'key' },
   { id: 'models', label: m('Models'), icon: 'spark' },
   { id: 'narration', label: m('Narration'), icon: 'story' },
+  { id: 'samples', label: m('Writing samples'), icon: 'quill' },
   { id: 'spending', label: m('Spending'), icon: 'coins' },
   { id: 'look', label: m('Look'), icon: 'sun' },
   { id: 'prices', label: m('Prices'), icon: 'doc' },
@@ -248,6 +249,11 @@ function AppSettingsTab() {
           </div>
         </Section>
 
+        {/* Writing samples kept on this device (decision 120) */}
+        <Section info={sec('samples')}>
+          <SampleLibrary />
+        </Section>
+
         {/* Spending */}
         <Section info={sec('spending')} end={<a className="link link-tap" href={href('usage')}>{t('Open usage')}<Icon name="right" size={14} strong /></a>}>
           <div className="sets">
@@ -465,8 +471,8 @@ function StorySettingsTab() {
             <Row label={t('Length of a passage')} help={t('The narrator aims for {words} words a reply. Longer passages cost more.', { words: t(NARRATION_WORDS[st.narration].words) })} wrap>
               <Seg label={t('Length of a passage in this story')} value={st.narration} options={LENGTHS.map((o) => ({ ...o, label: t(o.label) }))} disabled={!!waiting} onChange={setLength} />
             </Row>
-            <Row label={t('Writing style')} help={st.sample ? t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: sampleTokens(st.sample.text) }) : undefined} wrap>
-              <ProseRows prose={st.prose ?? 'clear'} sample={st.sample} disabled={!!waiting} onChange={(patch) => s.updateSettings(patch)} />
+            <Row label={t('Writing style')} help={samplesOf(st).length ? t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: samplesTokens(samplesOf(st)) }) : undefined} wrap>
+              <ProseRows prose={st.prose ?? 'clear'} samples={samplesOf(st)} disabled={!!waiting} onChange={(patch) => s.updateSettings(patch)} />
             </Row>
             <div className="set set-join"><p className="help">{t('In every style the narrator must state plainly what happened and what you need to know to choose your next move, so you never have to guess. Changing how the story is told (the length, the style or sample, your wishes, romance, violence or what to leave out) sends the narrator its instructions again once, at full price, on the next turn. After that turn they are read from the cache as before.')}</p></div>
             <Row label={t('Story language')} help={t('The language the narrator writes in.')}><Fixed>{st.language === 'pt' ? 'Português' : 'English'}</Fixed></Row>
@@ -538,6 +544,7 @@ function StorySettingsTab() {
                 <LawsEditor laws={s.laws} disabled={!!waiting} onChange={(laws) => setLawProblem(s.setLaws(laws))} />
                 <LawsHelp />
                 {lawProblem && <p className="help t-err" role="alert">{lawProblem}</p>}
+                <CoreEditor id="set-core" core={story.world.core} disabled={!!waiting} onSave={(text) => s.setCore(text)} where={t('Saved, for this story only. The narrator is told it from the next turn.')} />
               </div>
             </div>
           </div>

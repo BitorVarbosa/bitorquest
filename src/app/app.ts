@@ -1,7 +1,7 @@
 // The app's state outside any one story: settings, the API key, the list of stories, what was spent.
 // One object, `app`, that screens read through the useApp() hook.
 import { useSyncExternalStore } from 'react';
-import { clockLabel } from '../engine';
+import { clockLabel, type PowerLevel } from '../engine';
 import { storyBook } from '../game/book';
 import { BudgetReached, WorldBuilder, newDraft, type BuildInput, type WorldDraft } from '../game/builder';
 import { proposeCharacter, startSeed, type CharacterProposal, type Described } from '../game/creation';
@@ -26,6 +26,7 @@ import { modelsOf } from './services';
 import { SAVE_VERSION, SaveError, fromFile, toFile, upgrade } from '../game/save';
 import { Session, type Budget, type GoneBack, type SceneStore } from '../game/session';
 import { cleanLaws, lawsOf } from '../game/laws';
+import { CORE_MIN, cleanCore } from '../game/world';
 import { canFindLaws, findLaws, findLawsEstimate } from '../game/findLaws';
 import { cleanLibrary, cleanSample, type LibrarySample } from '../game/telling';
 import { cleanScales, type Scale } from '../game/scales';
@@ -84,6 +85,8 @@ export interface AppSettings {
   venicePrivate: boolean;
   /** Laws the player gave the sample world (decision 109). Its template is made by code, so they are kept here; each new story in it gets them. */
   sampleLaws?: string[];
+  /** What the narrator is always told of the sample world, when the player changed it (decision 117). Kept here for the same reason. */
+  sampleCore?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -934,6 +937,18 @@ class App {
     return entry;
   }
 
+  /** Change a writing sample kept on this device: its name and words (decision 120). A story that uses it keeps its own copy. Null when too few words are left. */
+  updateSample(id: string, name: string, text: string): LibrarySample | null {
+    const sample = cleanSample({ name, text, own: false });
+    const was = this.samples.find((x) => x.id === id);
+    if (!sample || !was) return null;
+    const entry: LibrarySample = { ...was, name: sample.name, text: sample.text };
+    this.samples = cleanLibrary(this.samples.map((x) => (x.id === id ? entry : x)).filter((x) => x.id === id || x.text !== sample.text));
+    this.saveSamples();
+    this.bump();
+    return entry;
+  }
+
   /** Let a writing sample go from this device. A story that uses it keeps its own copy. */
   removeSample(id: string): void {
     this.samples = this.samples.filter((x) => x.id !== id);
@@ -971,6 +986,31 @@ class App {
     this.bump();
   }
 
+  /**
+   * Change what the narrator is always told of a world (decision 117), with no rebuilding. It reaches the stories begun
+   * from now on, never one already begun, which keeps its own. The sample world's is kept in the settings, as its laws
+   * are. Emptied, the sample world's is the one it came with. Returns why not, or null.
+   */
+  setWorldCore(id: string, text: string): string | null {
+    const clean = cleanCore(text);
+    if (id === this.sample.id) {
+      const original = lanternCoastTemplate().world.core;
+      if (clean && clean.length < CORE_MIN) return t('Say a little more: the narrator is given this with every turn, and needs a few sentences at least.');
+      this.sampleTemplate = null;
+      this.setSettings({ sampleCore: !clean || clean === original ? undefined : clean });
+      this.bump();
+      return null;
+    }
+    if (clean.length < CORE_MIN) return t('Say a little more: the narrator is given this with every turn, and needs a few sentences at least.');
+    const world = this.worlds.find((w) => w.id === id);
+    if (!world || world.world.core === clean) return null;
+    const next = structuredClone(world);
+    next.world.core = clean;
+    this.putWorld(next);
+    this.bump();
+    return null;
+  }
+
   /** What "Find the laws in my description" would cost for a world, about; null when it cannot be offered (only for a world built from a description). */
   lawsFindingPrice(id: string): number | null {
     const world = this.worlds.find((w) => w.id === id);
@@ -996,6 +1036,8 @@ class App {
         const made = lanternCoastTemplate();
         const laws = cleanLaws(this.settings.sampleLaws);
         if (laws.length) made.world.laws = laws;
+        const core = cleanCore(this.settings.sampleCore);
+        if (core.length >= CORE_MIN) made.world.core = core;
         this.sampleTemplate = made;
       }
       return this.sampleTemplate;
@@ -1069,7 +1111,7 @@ class App {
   }
 
   /** Ask for a character that fits the premise (one small request). Throws when it cannot be asked for. */
-  async proposeCharacter(worldId: string, who: { premise: string; name: string }): Promise<CharacterProposal> {
+  async proposeCharacter(worldId: string, who: { premise: string; name: string; level?: PowerLevel }): Promise<CharacterProposal> {
     const template = this.template(worldId);
     if (!template) throw new Error(t('That world is not in the library.'));
     const { proposal } = await proposeCharacter(template.world, who, {
@@ -1085,7 +1127,7 @@ class App {
    * the session, or the reason the story could not be started (a story never starts without the
    * protagonist's age: see startSeed).
    */
-  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string; start?: 'first' | 'stranger' | 'own'; world?: World; own?: OwnOpening } = {}): Session | { problem: string } {
+  startStory(worldId: string, character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale; level?: PowerLevel }, opts: { title?: string; settings?: Partial<StorySettings>; legends?: string[]; premise?: string; start?: 'first' | 'stranger' | 'own'; world?: World; own?: OwnOpening } = {}): Session | { problem: string } {
     const template = this.template(worldId);
     if (!template) return { problem: t('That world is not in the library.') };
     try {
@@ -1150,6 +1192,9 @@ class App {
     // Laws the player gave the sample world (decision 109).
     const laws = cleanLaws(this.settings.sampleLaws);
     if (laws.length) story.world.laws = laws;
+    // What the player wrote for the narrator in the sample world (decision 117).
+    const core = cleanCore(this.settings.sampleCore);
+    if (core.length >= CORE_MIN) story.world.core = core;
     this.saveStory(story);
     const session = this.attach(story);
     this.bump();

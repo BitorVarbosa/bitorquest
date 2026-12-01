@@ -6,10 +6,10 @@
 // those words), a few hundred times each, and puts the result into words that match the "Fights:" word on
 // every card. The dice are its own, seeded from the hero's numbers: never the story's (decisions 27 and
 // 48), and the same sheet always gives the same words. Worked out again only when the numbers change.
-import { WARD_RANK, abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant } from '../engine';
-import { SCALE_STEP } from './scales';
+import { WARD_RANK, abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant, type Sheet } from '../engine';
+import { SCALE_STEP, type Scale } from './scales';
 import { fightStats, type FighterLevel } from './world';
-import type { Story } from './types';
+import type { Story, World } from './types';
 
 /** The id the protagonist fights under. */
 export const HERO_FIGHTER = 'you';
@@ -21,21 +21,30 @@ export const HERO_FIGHTER = 'you';
 export function heroFighter(story: Story, full = false): NewCombatant {
   const p = story.protagonist;
   const s = p.sheet;
-  const mode = story.world.rules.powers;
+  return sheetFighter(s, story.world, p.scale, p.name, full ? maxHp(s) : s.hp, full ? maxEnergy(s) : s.energy);
+}
+
+/**
+ * A sheet as a fighter: the protagonist in play, or a hero still being made (decision 121). Its fields are in the order
+ * STANDING's dice are seeded from, so the same sheet always gives the same words.
+ */
+function sheetFighter(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>, scale: Scale | undefined, name: string, hp: number, energy: number): NewCombatant {
+  const mode = world.rules.powers;
   const command = commandOf(s, mode);
   const moves = command.filter((a) => a.own);
+  const ward = wardOf(s, world);
   return {
-    id: HERO_FIGHTER, name: p.name, side: 'you', isProtagonist: true, strength: s.strength, skill: s.skill, armor: s.armor, firepower: s.firepower,
+    id: HERO_FIGHTER, name, side: 'you', isProtagonist: true, strength: s.strength, skill: s.skill, armor: s.armor, firepower: s.firepower,
     // Whoever is better at range fights at range.
     ...(fightsAtRange(s) ? { ranged: true } : {}),
-    hp: full ? maxHp(s) : s.hp, hpMax: maxHp(s), quick: s.advantages.includes('Quick Reflexes'), energy: full ? maxEnergy(s) : s.energy,
+    hp, hpMax: maxHp(s), quick: s.advantages.includes('Quick Reflexes'), energy,
     abilities: command.map((a) => a.id),
     costs: Object.fromEntries(command.map((a) => [a.id, abilityCost(a, mode)])),
     // The moves of a gift are not in the library: the fighter carries what each one is.
     ...(moves.length ? { own: Object.fromEntries(moves.map((a) => [a.id, a])) } : {}),
     // Their power scale (decision 112), their ward if their power has one, and the disciplines they practise (a way through someone else's).
-    ...(p.scale ? { scale: SCALE_STEP[p.scale] } : {}),
-    ...(heroWard(story) ? { ward: heroWard(story)! } : {}),
+    ...(scale ? { scale: SCALE_STEP[scale] } : {}),
+    ...(ward ? { ward } : {}),
     ...((s.arts ?? []).some((a) => a.source === 'taught') ? { trains: (s.arts ?? []).filter((a) => a.source === 'taught').map((a) => a.id) } : {}),
   };
 }
@@ -45,9 +54,28 @@ export function heroFighter(story: Story, full = false): NewCombatant {
  * that is a discipline of the world (else it only halves). Null when they have none that works.
  */
 export function heroWard(story: Story): { through: string | null } | null {
-  const g = story.protagonist.sheet.gift;
-  if (story.world.rules.powers !== 'gift' || !g || !g.kinds.includes('ward') || g.rank < WARD_RANK) return null;
-  return { through: g.through && (story.world.disciplines ?? []).some((d) => d.id === g.through) ? g.through : null };
+  return wardOf(story.protagonist.sheet, story.world);
+}
+
+function wardOf(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>): { through: string | null } | null {
+  const g = s.gift;
+  if (world.rules.powers !== 'gift' || !g || !g.kinds.includes('ward') || g.rank < WARD_RANK) return null;
+  return { through: g.through && (world.disciplines ?? []).some((d) => d.id === g.through) ? g.through : null };
+}
+
+/**
+ * How a hero still being made measures up, one against one (decision 121): against a weak, an able and a dangerous
+ * fighter of their own scale, at full health, played as STANDING plays a hero in play, with the chance of winning each
+ * and its words. What the player sees beside the level they choose: how much stronger they are than people here.
+ */
+export function measureSheet(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>, scale?: Scale): { level: (typeof MEASURED)[number]; chance: number; words: string }[] {
+  const hero = sheetFighter(s, world, scale && scale !== 'ordinary' ? scale : undefined, '', maxHp(s), maxEnergy(s));
+  const key = JSON.stringify(hero, (k, v) => (k === 'name' ? undefined : v));
+  return MEASURED.map((level) => {
+    const foe: NewCombatant = { id: `measure_${level}`, name: level, side: 'foe', ...fightStats(level), ...(hero.scale ? { scale: hero.scale } : {}) };
+    const chance = winChance([hero, foe], makeRng(hashOf(`${key}|${level}`)), RUNS);
+    return { level, chance, words: standingWords(chance) };
+  });
 }
 
 /** The fighters the hero is measured against, in the words the cards use. */

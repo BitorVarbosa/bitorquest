@@ -8,6 +8,13 @@ import type { Scale } from './scales';
 
 // ---------- World ----------
 
+/**
+ * What someone has on for now, when it is not how they usually look (decision 118): a suit for the gala, armour, a
+ * disguise, soaked clothes. Kept apart from the look, so that changing clothes never pushes the description out, and
+ * written by the scribe at a scene's end (the scene's own text carries a change until then). `since`: the story day.
+ */
+export interface Wearing { what: string; since: number }
+
 export type PlaceKind = 'world' | 'region' | 'settlement' | 'district' | 'site' | 'building' | 'room';
 
 /** Places form a tree of any depth (world > region > settlement > district > building > room). */
@@ -190,6 +197,8 @@ export interface Person {
   look?: string;
   /** How they look in full, a few sentences: sent the first time the protagonist meets them, then `look` stands in for it. */
   appearance?: string;
+  /** What they have on for now, when it is not their usual (decision 118). */
+  wearing?: Wearing;
   /**
    * The story day they were born on, usually long before day 1: their age is worked out from it and the
    * clock (details.ts), so it grows with the story and never drifts. One person only: a group has none.
@@ -296,6 +305,8 @@ export interface World {
      * highest a starting hero may choose. Absent in most worlds, where everyone is ordinary.
      */
     scales?: { highest: Scale; hero: Scale };
+    /** How strong most people here are, as the player set it when the world was made (decision 121). Absent: not said. */
+    people?: 'ordinary' | 'hardy' | 'martial';
   };
   /** The peoples a character of this world can belong to. The first is the common one, with no traits. A world with none has only that. */
   ancestries?: Ancestry[];
@@ -431,6 +442,11 @@ export interface GameEvent {
   bond?: { who: string; delta: number; after: number; tier: BondTier };
   /** The player chose to keep this memory in view on the person's profile. */
   kept?: boolean;
+  /**
+   * The protagonist asked its witnesses to remember it, or one of them promised to (decision 119): recorded beyond the
+   * scribe's four a scene, and weighed above other memories on their cards while it is fresh.
+   */
+  asked?: boolean;
   /** Set when this is news of the world moving (a front's stage coming to pass), not something the protagonist did or saw: the front's id. */
   front?: string;
   /** Other places where it happened as well: talk of it starts from each of them, not only from `placeId`. */
@@ -498,6 +514,8 @@ export interface Protagonist {
   /** How they look at a glance, and in full: as for a person. The player plays their personality. */
   look?: string;
   appearance?: string;
+  /** What they have on for now, when it is not their usual (decision 118). */
+  wearing?: Wearing;
   /**
    * Who they are, as the player described them: their background, what drives them, what makes them who
    * they are (at most ABOUT_MAX characters). On the YOU line of every packet, with a budget of its own, so
@@ -767,9 +785,12 @@ export interface StorySettings {
   /** With an ending: about how many chapters before the final one. */
   length?: 'short' | 'medium' | 'long';
   /**
-   * A passage whose voice the narrator takes (telling.ts, decision 110): from the player's library, or (own) a passage of
-   * this story. It replaces the writing style's rule. Never in a world or a world file. At most 2,400 characters.
+   * Passages whose voice the narrator takes (telling.ts, decisions 110 and 120): from the player's library, or (own)
+   * passages of this story. They replace the writing style's rule. Never in a world or a world file. At most three, and
+   * 2,400 characters together, so that several cost a turn what one did.
    */
+  samples?: { name: string; text: string; own: boolean }[];
+  /** One sample, as a story kept before decision 120 has it: read as `samples` (telling.ts samplesOf) and moved there on load. */
   sample?: { name: string; text: string; own: boolean };
   /** The player's wishes for how it is told and what they want from the story (decision 110), 300 characters each. Read by models, never parsed. */
   notes?: { telling: string; story: string };

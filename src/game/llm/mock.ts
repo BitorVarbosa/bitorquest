@@ -119,7 +119,7 @@ const has = (text: string, re: RegExp) => re.test(text);
 
 function mockReferee(h: MockHints): RefereeOut {
   const text = h.input.toLowerCase();
-  const out: RefereeOut = { fight: null, kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5, why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false };
+  const out: RefereeOut = { fight: null, kind: 'act', stakes: null, check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5, why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false };
   // Words to the narrator, not to anyone in the story.
   if (!h.clarified && has(text, /(what (do|did) you mean|what does (that|this|it) mean|how do i (use|open|read|play)|how does the [a-z ]+ work|narrator|game master|what are the rules)/)) return { ...out, kind: 'question', minutes: 0 };
   // "Take her aside" could be a private word or leaving together: ask, once.
@@ -165,12 +165,12 @@ function mockReferee(h: MockHints): RefereeOut {
 
   // Money and things: buying, selling, giving, changing money. The price is a word; the engine sets the amount.
   const trade = mockTrade(h, text);
-  if (trade) return { ...out, kind: 'trade', trade, minutes: 10, check: trade.haggle ? { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: `haggle over ${trade.what}`, opposed_by: out.targets[0] ?? null, hazard: null } : null };
+  if (trade) return { ...out, kind: 'trade', trade, minutes: 10, stakes: trade.haggle ? 'paying more than it is worth' : null, check: trade.haggle ? { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: `haggle over ${trade.what}`, opposed_by: out.targets[0] ?? null, hazard: null } : null };
   // An effort in something under way, or the start of something that takes several.
   const effort: RefereeOut['check'] = { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'keep at it', opposed_by: null, hazard: null };
-  if (h.contest && has(text, /\b(run|chase|keep|push on|search|look|try|press|argue|climb|follow|again|faster|corre|procur|insist)/)) return { ...out, kind: 'act', check: effort, toward_contest: true, minutes: 10 };
+  if (h.contest && has(text, /\b(run|chase|keep|push on|search|look|try|press|argue|climb|follow|again|faster|corre|procur|insist)/)) return { ...out, kind: 'act', stakes: 'falling behind', check: effort, toward_contest: true, minutes: 10 };
   const begins = /\b(chase|run after|give chase|go after|search the whole|ransack|debate|argue the case|climb the)\b/.exec(text);
-  if (!h.contest && begins) return { ...out, kind: 'act', check: { ...effort, label: begins[1]! }, contest: { label: begins[1]!, length: has(text, /\b(search the whole|ransack|debate|argue the case)\b/) ? 'long' : 'short' }, minutes: 10 };
+  if (!h.contest && begins) return { ...out, kind: 'act', stakes: 'losing the trail', check: { ...effort, label: begins[1]! }, contest: { label: begins[1]!, length: has(text, /\b(search the whole|ransack|debate|argue the case)\b/) ? 'long' : 'short' }, minutes: 10 };
 
   if (has(text, /\b(remember|recall|what did|who was|remind me)\b/)) out.recall = text.split(/[^a-z]+/).filter((w) => w.length > 3);
   if (exit && has(text, /\b(go|head|walk|cross|enter|leave|travel|make for|run|return|back to|to the)\b/)) {
@@ -178,7 +178,7 @@ function mockReferee(h: MockHints): RefereeOut {
     const guard = h.cast.find((c) => c.hostile);
     if (guard) {
       return {
-        ...out, kind: 'move', move_to: exit.id, minutes: 10,
+        ...out, kind: 'move', move_to: exit.id, minutes: 10, stakes: 'being held here',
         held: `${guard.name} ${guard.count > 1 ? 'are' : 'is'} not going to let you walk away`,
         check: { attribute: 'skill', skill: 'Athletics', difficulty: 'medium', label: 'break away', opposed_by: guard.count === 1 ? guard.id : null, hazard: null },
       };
@@ -194,7 +194,7 @@ function mockReferee(h: MockHints): RefereeOut {
       with: foes, strikes: true, unseen, bout: has(text, /\b(spar|bout|match|until one yields|first blood)\b/),
       aim: has(text, /\b(knock (him|her|them) out|take (him|her|them) alive|spare|not to kill)\b/) ? 'spare' : has(text, /\b(kill|to the death|finish (him|her|them))\b/) ? 'kill' : null,
     };
-    return { ...out, fight, kind: 'fight', targets: foes, minutes: 1, check: unseen ? { attribute: 'skill', skill: 'Crime', difficulty: 'medium', label: 'get close unseen', opposed_by: null, hazard: null } : null };
+    return { ...out, fight, kind: 'fight', targets: foes, minutes: 1, stakes: unseen ? 'being seen before the blow' : null, check: unseen ? { attribute: 'skill', skill: 'Crime', difficulty: 'medium', label: 'get close unseen', opposed_by: null, hazard: null } : null };
   }
   if (has(text, /\b(rest|sleep|make camp|camp|wait|stay)\b/)) {
     // A wait of days: "for three days", "a week", or "until" someone comes (taken as three days).
@@ -214,7 +214,7 @@ function mockReferee(h: MockHints): RefereeOut {
     [/\b(track|follow|forage|find water|read the weather)\b/, { attribute: 'skill', skill: 'Survival', difficulty: 'medium', label: 'read the land', opposed_by: null, hazard: null }],
   ];
   for (const [re, check] of checks) {
-    if (has(text, re)) return { ...out, kind: 'act', check: { ...check, opposed_by: out.targets[0] ?? null }, minutes: 10 };
+    if (has(text, re)) return { ...out, kind: 'act', stakes: 'it goes wrong where people can see', check: { ...check, opposed_by: out.targets[0] ?? null }, minutes: 10 };
   }
   if (out.targets.length || has(text, /["“]|\b(ask|tell|say|talk|greet|thank|answer)\b/)) return { ...out, kind: 'talk', minutes: 5 };
   return out;
@@ -364,7 +364,7 @@ function mockScribe(h: MockHints, transcript: string): ScribeOut {
     attitudes: [],
     people: [],
     fronts: [],
-    looks: [],
+    looks: [], dress: [], remember: [],
     chapter: closes ? {
       summary: `In chapter ${closes[1]} you went from place to place around ${h.place}, asked questions and kept the letter safe. (The demo narrator's summary: with your own key this would say what happened.)`,
       gist: `Chapter ${closes[1]}, as the demo narrator tells it: you kept moving and kept the letter safe.`,

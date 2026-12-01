@@ -10,7 +10,7 @@ import { SERVICE_NAME } from '../../game/llm/models';
 import { fightersForDisplay, type Blocker, type Session } from '../../game/session';
 import { currentScene, sceneTitle } from '../../game/story';
 import { storyTextSoFar } from '../../game/llm/parse';
-import { cleanSample } from '../../game/telling';
+import { cleanSample, cleanSamples, samplesOf } from '../../game/telling';
 import type { GameEvent, Person, Story, Turn } from '../../game/types';
 import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
@@ -20,7 +20,7 @@ import { EndCard, FactSheet, PassageBar, TakeBar, type Picked } from '../compone
 import { href, useRoute } from '../router';
 import { Nav, StoryMenu, TopBar, useShell } from '../Shell';
 import { T } from '../T';
-import { afterLanding, diceCards, freshTable, nextDice, type Table } from '../table';
+import { afterLanding, diceCards, freshTable, hasDice, nextDice, type Table } from '../table';
 import { Avatar, BondBar, Icon, Meter, Modal, money, who } from '../ui';
 
 const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
@@ -588,8 +588,15 @@ export function Play() {
   const throwOne = () => { if (rollable && table.go === 'wait') setThrown({ ...table, go: 'one' }); };
   const throwAll = () => { if (rollable && table.go === 'wait') setThrown({ ...table, go: 'all' }); };
   const onLanded = (at: number) => setThrown((was) => afterLanding(was.n === pendN ? was : table, at));
+  // A destiny point can make the test waiting to be thrown a critical (decision 122): asked about first, since it spends a
+  // point and the turn is told again.
+  const [critAsk, setCritAsk] = useState(false);
+  const nextCard = rollable && pending ? pending.beats.filter(hasDice)[table.landed] : undefined;
+  const critFor = nextCard?.type === 'check' && table.go === 'wait' && (s.canCritical(pendN) || s.criticalWaiting === pendN)
+    ? { have: s.story.protagonist.destiny, waiting: s.criticalWaiting === pendN, ask: () => setCritAsk(true) }
+    : null;
   const rolling: Rolling | null = rollable && pending
-    ? { dice: nextDice(pending.beats, table.landed), left: diceCount - table.landed, flying: table.go !== 'wait', one: throwOne, all: throwAll }
+    ? { dice: nextDice(pending.beats, table.landed), left: diceCount - table.landed, flying: table.go !== 'wait', one: throwOne, all: throwAll, crit: critFor }
     : null;
 
   const story = holding && before ? before : s.story;
@@ -769,7 +776,8 @@ export function Play() {
     const turn = s.story.scenes.slice(-2).flatMap((sc) => sc.turns).find((x) => x.n === n);
     const sample = turn ? cleanSample({ name: t('{title}, turn {n}', { title: story.title, n }), text: storyTextSoFar(turn.shaped ?? turn.reply), own: true }) : undefined;
     setPicked(null);
-    if (sample && s.updateSettings({ sample })) setSampled(true);
+    // One of the story's samples from now on, the newest first (decision 120): those it had stay while they fit beside it.
+    if (sample && s.updateSettings({ samples: cleanSamples([sample, ...samplesOf(s.story.settings)]), sample: undefined })) setSampled(true);
   };
   const pickIn = (n: number): Pickable | undefined => {
     if (!still) return undefined;
@@ -889,6 +897,17 @@ export function Play() {
           </div>
         </div>
         <Dock session={s} present={present} to={toValid} setTo={setTo} roll={rolling} />
+        {critAsk && critFor && (
+          <Modal title={t('Spend a destiny point?')} onClose={() => setCritAsk(false)} foot={
+            <div className="inline">
+              <button type="button" className="btn btn-primary btn-fit" onClick={() => { setCritAsk(false); void s.critical(pendN); }}><Icon name="gem" size={18} fill />{t('A critical')}</button>
+              <button type="button" className="btn btn-fit" onClick={() => setCritAsk(false)}>{t('Not now')}</button>
+            </div>
+          }>
+            <p>{t('Instead of rolling, this test succeeds at its best. The turn is told again: one more request to the narrator.')}</p>
+            <p className="t-2">{t('You have {have}; this leaves {left}. Destiny comes back when a new chapter begins.', { have: critFor.have, left: critFor.have - 1 })}</p>
+          </Modal>
+        )}
       </main>
 
       <ContextPane story={story} />

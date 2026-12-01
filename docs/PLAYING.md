@@ -72,15 +72,24 @@ spending reaches the limit you set. Building a world of your own costs a few cen
 3. **A world of your own.** Describe it in your own words (a few lines are enough, and it can be as long as you like), name a setting the world builder already knows, or give
    the app a document of yours (a text, Markdown or PDF file: your campaign notes, a setting book).
    Say who you want to play and how the table should run (how deadly, with which powers, with
-   romance or without). An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
+   romance or without), and, if you like, the world's **power**: what a new hero starts as (Novice,
+   Seasoned, Champion or Legend: 5, 7, 10 or 12 points), how strong most people here are (they do not
+   fight, hold their own, or are trained fighters), and its power scales. Each one left to "From my
+   description" is the builder's to choose; each one you set, it keeps to. An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
    the price shown before anything is spent, and you read it through before accepting it. You can
    also write the world's **laws**, what is always true there ("There is no magic", "The dead stay
    dead"): the narrator is given them word for word with every turn of every story there. Laws in your
    description are found as the world is built and shown when you read it through, and for a world built
-   before, its card in Worlds can find them for under a cent. Then you
+   before, its card in Worlds can find them for under a cent. **What the narrator is always told of
+   this world**, the builder's short description sent with every turn, is shown beside the laws (it
+   may hold spoilers) and is yours to change: when you read the world through, on its card in Worlds
+   for the stories begun afterwards, and in a story's Settings for that story alone. Then you
    make a character for it: the builder proposes a sheet (with your age, height and build, and a few
    lines on who you are, which the narrator reads in every scene), the rules check it, and you can
-   change any part. A story cannot begin without your character's age: if you
+   change any part. Choose **how strong you start** first, on the same screen: the world's level is
+   only the usual one, and the proposal is made for the points you chose. Under your numbers, the sheet
+   says how you would fare one against one with a weak, an able and a dangerous fighter of this world.
+   A story cannot begin without your character's age: if you
    start from an empty sheet, type it in. If someone starts the story at your side,
    **Who travels with you** lets you say how they look, their age, height, build and temperament, and
    who they are, in your own words or from a picture (a screenshot will do: it is put into words once
@@ -146,14 +155,17 @@ a story begins (closed until you open it: a story plays well without it); on the
 screen, as the defaults of every story begun in that world; and in a story's Settings ("Storytelling",
 "Tone and content") at any time.
 
-- **Writing style**: Plain, Clear or Literary. Or **a writing sample** instead: a passage whose voice
-  you like, a page of a book or a passage of one of your stories (press it, then **More**, **Use as
-  writing sample**). The narrator takes its voice, its words, rhythm and humour, and nothing else: none
-  of its people, places or events. Your story stays in the second person and the present tense, and
-  still says plainly what happened. Samples are kept on this device only, thirty at most, and never in
-  a world you share; a story's file carries its own. A sample makes every turn longer by about its own
-  length: read from the cache on Claude, so it costs little there, but paid in full on Venice and
-  NanoGPT. The screen says how many tokens.
+- **Writing style**: Plain, Clear or Literary. Or **writing samples** instead: up to three passages
+  whose voice you like, a page of a book or a passage of one of your stories (press it, then **More**,
+  **Use as writing sample**). The narrator takes their voice, their words, rhythm and humour, and
+  nothing else: none of their people, places or events. Your story stays in the second person and the
+  present tense, and still says plainly what happened. The samples of a story share one sample's room,
+  2,400 characters, so three cost a turn what one does. You keep, change and let go of them in
+  **Settings, Writing samples**, or as you choose them; they are kept on this device only (samples made
+  on another device or at another address are not there), thirty at most, and never in a world you
+  share; a story's file carries its own. Samples make every turn longer by about their length: read
+  from the cache on Claude, so they cost little there, but paid in full on Venice and NanoGPT. The
+  screen says how many tokens.
 - **Your wishes**, a few lines each: **how it is told** ("say it plainly, the everyday word for
   things") and **what you want from the story** ("a mystery with a twist, and time to wander"). The
   chips under them only fill the boxes. Wishes shape the words and what the world brings forward. They
@@ -171,7 +183,13 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
 
 - **Five attributes**: Strength, Skill, Resistance, Armor, Firepower. A test rolls one six-sided die
   against the attribute that fits, one easier with the right skill, harder for a hard task. A 6
-  always fails.
+  always fails. A test is asked for only when something real is at stake: walking up to someone,
+  talking, asking or looking around never needs one, in any style. The Story style tests only at
+  dramatic moments; the Brutal style tests every real risk.
+- **Destiny points**, a few each chapter (none in the Brutal style). At 0 hit points one gets you back
+  up. Before you throw a test's die, **Critical** spends one instead: the test succeeds at its best,
+  and the turn is told again, which is one more request to the narrator. In a fight, the gem beside
+  **Attack** makes your next attack a 6, for nothing more.
 - **Hit points and energy.** Energy pays for abilities. Rest brings both back.
 - **Fights** are played round by round: attack, defend, use an ability or an item, get away, or
   yield. Opponents are described by how hurt they look, never by a number. At 0 hit points you
@@ -258,7 +276,11 @@ Trusted, Close, Devoted.
 - A betrayal or a broken promise leaves a **grievance**: the bond grows at half speed until you do
   something for them that matters. A companion who holds one, and is no longer Friendly, leaves.
 - People remember what you did in front of them, and what they were told. A secret is safe with a
-  friend; someone who is no friend of yours tells the people around them.
+  friend; someone who is no friend of yours tells the people around them. Ask someone to remember
+  something ("remember the password: blue lantern") and they keep it in mind; ask them about it later.
+- **What you wear.** Change into a suit for the gala, armour or a disguise, and from the next scene
+  the narrator knows you are dressed that way, and the same for your companions. The Character screen
+  and a profile say what someone is wearing now; **Back in usual clothes** lets it go.
 
 ## What people are like
 

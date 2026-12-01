@@ -9,7 +9,8 @@
 // and what the world's writers bring forward, and never change an ENGINE result or the rule about anyone under 18.
 import { approxTokens, clip } from './cards';
 
-export const SAMPLE = { chars: 2400, name: 60, library: 30 } as const;
+/** chars: the most one sample, and all of a story's together, may hold. perStory: how many a story may use (decision 120). */
+export const SAMPLE = { chars: 2400, name: 60, library: 30, perStory: 3 } as const;
 export const NOTES = { chars: 300 } as const;
 
 /** A story's writing sample. `own`: a passage of this story, which needs a framing of its own. */
@@ -36,6 +37,29 @@ export function cleanSample(raw: unknown): Sample | undefined {
   const text = cleanSampleText(x.text);
   if (text.length < 40) return undefined;
   return { name: clip(typeof x.name === 'string' ? x.name : '', SAMPLE.name) || clip(text, 40), text, own: x.own === true };
+}
+
+/**
+ * A story's samples as they may be kept (decision 120): each cleaned, no two with the same text, at most three, taken in
+ * order for as long as they fit in one sample's room together (a later one that does not fit is left out).
+ */
+export function cleanSamples(raw: unknown): Sample[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Sample[] = [];
+  let used = 0;
+  for (const x of raw) {
+    const sample = cleanSample(x);
+    if (!sample || out.some((y) => y.text === sample.text) || used + sample.text.length > SAMPLE.chars) continue;
+    out.push(sample);
+    used += sample.text.length;
+    if (out.length >= SAMPLE.perStory) break;
+  }
+  return out;
+}
+
+/** The samples a story uses: its list, or the one a story kept before decision 120 has. */
+export function samplesOf(s: { samples?: unknown; sample?: unknown }): Sample[] {
+  return cleanSamples(Array.isArray(s.samples) ? s.samples : s.sample ? [s.sample] : []);
 }
 
 /** The player's wishes as they may be kept, or undefined when both boxes are empty. */
@@ -66,4 +90,9 @@ export function cleanLibrary(raw: unknown): LibrarySample[] {
 /** About how many tokens a sample adds to every narrator request: its text and its framing. */
 export function sampleTokens(text: string): number {
   return approxTokens(text) + 90;
+}
+
+/** About how many tokens a story's samples add to every narrator request together. */
+export function samplesTokens(samples: readonly Sample[]): number {
+  return samples.length ? approxTokens(samples.map((x) => x.text).join('')) + 90 + 12 * (samples.length - 1) : 0;
 }

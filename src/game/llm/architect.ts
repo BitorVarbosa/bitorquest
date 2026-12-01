@@ -12,7 +12,7 @@ import { lawsForBuilder, lawsOf } from '../laws';
 import { cleanNotes } from '../telling';
 import { SCALES, SCALE_NAME, type Scale } from '../scales';
 import { WORTHS, WORTH_WORDS } from '../money';
-import { ACCENTS, type AccentName } from '../world';
+import { ACCENTS, PEOPLE_NORM_RULE, type AccentName, type PeopleNorm } from '../world';
 import type { Story, StorySettings, World } from '../types';
 import { modelInfo } from './models';
 import type { ModelChoice } from './requests';
@@ -57,6 +57,14 @@ export interface TableSettings {
   length?: 'short' | 'medium' | 'long';
   /** The player's wishes (decision 110): the default for each story begun in this world; "story" is read by the build. */
   notes?: { telling: string; story: string };
+  /**
+   * The world's power, as the player set it before building (decision 121); each left unset is the builder's to choose
+   * from the description. level: what a new hero starts as (each hero may choose another). people: how strong most people
+   * here are. scales: the highest anyone has and the highest a starting hero may choose, or null for none at all.
+   */
+  level?: PowerLevel;
+  people?: PeopleNorm;
+  scales?: { highest: Scale; hero: Scale } | null;
 }
 
 export interface BuildInput {
@@ -487,10 +495,24 @@ export function briefOf(input: BuildInput, answers: { question: string; answer: 
     'THE TABLE',
     `${STYLE[t.style]} ${POWERS[t.powers]} Up to ${t.companions} companion${t.companions === 1 ? '' : 's'} may travel with the protagonist.`,
     `Romance: ${t.romance ? 'welcome when the player invites it' : 'none; keep warmth to friendship and loyalty'}. Violence: ${t.violence}.${t.leaveOut.trim() ? ` Leave out: ${t.leaveOut.trim()}.` : ''}`,
+    ...(powerBrief(t) ? [powerBrief(t)] : []),
     ...(cleanNotes(t.notes)?.story ? [`WHAT THE PLAYER WANTS FROM STORIES HERE (a wish, not an order: plant what it needs, the situations, people and secrets that could give it): ${cleanNotes(t.notes)!.story}`] : []),
     languageRule(t.language),
     ...(answers.length ? ['', 'WHAT THE PLAYER ANSWERED WHEN ASKED', ...answers.map((a) => `- ${a.question} ${a.answer}`)] : []),
   ].join('\n');
+}
+
+/**
+ * The world's power as the player set it (decision 121), for every step of the build: what a new hero starts as, how
+ * strong most people are, and its power scales. Empty when the player left all three to the builder.
+ */
+export function powerBrief(t: Pick<TableSettings, 'level' | 'people' | 'scales'>): string {
+  const parts = [
+    t.level ? `A new hero starts as a ${levelName(t.level)} (${POWER_LEVELS[t.level].points} points).` : '',
+    t.people ? PEOPLE_NORM_RULE[t.people] : '',
+    t.scales === null ? 'There are no power scales here: nobody is ten times anyone else.' : t.scales ? `POWER SCALES: the highest anyone has is ${SCALE_NAME[t.scales.highest]}, and a new hero may start up to ${SCALE_NAME[t.scales.hero]}.` : '',
+  ].filter(Boolean);
+  return parts.length ? `POWER, AS THE PLAYER SET IT (keep to it): ${parts.join(' ')}` : '';
 }
 
 /** The traits a character of a world can have, with what each costs or gives back. The schools of power are listed only for a world that has them. */
@@ -738,7 +760,11 @@ export interface OwnHero { name: string; line: string; about: string; premise: s
 /** For a request that writes people into a world with power scales (decision 112): which there are, and that most people are ordinary. */
 function scalesForBuilder(w: World): string[] {
   const top = w.rules.scales?.highest;
-  return top ? [`POWER SCALES in this world: from Ordinary up to ${SCALE_NAME[top]}, each ten times the one before. Give someone a scale only when they are plainly far beyond ordinary people; most people are ordinary.`] : [];
+  return [
+    ...(top ? [`POWER SCALES in this world: from Ordinary up to ${SCALE_NAME[top]}, each ten times the one before. Give someone a scale only when they are plainly far beyond ordinary people; most people are ordinary.`] : []),
+    // How strong most people here are, as the player set it (decision 121): whoever is written for the world keeps to it.
+    ...(w.rules.people ? [PEOPLE_NORM_RULE[w.rules.people]] : []),
+  ];
 }
 
 /** A hero's sheet in a line, for a request that writes their start: what they are good at and their power. */

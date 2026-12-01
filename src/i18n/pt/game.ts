@@ -291,4 +291,7 @@ export default {
   'killed in a fight with you': 'morto em uma luta com você',
   'fled from a fight with you': 'fugiu de uma luta com você',
   'You killed {names}.': 'Você matou {names}.',
+  // Decisions 116 to 122 (2026-12-01).
+  'Say a little more: the narrator is given this with every turn, and needs a few sentences at least.': 'Diga um pouco mais: o narrador recebe isto a cada turno, e precisa de pelo menos algumas frases.',
+  'Destiny point spent: a critical blow': 'Ponto de destino gasto: um golpe crítico',
 } satisfies Record<string, string>;

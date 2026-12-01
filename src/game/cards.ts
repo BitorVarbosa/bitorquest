@@ -11,7 +11,7 @@ import { frontDue } from './fronts';
 import { heroWard, standingLine } from './standing';
 import { SCALE_NAME, type Scale } from './scales';
 import { RELICS_MAX, fighterLevelOf, neighbours, numbersLevel } from './world';
-import type { Commitment, Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story, Thread } from './types';
+import type { Commitment, Contest, Fact, Front, GameEvent, Person, Place, Relic, Seed, Story, Thread, Wearing } from './types';
 
 /** Roughly four characters per token for English prose. Used for budgets, never for billing. */
 export function approxTokens(text: string): number {
@@ -60,6 +60,8 @@ export const BUDGET = {
   /** How someone looks at a glance (every scene), and in full (the scene they are first met in). */
   look: 100,
   appearance: 340,
+  /** What someone has on for now (decision 118), on every card and the YOU line. As long as the longest kept, so never cut. */
+  wearing: 'Wearing now: '.length + 80 + ' (since day 99999).'.length,
   /**
    * Age, height and build ("Age 16 · 1.62 m · slight."), on every card and the YOU line; and temperament
    * ("Temperament: proud, aloof, quick to laugh."), on every person's card. Each is as long as the longest
@@ -97,6 +99,8 @@ export const ABOUT_MAX = 300;
 
 /** The longest a look, a full appearance, and who someone is (their card) are kept. */
 export const LOOK_MAX = 90;
+/** The longest what someone has on for now is kept (decision 118). */
+export const WEARING_MAX = 80;
 export const APPEARANCE_MAX = 320;
 export const CARD_MAX = 340;
 
@@ -256,9 +260,11 @@ export function memoriesFor(story: Story, p: Person, scene?: { placeId: string; 
     const fresh = 0.35 + 0.65 / (1 + days / 4);
     const theirs = e.bond?.who === p.id ? (e.bond.delta < 0 ? 1.8 : 1.4) : 1;
     const kept = e.kept ? 1.5 : 1;
+    // Asked to remember it (decision 119): what they were asked to keep in mind is what they have in mind.
+    const asked = e.asked && e.witnesses.includes(p.id) ? 3 : 1;
     const place = scene && e.placeId === scene.placeId ? 1.15 : 1;
     const company = [...e.actors, ...e.witnesses].some((id) => here.has(id)) ? 1.15 : 1;
-    return how * mattered * fresh * theirs * kept * place * company;
+    return how * mattered * fresh * theirs * kept * asked * place * company;
   };
   const ranked = knowledgeOf(story, p.id)
     .map((k) => ({ k, score: weigh(k) }))
@@ -312,6 +318,12 @@ function looksText(who: { look?: string; appearance?: string }, full: boolean): 
 export function looksLine(who: { look?: string; appearance?: string }, full: boolean): string {
   const text = looksText(who, full);
   return text ? `Looks: ${text.replace(/[.\s]+$/, '')}.` : '';
+}
+
+/** What someone has on for now (decision 118), for a card or the YOU line: "Wearing now: a black suit (since day 3)." Empty when nothing is said. */
+export function wearingLine(who: { wearing?: Wearing }): string {
+  const what = who.wearing?.what?.trim().replace(/[.\s]+$/, '');
+  return what ? clip(`Wearing now: ${what} (since day ${who.wearing!.since}).`, BUDGET.wearing) : '';
 }
 
 /**
@@ -377,7 +389,7 @@ export function personCard(story: Story, p: Person, scene?: { placeId: string; c
   // about them, each with a budget of its own for the same reason. Every card has them, a card for
   // someone named in passing too: an age must reach the narrator wherever the person does.
   const looks = looksText(p, full);
-  return [clip(parts.join(' '), budget), fightsLine(p, story.protagonist.scale), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
+  return [clip(parts.join(' '), budget), fightsLine(p, story.protagonist.scale), temperamentLine(p), bodyLine(story, p, looks), looksLine(p, full), wearingLine(p), factsLine(story, p.id, 'True of them:', BUDGET.facts), ...known].filter(Boolean).join(' ');
 }
 
 /**
@@ -443,7 +455,7 @@ export function protagonistCard(story: Story, full = false): string {
   const purse = hasMoney(story.world) ? clip(`Purse ${purseWords(story)}.`, BUDGET.purse) : '';
   // Their power scale, when it is not the ordinary (decision 112): cards say others' only where it differs from this.
   const scale = p.scale && p.scale !== 'ordinary' ? `Scale: ${SCALE_NAME[p.scale]}.` : '';
-  return [sheet, about, traitLine, scale, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), carryingLine(story), purse].filter(Boolean).join(' ');
+  return [sheet, about, traitLine, scale, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), wearingLine(p), carryingLine(story), purse].filter(Boolean).join(' ');
 }
 
 /** Where a power the protagonist holds came from, for the narrator. */

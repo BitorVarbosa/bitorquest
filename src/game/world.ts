@@ -4,7 +4,7 @@
 // A world built by the model and a world written by hand pass the same check before a story may
 // start in them. The model never writes a number the rules depend on: it says a person is "able" in
 // a fight, and the numbers for "able" are here.
-import { ABILITIES, EFFECT_KINDS, GIFT_KINDS_MAX, PATHS, PLAIN_ANCESTRY, POWERS_MODES, abilitiesOf, checkAncestry, fightEffect, type CombatEffect, type CreationRules, type Path, type TableStyle } from '../engine';
+import { ABILITIES, EFFECT_KINDS, GIFT_KINDS_MAX, PATHS, PLAIN_ANCESTRY, POWERS_MODES, POWER_LEVELS, abilitiesOf, checkAncestry, fightEffect, type CombatEffect, type CreationRules, type Path, type PowerLevel, type TableStyle } from '../engine';
 import { HEIGHT_MAX_CM, HEIGHT_MIN_CM, TEMPERAMENT_MAX, cleanBuild, cleanTemperament, parseHeight } from './details';
 import type { FightStats, PersonPower, World } from './types';
 
@@ -128,9 +128,46 @@ export function teachesOf(craft: { path: Path; mastery: Mastery } | null | undef
 export const DESTINY_BY_STYLE: Record<TableStyle, number> = { story: 5, adventure: 3, brutal: 0 };
 
 /** What a world allows at character creation. */
-export function creationRules(world: World): CreationRules {
+/**
+ * How strong most people of a world are, as the player set it when the world was made (decision 121). It says who the
+ * builder makes, in the four words people fight by: their numbers stay those of FIGHTERS, tuned against a Champion.
+ */
+export const PEOPLE_NORMS = ['ordinary', 'hardy', 'martial'] as const;
+export type PeopleNorm = (typeof PEOPLE_NORMS)[number];
+export const isPeopleNorm = (x: unknown): x is PeopleNorm => typeof x === 'string' && (PEOPLE_NORMS as readonly string[]).includes(x);
+
+/** What each norm tells whoever writes people for a world: the builder, a place filled in, a start of one's own. */
+export const PEOPLE_NORM_RULE: Record<PeopleNorm, string> = {
+  ordinary: 'MOST PEOPLE HERE do not fight: in a fight most are "no" or "weak"; trained fighters ("able") are few, and "dangerous" ones rare.',
+  hardy: 'MOST PEOPLE HERE can hold their own: in a fight most are "weak" or "able"; "dangerous" fighters are uncommon.',
+  martial: 'MOST PEOPLE HERE are trained fighters: in a fight most are "able", many "dangerous"; only the young, the old and the sheltered are "no".',
+};
+
+/** The longest the core of a world (what the narrator is always told of it) may be: a built world's, and an imported one's. */
+export const CORE_MAX = 1500;
+/** The shortest core the player may leave: below this the narrator would be told next to nothing of the world. */
+export const CORE_MIN = 60;
+
+/**
+ * What the narrator is always told of a world, as the player may write it (decision 117): its lines trimmed, at most one
+ * empty line in a row, at most CORE_MAX characters, cut at the end of a sentence where one is near.
+ */
+export function cleanCore(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const text = raw.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length <= CORE_MAX) return text;
+  const cut = text.slice(0, CORE_MAX);
+  const at = cut.search(/[.!?…]["”’)]?\s[^.!?…]*$/) + 1;
+  return (at > CORE_MAX * 0.6 ? cut.slice(0, at) : cut).trim();
+}
+
+/**
+ * The rules a new character of a world is made by. `level`: the one the player chose for this hero (decision 121); the
+ * world's own is the default, and a world that does not say is played by Champions.
+ */
+export function creationRules(world: World, level?: PowerLevel): CreationRules {
   const ancestries = world.ancestries?.length ? world.ancestries : [PLAIN_ANCESTRY];
-  return { level: world.rules.level ?? 'champion', powers: world.rules.powers, pathCap: world.rules.pathCap, ancestries };
+  return { level: level && level in POWER_LEVELS ? level : world.rules.level ?? 'champion', powers: world.rules.powers, pathCap: world.rules.pathCap, ancestries };
 }
 
 export function countsOf(world: World): { regions: number; places: number; people: number } {

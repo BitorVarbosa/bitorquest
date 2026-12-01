@@ -42,13 +42,13 @@ register(TEE, TEE_WRITER, THINKER, ALWAYS, PLAIN);
 const body = (req: LlmRequest, m: ModelInfo, privateOnly = false) => chatBody(req, m, nanoAdapter, { privateOnly });
 
 const ACT: RefereeOut = {
-  fight: null, kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
+  fight: null, kind: 'act', stakes: null, check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
   why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false,
 };
 const SCRIBE: ScribeOut = {
   summary: 'You looked around the canal bridge and asked Mira about the Watch; she thinks they are afraid of something.',
   story_so_far: 'You reached the canal bridge with Mira. The Watch is afraid of something, and nobody will say what.',
-  events: [], attitudes: [], people: [], fronts: [], looks: [], chapter: null,
+  events: [], attitudes: [], people: [], fronts: [], looks: [], dress: [], remember: [], chapter: null,
 };
 
 describe('what NanoGPT is sent', () => {

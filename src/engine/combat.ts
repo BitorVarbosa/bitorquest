@@ -133,7 +133,8 @@ export function makeCombatant(c: NewCombatant): Combatant {
 }
 
 export type CombatAction =
-  | { type: 'attack'; target: string }
+  /** crit: a destiny point bought a 6 on the attack die before it was thrown (decision 122). */
+  | { type: 'attack'; target: string; crit?: boolean }
   | { type: 'defend' }
   | { type: 'ability'; ability: string; target?: string }
   /**
@@ -156,6 +157,8 @@ export interface AttackEvent {
   target: string;
   attackDie: number;
   defenceDie: number;
+  /** Set when a destiny point bought the 6 on the attack die (decision 122). */
+  destiny?: true;
   /** Strength or Firepower, doubled on a 6. */
   power: number;
   /** Set when the attack was made at range: `power` is then Firepower. */
@@ -272,8 +275,10 @@ function living(combat: Combat, side: Side): Combatant[] {
 }
 
 /** One attack. Changes the target's hit points and returns what happened. */
-export function resolveAttack(round: number, attacker: Combatant, target: Combatant, rng: Rng): AttackEvent {
-  const attackDie = roll(rng);
+export function resolveAttack(round: number, attacker: Combatant, target: Combatant, rng: Rng, /** A 6 bought with a destiny point (decision 122). */ crit = false): AttackEvent {
+  // A critical bought with a destiny point is a 6; the die is rolled all the same, so every roll after it is the one it would have been.
+  const rolled = roll(rng);
+  const attackDie = crit ? 6 : rolled;
   const defenceDie = roll(rng);
   const basePower = attacker.ranged ? attacker.firepower : attacker.strength;
   const power = attackDie === 6 ? basePower * 2 : basePower;
@@ -301,7 +306,7 @@ export function resolveAttack(round: number, attacker: Combatant, target: Combat
   target.count = target.hp <= 0 ? 0 : Math.ceil(target.hp / target.hpEach);
   return {
     type: 'attack', round, actor: attacker.id, target: target.id,
-    attackDie, defenceDie, power, ...(attacker.ranged ? { ranged: true } : {}), attackSkill: attacker.skill, groupBonus, penalty, attackTotal,
+    attackDie, defenceDie, ...(crit ? { destiny: true as const } : {}), power, ...(attacker.ranged ? { ranged: true } : {}), attackSkill: attacker.skill, groupBonus, penalty, attackTotal,
     armor, defenceSkill: target.skill, guard: target.guard, defenceTotal, damage,
     critAttack: attackDie === 6, critDefence: defenceDie === 6, ...(up ? { scales: up } : {}), ...(warded ? { warded } : {}),
     hpBefore, hpAfter: target.hp, targetCondition: condition(target),
@@ -522,7 +527,7 @@ export function act(combat: Combat, action: CombatAction, rng: Rng): CombatEvent
   if (action.type === 'attack') {
     const target = combat.fighters[action.target];
     if (!target || target.side !== 'foe' || !isUp(target)) throw new Error('that target cannot be attacked');
-    const hit = resolveAttack(round, hero, target, rng);
+    const hit = resolveAttack(round, hero, target, rng, action.crit === true);
     events.push(hit);
     if (hit.targetDown) events.push({ type: 'down', round, who: target.id });
   } else if (action.type === 'defend') {

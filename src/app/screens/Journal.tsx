@@ -395,6 +395,8 @@ function TestRow({ result }: { result: TestResult }) {
   if (result.die === 6 && result.target >= 6) more.push(t('a 6 always fails'));
   if (result.rerolled !== undefined) more.push(t('rolled {n} first, then rolled again with a destiny point', { n: result.rerolled }));
   if (result.passed && result.die !== null) more.push(t('quality {n}', { n: result.quality }));
+  // A critical bought with a destiny point before the die was thrown (decision 122).
+  if (result.destiny) more.push(t('a critical, with a destiny point'));
   if (result.outcome === 'forward') more.push(t('it left a way forward'));
   return (
     <li className="rl">

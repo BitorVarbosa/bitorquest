@@ -4,9 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { serviceOf } from '../../game/llm/models';
 import { PROSE } from '../../game/llm/prompts';
-import { NOTES, SAMPLE, cleanSampleText, sampleTokens, type Notes, type Sample } from '../../game/telling';
+import { NOTES, SAMPLE, cleanSampleText, sampleTokens, samplesTokens, type LibrarySample, type Notes, type Sample } from '../../game/telling';
 import type { StorySettings } from '../../game/types';
-import { m, t } from '../../i18n';
+import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
 import { Icon, Modal } from '../ui';
 
@@ -22,95 +22,162 @@ const ROMANTIC_CHIPS: readonly string[] = ['Plain words for bodies and sex', 'Sl
 /** What these controls change: a story's settings, or the part of them a story begins with. */
 export interface Telling {
   prose: StorySettings['prose'];
-  sample?: Sample;
+  samples?: Sample[];
   notes?: Notes;
   romance: boolean;
   violence: StorySettings['violence'];
   leaveOut: string;
 }
 
-/** The writing style as four rows: the three styles, and a sample's voice, from the samples kept on this device. */
-export function ProseRows({ prose, sample, onChange, disabled = false }: {
-  prose: StorySettings['prose']; sample?: Sample; disabled?: boolean;
-  onChange: (patch: { prose?: StorySettings['prose']; sample?: Sample | undefined }) => void;
+/** The writing style as four rows: the three styles, and the voice of samples, from those kept on this device (decisions 110, 120). */
+export function ProseRows({ prose, samples = [], onChange, disabled = false }: {
+  prose: StorySettings['prose']; samples?: Sample[]; disabled?: boolean;
+  onChange: (patch: { prose?: StorySettings['prose']; samples?: Sample[] | undefined; sample?: undefined }) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  const voiced = samples.length > 0;
   return (
     <div className="stack-s" role="radiogroup" aria-label={t('Writing style')}>
       {PROSE_IDS.map((id) => {
-        const on = !sample && prose === id;
+        const on = !voiced && prose === id;
         return (
-          <button key={id} type="button" role="radio" aria-checked={on} className={`choice${on ? ' is-on' : ''}`} disabled={disabled} onClick={() => onChange({ prose: id, sample: undefined })}>
+          <button key={id} type="button" role="radio" aria-checked={on} className={`choice${on ? ' is-on' : ''}`} disabled={disabled} onClick={() => onChange({ prose: id, samples: undefined, sample: undefined })}>
             <span className="dotmark" aria-hidden="true" />
             <span className="grow"><span className="choice-t">{t(PROSE[id].name)}</span><span className="choice-d" style={{ display: 'block' }}>{t(PROSE[id].help)}</span></span>
           </button>
         );
       })}
-      <button type="button" role="radio" aria-checked={!!sample} className={`choice${sample ? ' is-on' : ''}`} disabled={disabled} onClick={() => setPicking(true)}>
+      <button type="button" role="radio" aria-checked={voiced} className={`choice${voiced ? ' is-on' : ''}`} disabled={disabled} onClick={() => setPicking(true)}>
         <span className="dotmark" aria-hidden="true" />
         <span className="grow">
-          <span className="choice-t">{t('From a sample')}</span>
-          <span className="choice-d" style={{ display: 'block' }}>{sample
-            ? `${sample.own ? t('A passage of this story') : sample.name} · ${t('about {n} tokens a turn', { n: sampleTokens(sample.text) })}`
-            : t('The voice of a passage you keep: a page of a book you like, or a passage of a story of yours.')}</span>
+          <span className="choice-t">{t('From writing samples')}</span>
+          <span className="choice-d" style={{ display: 'block' }}>{voiced
+            ? `${samples.map((x) => (x.own ? t('A passage of this story') : x.name)).join(' · ')} · ${t('about {n} tokens a turn', { n: samplesTokens(samples) })}`
+            : t('The voice of passages you keep: a page of a book you like, or a passage of a story of yours. Up to {n}.', { n: SAMPLE.perStory })}</span>
         </span>
       </button>
-      {picking && <SampleSheet current={sample} onPick={(s) => { onChange({ sample: s }); setPicking(false); }} onClose={() => setPicking(false)} />}
+      {picking && <SampleSheet current={samples} onPick={(list) => { onChange({ samples: list.length ? list : undefined, sample: undefined }); setPicking(false); }} onClose={() => setPicking(false)} />}
     </div>
   );
 }
 
-/** The samples kept on this device: pick one, keep a new one, or let one go. */
-export function SampleSheet({ current, onPick, onClose }: { current?: Sample; onPick: (sample: Sample) => void; onClose: () => void }) {
+/**
+ * The samples kept on this device, to choose for a story (decision 120): up to three, within one sample's room
+ * together, so that several cost a turn what one did. A passage of the story that is in use is listed first. A sample
+ * can be kept, changed or let go from here as well.
+ */
+export function SampleSheet({ current, onPick, onClose }: { current: Sample[]; onPick: (samples: Sample[]) => void; onClose: () => void }) {
   const a = useApp();
-  const [adding, setAdding] = useState(a.samples.length === 0);
-  const [name, setName] = useState('');
-  const [text, setText] = useState('');
+  const [chosen, setChosen] = useState<Sample[]>(current);
+  const [form, setForm] = useState<LibrarySample | 'new' | null>(a.samples.length === 0 && current.length === 0 ? 'new' : null);
+  const used = chosen.reduce((n, x) => n + x.text.length, 0);
+  const isOn = (text: string) => chosen.some((x) => x.text === text);
+  const fits = (text: string) => chosen.length < SAMPLE.perStory && used + text.length <= SAMPLE.chars;
+  const toggle = (x: Sample) => setChosen((cur) => (cur.some((y) => y.text === x.text) ? cur.filter((y) => y.text !== x.text) : [...cur, x]));
+  const own = current.filter((x) => x.own);
+  if (form) {
+    const editing = form === 'new' ? undefined : form;
+    return (
+      <Modal title={editing ? t('Change a writing sample') : t('Keep a writing sample')} onClose={onClose}>
+        <SampleForm initial={editing} onCancel={a.samples.length || current.length ? () => setForm(null) : onClose} onSaved={(entry) => {
+          const made: Sample = { name: entry.name, text: entry.text, own: false };
+          // A sample changed while chosen stays chosen; a new one is chosen when there is room for it.
+          if (editing) setChosen((cur) => cur.map((y) => (!y.own && y.text === editing.text ? made : y)));
+          else if (fits(entry.text)) setChosen((cur) => [...cur, made]);
+          setForm(null);
+        }} />
+      </Modal>
+    );
+  }
+  return (
+    <Modal title={t('Write in the voice of samples')} onClose={onClose} foot={
+      <button type="button" className="btn btn-primary" onClick={() => onPick(chosen)}><Icon name="check" size={18} />{chosen.length ? tn(chosen.length, 'Use this sample', 'Use these {n} samples') : t('Use no sample')}</button>
+    }>
+      <p className="help">{t('The narrator takes the voice of the passages, their words, rhythm and humour, and nothing else: none of their people, places or events. Your story stays in the second person and the present tense.')}</p>
+      <p className="help">{t('Up to {n} samples, {max} characters together: {used} chosen.', { n: SAMPLE.perStory, max: SAMPLE.chars, used })} {t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: samplesTokens(chosen) })}</p>
+      <ul className="sample-list" aria-label={t('Writing samples')}>
+        {own.map((x) => (
+          <li key={x.text}>
+            <SampleChoice on={isOn(x.text)} can={isOn(x.text) || fits(x.text)} name={t('A passage of this story')} text={x.text} onClick={() => toggle(x)} />
+          </li>
+        ))}
+        {a.samples.map((x) => (
+          <li key={x.id}>
+            <SampleChoice on={isOn(x.text)} can={isOn(x.text) || fits(x.text)} name={x.name} text={x.text} onClick={() => toggle({ name: x.name, text: x.text, own: false })} />
+            <button type="button" className="ib" onClick={() => setForm(x)} aria-label={t('Change this sample')}><Icon name="edit" size={16} /></button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn btn-fit" onClick={() => setForm('new')}><Icon name="plus" size={16} />{t('Add a sample')}</button>
+      <p className="help">{t('Kept on this device only. A world you share never carries them.')}</p>
+    </Modal>
+  );
+}
+
+/** One sample in the list, chosen or not. One that would not fit with those chosen says so, and cannot be chosen until room is made. */
+function SampleChoice({ on, can, name, text, onClick }: { on: boolean; can: boolean; name: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} disabled={!can} className={`row grow${on ? ' is-on' : ''}`} onClick={onClick}>
+      <span className={`tickmark${on ? ' is-on' : ''}`} aria-hidden="true">{on && <Icon name="check" size={14} strong />}</span>
+      <span className="grow"><span className="row-t">{name}</span><span className="row-s cut">{can ? text.split('\n')[0] : t('No room for it with those chosen: {n} characters', { n: text.length })}</span></span>
+    </button>
+  );
+}
+
+/** A writing sample to keep on this device, new or changed: its name and the passage (decisions 110, 120). */
+export function SampleForm({ initial, onSaved, onCancel }: { initial?: LibrarySample; onSaved: (entry: LibrarySample) => void; onCancel?: () => void }) {
+  const a = useApp();
+  const [name, setName] = useState(initial?.name ?? '');
+  const [text, setText] = useState(initial?.text ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   const kept = cleanSampleText(text);
-  const keep = () => {
-    const entry = a.addSample(name, text);
+  const save = () => {
+    const entry = initial ? a.updateSample(initial.id, name, text) : a.addSample(name, text);
     if (!entry) { setProblem(t('A sample needs a few sentences at least: the narrator takes its voice from them.')); return; }
-    onPick({ name: entry.name, text: entry.text, own: false });
+    onSaved(entry);
   };
   return (
-    <Modal title={t('Write in the voice of a sample')} onClose={onClose} foot={adding
-      ? <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={keep}><Icon name="check" size={18} />{t('Keep it and use it')}</button>
-      : undefined}>
-      <p className="help">{t('The narrator takes the voice of the passage, its words, rhythm and humour, and nothing else: none of its people, places or events. Your story stays in the second person and the present tense.')}</p>
-      {current?.own && <p className="help">{t('This story now uses the voice of one of its own passages.')}</p>}
-      {!adding && (
-        <>
-          <ul className="sample-list">
-            {a.samples.map((x) => (
-              <li key={x.id}>
-                <button type="button" className={`row grow${current && !current.own && current.text === x.text ? ' is-on' : ''}`} onClick={() => onPick({ name: x.name, text: x.text, own: false })}>
-                  <span className="grow"><span className="row-t">{x.name}</span><span className="row-s cut">{x.text.split('\n')[0]}</span></span>
-                </button>
-                <button type="button" className="ib" onClick={() => a.removeSample(x.id)} aria-label={t('Let this sample go')}><Icon name="trash" size={16} /></button>
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="btn btn-fit" onClick={() => setAdding(true)}><Icon name="plus" size={16} />{t('Add a sample')}</button>
-        </>
-      )}
-      {adding && (
-        <>
-          <div className="f">
-            <label className="label" htmlFor="sample-name">{t('Name')}</label>
-            <input className="input" id="sample-name" type="text" maxLength={SAMPLE.name} value={name} autoComplete="off" placeholder={t('For example: the inn at night')} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="f">
-            <label className="label" htmlFor="sample-text">{t('The passage')}</label>
-            <textarea className="input" id="sample-text" rows={8} maxLength={12000} value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }} placeholder={t('Paste a passage whose voice you like.')} />
-            <p className="help">{t('{n} characters kept, of {max} at most, cut at the end of a sentence.', { n: kept.length, max: SAMPLE.chars })} {t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: sampleTokens(kept) })}</p>
-          </div>
-          <p className="help">{t('It is kept on this device only. A world you share never carries it.')}</p>
-          {a.samples.length > 0 && <button type="button" className="btn btn-quiet btn-fit" onClick={() => setAdding(false)}>{t('Back to your samples')}</button>}
-        </>
-      )}
+    <div className="stack">
+      <div className="f">
+        <label className="label" htmlFor="sample-name">{t('Name')}</label>
+        <input className="input" id="sample-name" type="text" maxLength={SAMPLE.name} value={name} autoComplete="off" placeholder={t('For example: the inn at night')} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="f">
+        <label className="label" htmlFor="sample-text">{t('The passage')}</label>
+        <textarea className="input" id="sample-text" rows={8} maxLength={12000} value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }} placeholder={t('Paste a passage whose voice you like.')} />
+        <p className="help">{t('{n} characters kept, of {max} at most, cut at the end of a sentence.', { n: kept.length, max: SAMPLE.chars })} {t('Adds about {n} tokens to every turn: read from the cache on Claude, paid in full on Venice and NanoGPT.', { n: sampleTokens(kept) })}</p>
+      </div>
       {problem && <p className="help t-err" role="alert">{problem}</p>}
-    </Modal>
+      <div className="inline">
+        <button type="button" className="btn btn-primary btn-fit" disabled={!text.trim()} onClick={save}><Icon name="check" size={18} />{initial ? t('Save') : t('Keep this sample')}</button>
+        {onCancel && <button type="button" className="btn btn-fit" onClick={onCancel}>{t('Cancel')}</button>}
+      </div>
+    </div>
+  );
+}
+
+/** The writing samples kept on this device, to keep, change and let go, from the app's settings (decision 120). */
+export function SampleLibrary() {
+  const a = useApp();
+  const [form, setForm] = useState<LibrarySample | 'new' | null>(null);
+  if (form) return <SampleForm initial={form === 'new' ? undefined : form} onSaved={() => setForm(null)} onCancel={() => setForm(null)} />;
+  return (
+    <div className="stack-s">
+      <p className="help">{t('Passages whose voice the narrator can take: a page of a book you like, or a passage of one of your stories. Choose up to {n} for a story where it begins, under Advise the narrator, or in its settings.', { n: SAMPLE.perStory })}</p>
+      {a.samples.length > 0 && (
+        <ul className="sample-list" aria-label={t('Writing samples')}>
+          {a.samples.map((x) => (
+            <li key={x.id}>
+              <div className="row grow"><span className="grow"><span className="row-t">{x.name}</span><span className="row-s cut">{t('{n} characters', { n: x.text.length })} · {x.text.split('\n')[0]}</span></span></div>
+              <button type="button" className="ib" onClick={() => setForm(x)} aria-label={t('Change this sample')}><Icon name="edit" size={16} /></button>
+              <button type="button" className="ib" onClick={() => a.removeSample(x.id)} aria-label={t('Let this sample go')}><Icon name="trash" size={16} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="btn btn-fit" onClick={() => setForm('new')}><Icon name="plus" size={16} />{t('Add a sample')}</button>
+      <p className="help">{t('Kept on this device only: samples kept on another device, or at another address, are not here. A story uses its own copy, and a world you share never carries them.')}</p>
+    </div>
   );
 }
 
@@ -220,7 +287,7 @@ export function AdviseSection({ value, onChange, minor, hero }: { value: Telling
         <div className="stack">
           <div className="f">
             <span className="label">{t('Writing style')}</span>
-            <ProseRows prose={value.prose} sample={value.sample} onChange={(patch) => onChange(patch)} />
+            <ProseRows prose={value.prose} samples={value.samples} onChange={(patch) => onChange({ prose: patch.prose ?? value.prose, samples: patch.samples })} />
           </div>
           <WishesFields id="cn-wish" notes={value.notes} romance={value.romance && !minor} live onChange={(notes) => onChange({ notes })} />
           <ContentFields id="cn-content" value={value} minor={minor} hero={hero} onChange={onChange} />

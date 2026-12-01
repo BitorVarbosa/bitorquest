@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { tidyDetails } from './details';
 import { cleanLaws } from './laws';
 import { holdScales } from './scales';
+import { isPeopleNorm } from './world';
 import { cleanNotes } from './telling';
 import { SaveError } from './save';
 import type { StorySettings, World, WorldTemplate } from './types';
@@ -21,7 +22,7 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], fallback: T): T
 /** The world as the text of a file. Nothing about the player is in it: no key, no stories, no spending. */
 export function worldToFile(template: WorldTemplate, now: number): string {
   // A writing sample is someone's text, kept on the player's device: a world never carries one (decision 110).
-  const { sample: _sample, ...table } = template.table as WorldTemplate['table'] & { sample?: unknown };
+  const { sample: _sample, samples: _samples, ...table } = template.table as WorldTemplate['table'] & { sample?: unknown; samples?: unknown };
   return JSON.stringify({ format: WORLD_FILE_FORMAT, version: WORLD_FILE_VERSION, exported: now, world: { ...template, table } });
 }
 
@@ -54,6 +55,8 @@ export function worldFromFile(file: string): WorldTemplate {
   if (w.laws !== undefined) { const laws = cleanLaws(w.laws); if (laws.length) w.laws = laws; else delete w.laws; }
   // Power scales are read into fights, cards and the library's sheet: held to the ones there are, and to the world's highest.
   holdScales(w as unknown as World);
+  // How strong most people are (decision 121) is one of three words, or not said.
+  if (isObject(w.rules) && !isPeopleNorm((w.rules as Record<string, unknown>).people)) delete (w.rules as Record<string, unknown>).people;
   let found: string[];
   try { found = checkWorld(w as unknown as World); } catch { throw new SaveError('damaged', t('That world file is incomplete.')); }
   if (found.length) throw new SaveError('damaged', t('That world cannot be used: {problem}.', { problem: found[0] ?? '' }));

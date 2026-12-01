@@ -2,6 +2,7 @@
 // world is made (under the description), at its review, on its card in the library, and in a story's settings.
 import { useEffect, useRef, useState } from 'react';
 import { LAWS, cleanLaws } from '../../game/laws';
+import { CORE_MAX } from '../../game/world';
 import { t } from '../../i18n';
 import { Icon } from '../ui';
 
@@ -64,5 +65,35 @@ export function LawsList({ laws }: { laws: string[] }) {
     <ul className="law-list is-read">
       {laws.map((law) => <li key={law}><Icon name="lock" size={16} className="t-2" /><span className="grow">{law}</span></li>)}
     </ul>
+  );
+}
+
+/**
+ * What the narrator is always told of a world (decision 117), to read and change: at a world's review, on its card in the
+ * library, and in a story's settings. It may hold spoilers, so it is closed until opened. A change is kept with Save, and
+ * `onSave` says why not, or null. `where` says, once saved, where the change reaches.
+ */
+export function CoreEditor({ core, onSave, where, disabled = false, id }: { core: string; onSave: (text: string) => string | null; where: string; disabled?: boolean; id: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(core);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { setText(core); }, [core]);
+  const changed = text !== core;
+  if (!open) return <button type="button" className="btn btn-quiet btn-fit" onClick={() => setOpen(true)}><Icon name="eye" size={16} />{t('Show what the narrator is told (spoilers)')}</button>;
+  const save = () => { const why = onSave(text); setProblem(why); setSaved(!why); };
+  return (
+    <div className="stack-s">
+      <label className="label" htmlFor={id}>{t('What the narrator is always told of this world')}</label>
+      <textarea className="input core-box" id={id} rows={9} maxLength={CORE_MAX} value={text} disabled={disabled} onChange={(e) => { setText(e.target.value); setProblem(null); setSaved(false); }} />
+      <p className="help">{t('{n} of {max} characters. It is sent with every turn, so each sentence costs a little every turn.', { n: text.length, max: CORE_MAX })}</p>
+      {problem && <p className="help t-err" role="alert">{problem}</p>}
+      {saved && !changed && <p className="help" role="status">{where}</p>}
+      <div className="inline">
+        {changed && <button type="button" className="btn btn-primary btn-fit" disabled={disabled} onClick={save}><Icon name="check" size={16} />{t('Save')}</button>}
+        {changed && <button type="button" className="btn btn-fit" onClick={() => { setText(core); setProblem(null); }}>{t('Cancel')}</button>}
+        {!changed && <button type="button" className="btn btn-quiet btn-fit" onClick={() => { setOpen(false); setSaved(false); }}><Icon name="eye-off" size={16} />{t('Hide again')}</button>}
+      </div>
+    </div>
   );
 }

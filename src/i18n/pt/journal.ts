@@ -315,4 +315,6 @@ export default {
   'Until your next turn, “Undo going back” puts everything back as it was.': 'Até o seu próximo turno, “Desfazer a volta” põe tudo de volta como estava.',
   'You can undo it': 'Dá para desfazer',
   'Until your next turn, “Undo going back” on the story page puts the story back as it is now. Going back costs nothing.': 'Até o seu próximo turno, “Desfazer a volta” na página da história devolve a história ao que ela é agora. Voltar atrás não custa nada.',
+  // Decisions 116 to 122 (2026-12-01).
+  'a critical, with a destiny point': 'um crítico, com um ponto de destino',
 } satisfies Record<string, string>;

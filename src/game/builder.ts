@@ -28,7 +28,7 @@ import type { ModelChoice } from './llm/requests';
 import { LlmError, type LlmErrorKind, type LlmRequest, type LlmResponse, type Transport } from './llm/transport';
 import type { Budget } from './session';
 import type { Faction, Front, Person, Place, PlaceKind, Route, Seed, UsageEntry, World, WorldTemplate } from './types';
-import { ACCENTS, DESTINY_BY_STYLE, HUES, MASTERY, checkWorld, fightStats, neighbours, personPower, teachesOf, type FighterLevel } from './world';
+import { ACCENTS, CORE_MIN, DESTINY_BY_STYLE, HUES, MASTERY, checkWorld, cleanCore, fightStats, neighbours, personPower, teachesOf, type FighterLevel } from './world';
 
 export type { BuildInput, Question, StepId } from './llm/architect';
 export { BUILD_STEPS, estimateBuild } from './llm/architect';
@@ -56,6 +56,11 @@ export interface WorldDraft {
    * the box's and those the glossary step found, so building that step again never loses an edit.
    */
   laws?: string[];
+  /**
+   * What the narrator is always told of the world, as the player left it at review (decision 117). Unset until they
+   * change it: until then it is the glossary step's. Building that step again lets it go, since that is what was asked.
+   */
+  core?: string;
   /** Where the build stands. building: steps are being asked for. paused: stopped by the player. failed: a step did not go through. review: all seven are done. */
   state: 'input' | 'building' | 'paused' | 'failed' | 'review';
   failed?: { step: StepId | 'questions' | 'reading'; kind: LlmErrorKind | 'budget' | 'unusable'; message: string };
@@ -513,12 +518,18 @@ export function assemble(draft: WorldDraft): World {
     seeds: new Map(seeds.map((x) => [x.id, x.placeId])), taken: new Set(disciplines.map((d) => d.id)),
   }) : [];
   return {
-    id: draft.id, name: sk.name, accent: ACCENTS[sk.colour] ?? ACCENTS.slate, pitch: sk.pitch, core: gl.core,
+    id: draft.id, name: sk.name, accent: ACCENTS[sk.colour] ?? ACCENTS.slate, pitch: sk.pitch, core: draft.core ?? gl.core,
     // How people are named (a draft kept by an earlier build has nothing said of it).
     ...(sk.names?.trim() ? { names: sk.names.trim() } : {}),
     ...(draftLaws(draft).length ? { laws: draftLaws(draft) } : {}),
     places, routes, people, factions, startPlace: st.start_place,
-    rules: { powers: table.powers, pathCap: ru.path_cap, style: table.style, destinyPerChapter: DESTINY_BY_STYLE[table.style], level: ru.level, ...(cleanScales(ru.scales) ? { scales: cleanScales(ru.scales)! } : {}) },
+    // What the player set before building wins over what the rules step chose (decision 121): the hero's level, the
+    // scales (null: none at all), and how strong most people are.
+    rules: {
+      powers: table.powers, pathCap: ru.path_cap, style: table.style, destinyPerChapter: DESTINY_BY_STYLE[table.style], level: table.level ?? ru.level,
+      ...(table.scales !== null && cleanScales(table.scales ?? ru.scales) ? { scales: cleanScales(table.scales ?? ru.scales)! } : {}),
+      ...(table.people ? { people: table.people } : {}),
+    },
     ancestries, fronts, seeds, ...(disciplines.length ? { disciplines } : {}), ...(relics.length ? { relics } : {}),
     // The money of the world (a draft kept by an earlier build says nothing of it, and the world has silver).
     ...(Array.isArray(ru.money) ? { money: cleanMoney(ru.money, slug) } : {}),
@@ -535,7 +546,8 @@ const fateFrom = (x: { who: string; then: Fate['then']; to: string | null; why: 
 export function templateOf(draft: WorldDraft, now: number): WorldTemplate {
   const world = assemble(draft);
   const se = draft.steps.seeds!;
-  const { style: _style, powers: _powers, companions, ...rest } = draft.input.table;
+  // The world's power is the world's (decision 121), not a story's setting: it goes into its rules, not the table a story begins with.
+  const { style: _style, powers: _powers, companions, level: _level, people: _people, scales: _scales, ...rest } = draft.input.table;
   return {
     id: draft.id, world, premise: draft.input.premise,
     // Of a document only the name is kept: the notes did their work when the world was built.
@@ -627,6 +639,20 @@ export class WorldBuilder {
     if (!sk || !clean || this.busy || clean === sk.name) return;
     sk.name = clean;
     this.keep();
+  }
+
+  /**
+   * Change what the narrator is always told of the world, at review (decision 117). Like the laws, it needs no
+   * rebuilding. Emptied, it is the glossary step's again. Returns why not, or null.
+   */
+  setCore(text: string): string | null {
+    if (this.busy) return null;
+    const clean = cleanCore(text);
+    if (!clean || clean === this.draft.steps.glossary?.core) delete this.draft.core;
+    else if (clean.length < CORE_MIN) return t('Say a little more: the narrator is given this with every turn, and needs a few sentences at least.');
+    else this.draft.core = clean;
+    this.keep();
+    return null;
   }
 
   /** Change the world's laws at review. Like its name, they need no rebuilding. */
@@ -829,6 +855,8 @@ export class WorldBuilder {
     for (const s of BUILD_STEPS) {
       if (s.id === from) drop = true;
       if (drop) { delete this.draft.steps[s.id]; delete this.draft.notes[s.id]; }
+      // What the narrator is told was rewritten by the player: building the step that writes it again replaces it.
+      if (drop && s.id === 'glossary') delete this.draft.core;
     }
     if (this.draft.state === 'review') this.draft.state = 'paused';
     await this.build();

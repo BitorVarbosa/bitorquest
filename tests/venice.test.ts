@@ -50,14 +50,14 @@ register(WRITER, JUDGE, ANONYMIZED, PLAIN_THINKER, NONE_THINKER);
 const body = (req: LlmRequest, m: ModelInfo, privateOnly = true) => chatBody(req, m, veniceAdapter, { privateOnly });
 
 const ACT: RefereeOut = {
-  fight: null, kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
+  fight: null, kind: 'act', stakes: null, check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
   why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false,
 };
 const SCRIBE: ScribeOut = {
   summary: 'You asked Mira what she made of the Watch, and she told you they are nervous about the gate.',
   story_so_far: 'You reached the canal bridge with Mira. The Watch is nervous about something that came through the gate.',
   events: [{ text: 'You asked Mira what she made of the Watch.', importance: 'small', reach: 'secret', actors: ['mira'], witnesses: ['mira'] }],
-  attitudes: [], people: [], fronts: [], looks: [], chapter: null,
+  attitudes: [], people: [], fronts: [], looks: [], dress: [], remember: [], chapter: null,
 };
 const NARRATION = 'Mira leans on the rail and watches the Watch. “They are nervous,” she says. “Something came through the gate last night.”';
 

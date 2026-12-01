@@ -6,6 +6,7 @@
 import {
   ancestryOf, check, levelName, repair, sheetOf, traitDef,
   type CharacterDraft, type CreationRules, type Gift, type Path, type TableStyle,
+  type PowerLevel,
 } from '../engine';
 import { t, tl } from '../i18n';
 import { ABOUT_MAX, APPEARANCE_MAX, CARD_MAX, LOOK_MAX, clip } from './cards';
@@ -96,11 +97,11 @@ export interface ProposeDeps {
  * offers an empty sheet, which costs nothing.
  */
 export async function proposeCharacter(
-  world: World, who: { premise: string; name: string }, deps: ProposeDeps, ledger = `world:${world.id}`,
+  world: World, who: { premise: string; name: string; /** The level the player chose for this hero (decision 121). */ level?: PowerLevel }, deps: ProposeDeps, ledger = `world:${world.id}`,
 ): Promise<{ proposal: CharacterProposal; usage: UsageEntry }> {
   const { budget } = deps;
   if (budget.spentToday() >= budget.cap()) throw new BudgetReached();
-  const rules = creationRules(world);
+  const rules = creationRules(world, who.level);
   const res = await deps.transport.send(characterRequest(world, who, rules.level, deps.models()));
   const usage: UsageEntry = { at: deps.now(), role: 'architect', model: res.model, ...res.usage, cost: res.cost ?? costOf(res.model, res.usage), simulated: res.simulated };
   budget.record(usage, ledger);
@@ -205,10 +206,10 @@ const FIRST_DAY = 1;
  */
 export function startSeed(
   template: WorldTemplate,
-  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale },
+  character: Pick<CharacterProposal, 'draft' | 'carrying'> & Pick<Details, 'age' | 'height' | 'build'> & { look?: string; appearance?: string; about?: string; companions?: Record<string, Described>; scale?: Scale; /** The level the player chose (decision 121). */ level?: PowerLevel },
   opts: StartOptions,
 ): StorySeed {
-  const rules = creationRules(template.world);
+  const rules = creationRules(template.world, character.level);
   const found = check(character.draft, rules);
   // Shown to the player who pressed Start, in the interface language.
   if (!found.ok) throw new Error(t('the character cannot start a story: {problem}', { problem: found.problems[0]?.text ?? t('it does not fit the rules') }));

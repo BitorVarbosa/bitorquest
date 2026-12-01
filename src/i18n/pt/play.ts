@@ -386,4 +386,15 @@ export default {
   'No roll: you are of a higher power scale.': 'Sem rolagem: a sua escala de poder é mais alta.',
   'No roll: they are of a higher power scale.': 'Sem rolagem: a escala de poder do outro lado é mais alta.',
   '{service} no longer offers this model': '{service} não oferece mais este modelo',
+  // Decisions 116 to 122 (2026-12-01).
+  '· critical': '· crítico',
+  'Spend a destiny point: your next attack rolls a 6, a critical. You have {n}.': 'Gastar um ponto de destino: o seu próximo ataque tira 6, um crítico. Você tem {n}.',
+  'Spend a destiny point on this test instead of rolling. You have {n}.': 'Gastar um ponto de destino neste teste em vez de rolar. Você tem {n}.',
+  'Critical…': 'Crítico…',
+  'Critical': 'Crítico',
+  'A critical, with a destiny point: it went as well as it could.': 'Um crítico, com um ponto de destino: saiu o melhor possível.',
+  'Spend a destiny point?': 'Gastar um ponto de destino?',
+  'A critical': 'Um crítico',
+  'Instead of rolling, this test succeeds at its best. The turn is told again: one more request to the narrator.': 'Em vez de rolar, este teste dá certo do melhor jeito. O turno é contado de novo: um pedido a mais ao narrador.',
+  'You have {have}; this leaves {left}. Destiny comes back when a new chapter begins.': 'Você tem {have}; ficam {left}. O destino volta quando um novo capítulo começa.',
 } satisfies Record<string, string>;

@@ -135,6 +135,9 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   const up = foes.filter(isUp);
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'ability' | 'item' | 'targets' | 'break' | null>(null);
+  /** The next attack bought as a critical with a destiny point (decision 122): a 6 on its die, chosen before the blow. */
+  const [crit, setCrit] = useState(false);
+  const destiny = session.story.protagonist.destiny;
   const [text, setText] = useState('');
   const target = up.find((f) => f.id === picked) ?? up[0] ?? null;
   const hero = Object.values(combat.fighters).find((f) => f.isProtagonist);
@@ -175,9 +178,16 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
       </div>
       <div className="cmds">
         <div className="cmd-row">
-          <button className="btn btn-primary" disabled={busy || !target} onClick={() => target && void session.combatAct({ type: 'attack', target: target.id })}>
-            <Icon name="sword" size={18} />{t('Attack')} <span className="cmd-n">{hero?.ranged ? t('· at range') : t('· short blade')}</span>
+          <button className="btn btn-primary" disabled={busy || !target} onClick={() => { if (!target) return; const bought = crit && destiny >= 1; setCrit(false); void session.combatAct({ type: 'attack', target: target.id, ...(bought ? { crit: true } : {}) }); }}>
+            <Icon name="sword" size={18} />{t('Attack')} <span className="cmd-n">{crit && destiny >= 1 ? t('· critical') : hero?.ranged ? t('· at range') : t('· short blade')}</span>
           </button>
+          {destiny >= 1 && (
+            <button className="btn btn-crit" aria-pressed={crit} disabled={busy} onClick={() => setCrit(!crit)}
+              title={t('Spend a destiny point: your next attack rolls a 6, a critical. You have {n}.', { n: destiny })}
+              aria-label={t('Spend a destiny point: your next attack rolls a 6, a critical. You have {n}.', { n: destiny })}>
+              <Icon name="gem" size={18} fill={crit} />
+            </button>
+          )}
           <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'defend' })}><Icon name="shield" size={18} />{t('Defend')}</button>
         </div>
         <div className="cmd-row">
@@ -266,8 +276,11 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   );
 }
 
-/** Dice waiting to be thrown: how many are on the next card, how many cards are left, and whether a throw is in the air. */
-export interface Rolling { dice: number; left: number; flying: boolean; one: () => void; all: () => void }
+/**
+ * Dice waiting to be thrown: how many are on the next card, how many cards are left, and whether a throw is in the air.
+ * `crit`: the next card is a test that a destiny point can make a critical before it is thrown (decision 122).
+ */
+export interface Rolling { dice: number; left: number; flying: boolean; one: () => void; all: () => void; crit?: { have: number; waiting: boolean; ask: () => void } | null }
 
 export function Dock({ session, present, to, setTo, roll = null }: { session: Session; present: Person[]; to: string | null; setTo: (id: string | null) => void; roll?: Rolling | null }) {
   const combat = session.combat;
@@ -283,6 +296,11 @@ export function Dock({ session, present, to, setTo, roll = null }: { session: Se
           <kbd aria-hidden="true">{t('Space')}</kbd>
         </button>
         {roll.left > 1 && !roll.flying && <button className="go-all" data-roll-all onClick={roll.all} aria-label={t('Roll all {n} at once', { n: roll.left })}>{t('All {n}', { n: roll.left })}</button>}
+        {roll.crit && !roll.flying && (
+          <button className="go-all go-crit" disabled={roll.crit.waiting} onClick={roll.crit.ask} aria-label={t('Spend a destiny point on this test instead of rolling. You have {n}.', { n: roll.crit.have })}>
+            <Icon name="gem" size={16} fill />{roll.crit.waiting ? t('Critical…') : t('Critical')}
+          </button>
+        )}
       </div>
     );
   } else if (story.over) {

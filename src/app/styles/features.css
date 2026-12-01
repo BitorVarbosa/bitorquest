@@ -140,3 +140,9 @@
 .sample-list .row{min-width:0;border-radius:var(--r-md)}
 .sample-list .row.is-on{background:var(--c-accent-tint);box-shadow:inset 0 0 0 1px var(--c-accent-line)}
 .sample-list .ib{flex:none;width:40px;height:40px}
+/* A sample chosen for a story, among up to three (decision 120); one with no room left is greyed, and says why. */
+.sample-list .tickmark{flex:none;display:grid;place-items:center;width:20px;height:20px;margin-right:var(--sp-2);border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--c-line-strong);color:var(--c-on-accent)}
+.sample-list .tickmark.is-on{background:var(--c-accent-fill);box-shadow:none}
+.sample-list .row:disabled{opacity:.62;cursor:default}
+/* What the narrator is always told of a world, as the player may change it (decision 117). */
+.core-box{min-height:12em;font-size:var(--fs-sm, 14px);line-height:1.5}

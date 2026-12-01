@@ -21,14 +21,17 @@ const refereeShape = (effects: readonly [string, ...string[]], words: string) =>
   }).nullable().describe('Blows struck or about to be: the character strikes, kicks, grabs, throws, shoves, shoots or turns a harmful power on someone here, in earnest, in sport or by surprise; or someone here attacks or squares up to the character now (see JUST BEFORE). Null otherwise: a threat, a glare or an argument is not a fight.'),
   kind: z.enum(['talk', 'act', 'move', 'fight', 'ability', 'learn', 'invite', 'part', 'rest', 'trade', 'impossible', 'question', 'unclear'])
     .describe('invite: asking someone present to travel with the character from now on. part: telling a companion to stay behind or go their own way. talk: speaking with someone. act: doing something. move: going to another place. fight: striking at someone, by hand, weapon or shot. ability: using a named ability. rest: resting or waiting. trade: buying, selling, paying, giving money or a thing carried, or changing money. impossible: the character cannot do this at all. question: the text is addressed to the narrator or the game, not to anyone in the story. unclear: the text could mean two different things and guessing wrong would matter.'),
+  // Asked before the check (decision 116): a referee that must say what failing would cost gives fewer tests for nothing,
+  // and one that says it would cost nothing has its check dropped by the engine.
+  stakes: z.string().nullable().describe('Before any check: what failing would cost the character here, in a few words ("the guard raises the alarm", "she shuts the door on them"). Null when nothing real would be lost: walking up to someone, talking, asking a question, looking around, buying at the asked price, anything anyone would plainly manage. A check needs stakes.'),
   check: z.object({
     attribute: z.enum(ATTRIBUTES),
-    skill: z.enum(SKILLS).nullable().describe('The skill that applies, whether or not the character has it; null when none does.'),
+    skill: z.enum(SKILLS).nullable().describe('A skill the character has that helps; or one they lack when the task needs that training (a lock, surgery, a ship). Null for what anyone could try.'),
     difficulty: z.enum(['easy', 'medium', 'hard']),
     label: z.string().describe('Three to six words for the roll log, such as "bluff past Captain Roth".'),
     opposed_by: z.string().nullable().describe('Id of the person resisting, or null.'),
     hazard: z.enum(['minor', 'serious']).nullable().describe('Only when failing would hurt the body by itself because a height, fire, poison, deep water or a trap is there: minor (a fall of a few metres, a burn, a trap\'s blade, icy water) or serious (a long fall, a burning building, a strong poison). Null for an ordinary climb, run, jump or swim where nothing could hurt, and whenever anyone or any creature attacks: that is a fight.'),
-  }).nullable().describe('A test only when the outcome is uncertain AND failure would be interesting. Ordinary talk and safe actions need none. Never for a blow itself: the engine rolls those.'),
+  }).nullable().describe('A test only when stakes are given AND the outcome is uncertain. Ordinary talk and safe actions need none. Never for a blow itself: the engine rolls those.'),
   targets: z.array(z.string()).describe('Ids of the people spoken to or acted on, from the list given.'),
   mentions: z.array(z.string()).describe('Names of people, places or things mentioned that are NOT in the lists given.'),
   recall: z.array(z.string()).describe('Keywords to search memory with, when the player reaches back to something earlier. Otherwise empty.'),
@@ -101,7 +104,17 @@ export const ScribeOut = z.object({
     who: z.string().describe('A person id, or "you" for the protagonist.'),
     look: z.string().describe('How they look at a glance now, in at most twelve words.'),
     change: z.string().describe('What changed, a few words: "a scar across the left cheek", "lost the fedora".'),
-  })).describe('Almost always empty. Only when the transcript shows a lasting change to how someone looks (a wound that will scar, new clothes, a haircut, something lost or put on for good). Under LOOKS in the request is how they looked before. A look always fits the age given; never an age in years.'),
+  })).describe('Almost always empty. Only when the transcript shows a lasting change to how someone looks (a wound that will scar, a haircut, a tattoo, something lost or put on for good). Clothes worn for now go under "dress". Under LOOKS in the request is how they looked before. A look always fits the age given; never an age in years.'),
+  // What someone has on for now (decision 118): a suit for the gala, armour, a disguise. Kept apart from the look.
+  dress: z.array(z.object({
+    who: z.string().describe('A person id, or "you" for the protagonist.'),
+    wearing: z.string().describe('What they have on now, in at most ten words ("a borrowed black suit", "soaked travelling clothes", "a guard’s uniform as a disguise"); "usual" when they are back in their usual clothes.'),
+  })).describe('Empty unless, in the transcript, someone changed what they wear (dressed for an occasion, put on armour, a uniform or a disguise, got soaked or torn) and is still dressed that way at its end, or went back to their usual clothes. Under LOOKS is how they looked as the scene began, and what they had on then if it was not their usual.'),
+  // What someone was asked to remember (decision 119), beyond the four events: a password told in passing must not be lost.
+  remember: z.array(z.object({
+    who: z.array(z.string()).describe('Ids from PEOPLE: whoever was asked to remember it, or promised to.'),
+    what: z.string().describe('One sentence, past tense, addressed to the player as "you", with the exact words where they matter (a password, a name, a number, a time): "You asked Mira to remember the password: blue lantern."'),
+  })).describe('Empty unless, in the transcript, the protagonist asked someone present to remember something, keep it in mind or remind them of it later, or someone promised to. At most two. Not counted among the events.'),
   chapter: z.object({
     summary: z.string().describe('The whole chapter in at most 70 words, past tense, addressed to the player as "you": what was done, what changed, what was promised or broken. It will never be rewritten.'),
     gist: z.string().describe('The chapter in one line of at most 18 words.'),

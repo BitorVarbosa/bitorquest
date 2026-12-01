@@ -13,7 +13,7 @@ import {
   ABILITIES, GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel,
   GIFT_IN_PLAY, XP_TO_AWAKEN, canKeep, canRaiseGift, cleanGift, forgetMove, keepMove, raiseGift,
   OWN_POWER, hasPower, isTakingKind, movePower, powerById, powersOf, splitMoveKey, withPower, type HeldPower, type TakingKind,
-  hazardDamage, scaleTest, testTarget, type Hazard,
+  criticalTest, hazardDamage, scaleTest, testTarget, type Hazard,
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
   isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
   canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
@@ -22,7 +22,7 @@ import {
 import { listOf, m, tl, tln, type Lang } from '../i18n';
 import { Unusable, slug } from './builder';
 import { describe, type Described } from './creation';
-import { APPEARANCE_MAX, BUDGET, FACTS_MAX, LOOK_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, pressingNow, relicsHere, teachableHere, threadInPlay, threadLine, whereLine, withinReach } from './cards';
+import { APPEARANCE_MAX, BUDGET, FACTS_MAX, LOOK_MAX, WEARING_MAX, asksIn, castOf, clip, exitsFrom, frontsAt, isAway, personCard, powerLine, pressingNow, relicsHere, teachableHere, threadInPlay, threadLine, whereLine, withinReach } from './cards';
 import { HERO_KEY, ageEditProblem, ageOf, bodyOf, cleanAge, cleanBuild, cleanTemperament, heightLabel, isMinor, loveToFriendship, parseHeight, setDetails, temperamentOf, type DetailsHolder } from './details';
 import { BORROWED, XP_TO_LEARN_DISCIPLINE, borrowPower, hasNatureHeld, returnPowers, robPower, thiefIn, canAwakenDiscipline, canEat, canGet, canLearnDiscipline, canTakePower, disciplineArt, disciplineStage, disciplinesTaughtHere, dropRelics, eatRelic, giveBack, holdsDiscipline, powerFree, relicOf, setRelicAside, takeRelic, type CannotTakePower } from './arts';
 import { chapterEnds, chapterScenes, closeChapter, finalComes } from './chapters';
@@ -41,7 +41,7 @@ import { applyUndo, undoOf, type Undo } from './patch';
 import { findMentions, recall, recallLine, threadsNamed, unknownNamedIn } from './search';
 import { currentScene, fallbackSummary, nextId, putAwayScenes, routeBetween, sceneTitle, startScene } from './story';
 import { HAGGLE, SELLING, addMoney, amountLabel, amountOf, currencyFor, exchanged, friendRate, hasMoney, isPrice, moneyOf, pay, payable, priceIn, type Price } from './money';
-import { fightStats, powerEffect } from './world';
+import { CORE_MIN, cleanCore, fightStats, powerEffect } from './world';
 import { heroFighter } from './standing';
 import { SCALE_FLOOR, SCALE_STEP, stepOf } from './scales';
 import { LAWS, cleanLaws, lawsOf } from './laws';
@@ -139,7 +139,9 @@ type Special =
   /** The player said yes to letting this much time pass (see `WAIT`): no referee is asked again. */
   | { type: 'wait'; minutes: number }
   /** The player said yes to trying something beyond them that can hurt them: the referee's first reading is played as it was. */
-  | { type: 'risk'; r: RefereeOut };
+  | { type: 'risk'; r: RefereeOut }
+  /** The newest turn played again from the same reading, its test a critical bought with a destiny point (decision 122). */
+  | { type: 'crit'; r: RefereeOut };
 
 /** Blows struck or about to be, as the engine reads them from the referee's answer (decision 113). */
 interface FightIn {
@@ -296,6 +298,8 @@ const OUT_OF_STORY = /^(?:\/\/+|\(\()\s*([\s\S]*?)\s*(?:\)\))?$/;
  */
 const AGE_LEAD = /^\s*(?:age\s*:?\s*\d{1,4}\s*(?:[:,;.–—-]\s*|$)|\d{1,4}\s*(?::\s*|,\s+))/i;
 const ODDS_BAND = { story: 0.9, adventure: 0.65, brutal: 0.4 } as const;
+/** What the scribe may write for someone back in their usual clothes (decision 118), in English or Portuguese. */
+const USUAL_CLOTHES = /^(?:(?:back in )?(?:their |his |her )?usual(?: clothes)?|as usual|normal clothes|the usual|de volta (?:às|as) roupas de sempre|roupas? de sempre|o de sempre|(?:roupas? )?usua(?:l|is))$/i;
 /** How far each tier of a power reaches, as the narrator is told it. The referee rates by the same scale (prompts.ts). */
 const REACH = ['', 'a small trick within arm’s length, for moments', 'one person or one room, for a scene', 'several people or a building', 'a crowd, a street, or something that lasts'] as const;
 
@@ -341,6 +345,15 @@ export class Session {
   private back: GoneBack | null = null;
   /** "Tell it again with this": the correction kept once the new telling is (see `retellWith`). */
   private correcting: { about: string; text: string } | null = null;
+  /**
+   * The referee's reading of the newest turn, with the action it read (decision 122): a critical bought for that turn's
+   * test plays it again from this, with no second request to the referee. Let go when another turn begins or the story goes back.
+   */
+  private reading: { n: number; input: Input; r: RefereeOut } | null = null;
+  /** A critical asked for while the newest turn's telling was still arriving: bought once it has (decision 122). */
+  private critWanted: number | null = null;
+  /** Set while a turn is played again for a critical: its first test with a die is the critical. */
+  private critNext = false;
 
   constructor(story: Story, deps: SessionDeps) {
     this.story = story;
@@ -1005,6 +1018,23 @@ export class Session {
     return true;
   }
 
+  // ---------- What the narrator is always told of the world (decision 117) ----------
+
+  /**
+   * Replace the story's core: its own copy of what its world tells the narrator every turn. Like laws and settings, not a
+   * story event, so going back never takes it back; the world block changes, so the narrator's cache of it is written
+   * again, once. Returns why not, or null.
+   */
+  setCore(text: string): string | null {
+    if (!this.canChange) return this.waitWhy();
+    const clean = cleanCore(text);
+    if (clean.length < CORE_MIN) return tl(this.lang, 'Say a little more: the narrator is given this with every turn, and needs a few sentences at least.');
+    if (clean === this.story.world.core) return null;
+    this.story.world.core = clean;
+    this.persist();
+    return null;
+  }
+
   // ---------- Laws of the world (decision 109) ----------
 
   /** The story's laws: its own copy of its world's, which changes to the world never reach. */
@@ -1082,7 +1112,7 @@ export class Session {
       return;
     }
     this.snapshot = JSON.stringify(this.story);
-    if (!input.aside) { this.beforeJson = this.snapshot; this.beforeStory = null; }
+    if (!input.aside) { this.beforeJson = this.snapshot; this.beforeStory = null; this.reading = null; }
     this.failed = input;
     this.prepared = null;
     if (!input.aside) { this.shown = Infinity; this.asking = null; }
@@ -1135,6 +1165,7 @@ export class Session {
 
   private fail(err: unknown): void {
     const e = err instanceof LlmError ? err : new LlmError('other', err instanceof Error ? err.message : String(err));
+    this.critWanted = null;
     this.phase = 'idle';
     this.abort = null;
     if (e.kind === 'aborted') {
@@ -1226,10 +1257,16 @@ export class Session {
     } else if (sp?.type === 'begin') {
       lines.push(openingLine(story));
       hints.begin = true;
-    } else if (sp?.type === 'risk') {
-      const done = await this.applyReferee(sp.r, input, scene, beats, lines, hints, usage);
-      if (done === 'answered') return null;
-      if (done) scene = done;
+    } else if (sp?.type === 'risk' || sp?.type === 'crit') {
+      this.reading = { n: story.totals.turns + 1, input: { text: input.text, to: input.to, ...(input.clarifies ? { clarifies: input.clarifies } : {}), ...(input.travelTo ? { travelTo: input.travelTo } : {}) }, r: sp.r };
+      this.critNext = sp.type === 'crit';
+      try {
+        const done = await this.applyReferee(sp.r, input, scene, beats, lines, hints, usage);
+        if (done === 'answered') return null;
+        if (done) scene = done;
+      } finally {
+        this.critNext = false;
+      }
     } else if (sp) {
       // An action the rules refuse is not a turn: the player is told why and nothing is narrated.
       if (!this.fightRound(sp, scene, beats, lines, hints)) return null;
@@ -1253,6 +1290,8 @@ export class Session {
           const action = this.fightActionFrom(r, input.text, scene, beats);
           if (!action || !this.fightRound({ type: 'combat', action }, scene, beats, lines, hints)) return null;
         } else {
+          // Kept for a critical the player may buy for this turn's test before throwing its die (decision 122).
+          this.reading = { n: story.totals.turns + 1, input: { text: input.text, to: input.to, ...(input.clarifies ? { clarifies: input.clarifies } : {}), ...(input.travelTo ? { travelTo: input.travelTo } : {}) }, r };
           const done = await this.applyReferee(r, input, scene, beats, lines, hints, usage);
           if (done === 'answered') return null;
           if (done) scene = done;
@@ -1851,10 +1890,10 @@ export class Session {
       if (!story.contest && begins && typeof begins.label === 'string' && begins.label.trim()) {
         story.contest = newContest(story, clip(begins.label.trim(), 60), begins.length === 'long' ? 'long' : 'short', scene.placeId);
         lines.push(`contest begins: ${story.contest.label}. It takes ${story.contest.goal} efforts that go ${p.name}'s way, and is lost after ${story.contest.limit} that do not. This is the first.`);
-        this.contestStep(this.rollCheck({ ...check, hazard: null }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
+        this.contestStep(this.rollCheck({ ...check, hazard: null, stakes: stakesOf(r) }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
         check = null;
       } else if (story.contest && toward) {
-        this.contestStep(this.rollCheck({ ...check, hazard: null }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
+        this.contestStep(this.rollCheck({ ...check, hazard: null, stakes: stakesOf(r) }, scene, beats, lines, hints), scene, beats, lines, check.hazard ?? null);
         check = null;
       }
     }
@@ -1865,7 +1904,7 @@ export class Session {
       if (!held) return this.moveTo(r.move_to, scene, beats, lines, hints, usage);
       // Something does. Wanting to leave is not leaving: it takes a successful attempt, or the scene letting go.
       if (check) {
-        const result = this.rollCheck(check, scene, beats, lines, hints);
+        const result = this.rollCheck({ ...check, stakes: stakesOf(r) }, scene, beats, lines, hints);
         check = null;
         // Under the Story style a failure is a success at a cost: they get away, and pay for it.
         if (result.outcome === 'success' || result.outcome === 'cost') {
@@ -1885,7 +1924,10 @@ export class Session {
       p.sheet = rest(p.sheet, minutes);
       lines.push(`rest: ${durationLabel(minutes)} pass.`);
     }
-    if (check) this.rollCheck(check, scene, beats, lines, hints);
+    // A test with nothing at stake is no test (decision 116): the referee said failing would cost nothing, so the action
+    // simply works. Someone resisting, a hazard or a hard task is at stake by itself, whatever the referee wrote.
+    if (check && nothingAtStake(r) && !check.opposed_by && !check.hazard && check.difficulty !== 'hard') check = null;
+    if (check) this.rollCheck({ ...check, stakes: stakesOf(r) }, scene, beats, lines, hints);
     // Someone with a moment waiting is being given time or attention: tell the narrator it may happen now.
     if (r.kind === 'talk' || r.kind === 'act' || r.kind === 'rest') {
       const sought = new Set([...r.targets, ...(input.to ? [input.to] : [])]);
@@ -1929,22 +1971,29 @@ export class Session {
    * Roll a test the referee asked for: the die is shown, the roll is logged, and the narrator is told the outcome.
    * `shown` is the label the player sees, when the engine wrote it in the story's language; the narrator is told `check.label`.
    */
-  private rollCheck(check: Omit<Check, 'hazard'> & { hazard?: Check['hazard'] }, scene: Scene, beats: Beat[], lines: string[], hints: MockHints, shown: string = check.label): ReturnType<typeof runTest> {
+  private rollCheck(check: Omit<Check, 'hazard'> & { hazard?: Check['hazard']; /** What failing would cost, as the referee said it (decision 116): told to the narrator. */ stakes?: string | null }, scene: Scene, beats: Beat[], lines: string[], hints: MockHints, shown: string = check.label): ReturnType<typeof runTest> {
     const story = this.story;
     const opposed = check.opposed_by && this.person(check.opposed_by) ? check.opposed_by : null;
     // A contest of force against someone of another power scale needs no roll: the higher side wins (decision 112), and a
     // loss is softened by the table style as any test no roll could pass is.
     const gap = this.scaleGap(check);
     const spec = { attribute: check.attribute, skill: check.skill, difficulty: check.difficulty, label: shown };
-    const result: ReturnType<typeof runTest> = gap !== 0
+    let result: ReturnType<typeof runTest> = gap !== 0
       ? scaleTest(story.protagonist.sheet, spec, gap, story.settings.style)
       : runTest(story.protagonist.sheet, spec, story.settings.style, this.rng);
+    // A critical bought with a destiny point (decision 122): the test the player had not thrown yet succeeds at its best.
+    // Its die was rolled all the same, so every roll after it is the one it would have been.
+    if (this.critNext && result.die !== null && story.protagonist.destiny >= 1) {
+      this.critNext = false;
+      story.protagonist.destiny -= 1;
+      result = criticalTest(result);
+    }
     beats.push({ type: 'check', result, opposedBy: opposed });
     story.rolls.push({ n: story.totals.turns + 1, clock: { ...story.clock }, placeId: scene.placeId, result, label: shown, who: '', byYou: true });
     if (result.passed) scene.stats.testsPassed += 1;
     if (check.difficulty === 'hard' || opposed || check.hazard) scene.stats.inDanger = true;
     const word = { success: 'SUCCESS', cost: 'SUCCESS AT A COST', forward: 'FAILURE WITH A WAY FORWARD', fail: 'FAILURE' }[result.outcome];
-    lines.push(`check: ${check.label} (${check.skill ?? check.attribute}, ${check.difficulty}${opposed ? `, against ${this.name(opposed)}` : ''}) -> ${word}${result.passed ? `, quality ${result.quality} of 5` : ''}.${gap !== 0 ? ` No roll: ${gap > 0 ? story.protagonist.name : this.name(opposed!)} is of a higher power scale.` : ''}`);
+    lines.push(`check: ${check.label} (${check.skill ?? check.attribute}, ${check.difficulty}${opposed ? `, against ${this.name(opposed)}` : ''}) -> ${word}${result.passed ? `, quality ${result.quality} of 5` : ''}.${result.destiny ? ' A destiny point made it a critical: it goes as well as it possibly could.' : ''}${gap !== 0 ? ` No roll: ${gap > 0 ? story.protagonist.name : this.name(opposed!)} is of a higher power scale.` : ''}${check.stakes ? ` At stake: ${clip(check.stakes, 120).replace(/[.\s]+$/, '')}.` : ''}`);
     hints.outcome = result.outcome;
     hints.checkLabel = check.label;
     // A test against a hazard that did not go the protagonist's way hurts, by the rule (decision 107).
@@ -2303,6 +2352,22 @@ export class Session {
     return null;
   }
 
+  /**
+   * Back in their usual clothes (decision 118): what someone had on for now is let go, between turns (going back puts it
+   * back), and the narrator is told once. `who`: a person's id, or "you". Returns false when there was nothing to let go.
+   */
+  clearWearing(who: string): boolean {
+    if (!this.canChange) return false;
+    const holder = who === YOU ? this.story.protagonist : this.person(who);
+    if (!holder?.wearing) return false;
+    const name = who === YOU ? this.story.protagonist.name : this.person(who)!.name;
+    this.between(() => {
+      delete holder.wearing;
+      this.story.tellNext = [...(this.story.tellNext ?? []), `described (${name}): back in their usual clothes, as their look says; they no longer wear what they had on.`];
+    });
+    return true;
+  }
+
   /** Let go of something the player kept as true. */
   dropFact(id: string): void {
     if (!this.canChange || !(this.story.facts ?? []).some((f) => f.id === id)) return;
@@ -2544,6 +2609,23 @@ export class Session {
         who.appearance = clip(`${since}${who.appearance ? ` ${who.appearance}` : ''}`, APPEARANCE_MAX);
       }
     }
+    // What someone was asked to remember (decision 119): a memory of theirs beyond the scribe's four, weighed above others
+    // on their card while it is fresh, and found by the memory search when the player asks after it.
+    for (const x of (out?.remember ?? []).slice(0, 2)) {
+      const who = [...new Set((x.who ?? []).filter((id) => known.has(id) && scene.cast.includes(id)))];
+      const text = clip((x.what ?? '').trim(), 200);
+      if (!who.length || !text) continue;
+      this.record(scene, { text, importance: 2, reach: 'secret', actors: [], witnesses: who, asked: true });
+    }
+    // What someone has on for now (decision 118): changed in the scene, or back to their usual clothes. Kept apart from
+    // the look, with the day it began; still the same clothes keeps the day they were put on.
+    for (const x of (out?.dress ?? []).slice(0, 4)) {
+      const who = x.who === 'you' ? story.protagonist : this.person(x.who);
+      if (!who || (x.who !== 'you' && (!scene.cast.includes(x.who) || who !== this.person(x.who) || (who as Person).count > 1))) continue;
+      const what = clip((x.wearing ?? '').replace(AGE_LEAD, '').trim().replace(/[.\s]+$/, ''), WEARING_MAX);
+      if (!what || USUAL_CLOTHES.test(what)) delete who.wearing;
+      else if (who.wearing?.what !== what) who.wearing = { what, since: story.clock.day };
+    }
     // Who left this place to stay elsewhere, and who died, as the scribe read it in the scene. Only people who were in it, and never a companion.
     for (const c of (out?.people ?? []).slice(0, 4)) {
       const p = this.person(c.who);
@@ -2617,7 +2699,7 @@ export class Session {
     }
   }
 
-  private record(scene: Scene, e: Pick<GameEvent, 'text' | 'importance' | 'reach' | 'actors' | 'witnesses'> & { bond?: GameEvent['bond'] }): GameEvent {
+  private record(scene: Scene, e: Pick<GameEvent, 'text' | 'importance' | 'reach' | 'actors' | 'witnesses'> & { bond?: GameEvent['bond']; asked?: true }): GameEvent {
     const event: GameEvent = { id: nextId('e', this.story), sceneId: scene.id, clock: { ...this.story.clock }, placeId: scene.placeId, told: [], ...e };
     this.story.events.push(event);
     return event;
@@ -2810,10 +2892,19 @@ export class Session {
     const keeps = kept.length ? ` They still have ${kept.join(' and ')}: whatever else is taken, that is not.` : '';
     try {
       if (sp.type === 'combat') {
-        const a = sp.action;
-        if (a.type === 'item') {
-          const item = p.items.find((i) => i.id === a.item || i.name === a.item);
+        const asked = sp.action;
+        if (asked.type === 'item') {
+          const item = p.items.find((i) => i.id === asked.item || i.name === asked.item);
           if (item && item.qty > 0) { item.qty -= 1; if (item.qty === 0) p.items = p.items.filter((i) => i !== item); }
+        }
+        let a: CombatAction = asked;
+        // A 6 on the attack die bought with a destiny point before the blow (decision 122): only with one left.
+        if (a.type === 'attack' && a.crit) {
+          if (p.destiny >= 1) {
+            p.destiny -= 1;
+            lines.push(`destiny: ${p.name} spends a destiny point on this blow, a critical: tell it as a blow that lands as well as it could.`);
+            fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Destiny point spent: a critical blow'), tone: 'good' });
+          } else a = { type: 'attack', target: a.target };
         }
         events = [...events, ...act(c, a, this.rng)];
       } else if (sp.type === 'down') {
@@ -3184,6 +3275,10 @@ export class Session {
       const fix = this.correcting;
       this.correcting = null;
       if (fix) this.between(() => this.pushFact(fix.about, fix.text, true, this.scene === scene));
+      // A critical asked for while this telling was arriving (decision 122).
+      const wanted = this.critWanted;
+      this.critWanted = null;
+      if (wanted !== null && wanted === turn.n) void this.replayCritical(wanted);
     }
   }
 
@@ -3260,6 +3355,57 @@ export class Session {
    * scene being played, while nothing has changed since it (between turns). In every table style, Brutal
    * included: a telling changes no result, and the player competes against nobody (decision 90, as changed).
    */
+  /**
+   * Whether the test of turn `n` may be made a critical with a destiny point (decision 122): it is the newest turn, read by
+   * the referee in this sitting, with a test that was rolled, nothing changed since, and a destiny point left. While its
+   * telling is still arriving it may be asked for, and is bought once the telling has come.
+   */
+  canCritical(n: number): boolean {
+    const story = this.story;
+    const r = this.reading;
+    if (!r || r.n !== n || story.over || this.blocker || this.rewinding || story.protagonist.destiny < 1 || this.critWanted !== null) return false;
+    if (this.busy) return this.phase === 'writing' && story.totals.turns + 1 === n && (this.live?.beats ?? []).some((b) => b.type === 'check' && b.result.die !== null && !b.result.destiny);
+    const turn = this.lastTurn;
+    return this.retakeBlock === null && !!turn && turn.n === n && turn.beats.some((b) => b.type === 'check' && b.result.die !== null && !b.result.destiny);
+  }
+  /** A critical asked for and waiting for the newest turn's telling to arrive (decision 122): that turn's number, or null. */
+  get criticalWaiting(): number | null { return this.critWanted; }
+
+  /**
+   * Spend a destiny point on the newest turn's test, before its die is thrown (decision 122, after the source's
+   * "automatic success, bought before rolling"): the turn is played again from the same reading, with no second request to
+   * the referee, its test a success at its best, and told again: one more request to the narrator. Returns false when it
+   * cannot be done now (canCritical).
+   */
+  async critical(n: number): Promise<boolean> {
+    if (!this.canCritical(n)) return false;
+    if (this.busy) { this.critWanted = n; this.emit(); return true; }
+    return this.replayCritical(n);
+  }
+
+  private async replayCritical(n: number): Promise<boolean> {
+    const reading = this.reading;
+    const turn = this.lastTurn;
+    if (!reading || reading.n !== n || !turn || turn.n !== n || this.retakeBlock !== null || this.story.protagonist.destiny < 1) return false;
+    const states = this.beforeTelling(turn);
+    if (!states) return false;
+    const before = states.before;
+    // What was spent stays spent, and the settings, laws and core are as they are now: not story events (decision 109).
+    before.totals.cost = this.story.totals.cost;
+    before.settings = structuredClone(this.story.settings);
+    settingsFollow(before);
+    const laws = this.laws;
+    if (laws.length) before.world.laws = laws; else delete before.world.laws;
+    before.world.core = this.story.world.core;
+    this.story = before;
+    this.beforeJson = null;
+    this.beforeStory = null;
+    this.shown = Infinity;
+    this.notice = null;
+    await this.run({ ...reading.input, special: { type: 'crit', r: reading.r } });
+    return true;
+  }
+
   get retakeBlock(): 'busy' | 'none' | 'old' | 'changed' | null {
     const story = this.story;
     if (this.busy || this.blocker || story.over) return 'busy';
@@ -3462,6 +3608,8 @@ export class Session {
   }
 
   private async takeBack(keep: number, putBack: boolean): Promise<boolean> {
+    this.reading = null;
+    this.critWanted = null;
     const story = structuredClone(this.story);
     const gone: string[] = [];
     const load = async (sc: Scene | undefined): Promise<boolean> => {
@@ -3563,6 +3711,7 @@ export class Session {
     settingsFollow(story);
     const laws = this.laws;
     if (laws.length) story.world.laws = laws; else delete story.world.laws;
+    story.world.core = this.story.world.core;
     for (const a of back.scenes) this.deps.scenes?.put(story.id, a);
     this.story = story;
     this.back = null;
@@ -3799,6 +3948,25 @@ const STRIKING = new RegExp(`\\b(attack|strike|stab|cut|hit|shoot|kick|punch|sla
 type TradeOut = NonNullable<RefereeOut['trade']>;
 /** A test as the referee asks for it. */
 type Check = NonNullable<RefereeOut['check']>;
+
+/** Words that say nothing is at stake, as a model may write them instead of null. */
+const NO_STAKES = /^(none|nothing|no stakes?|nothing at stake|n\/?a|null|-+|nada|nenhum[a]?|nada em jogo)[.!]?$/i;
+
+/** What failing would cost, as the referee said it (decision 116), or null when it said nothing would. */
+export function stakesOf(r: Pick<RefereeOut, 'stakes'> | Record<string, unknown>): string | null {
+  const s = (r as { stakes?: unknown }).stakes;
+  if (typeof s !== 'string') return null;
+  const t = s.trim();
+  return t && !NO_STAKES.test(t) ? t : null;
+}
+
+/**
+ * Whether the referee said that failing would cost nothing (decision 116): its check is then dropped. An answer with no
+ * "stakes" field at all (one written before the field existed, as tests and saved answers are) keeps its check.
+ */
+export function nothingAtStake(r: Pick<RefereeOut, 'stakes'> | Record<string, unknown>): boolean {
+  return Object.hasOwn(r, 'stakes') && stakesOf(r) === null;
+}
 
 /** How many efforts win a contest, and how many lost ones lose it, by its length and the table style. */
 export const CONTEST = { short: 3, long: 5, losses: { story: 4, adventure: 3, brutal: 3 } } as const;

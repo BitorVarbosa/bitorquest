@@ -302,7 +302,7 @@ function Profile({ session, p }: { session: Session; p: Person }) {
 
           {/* Side column: what is known */}
           <div className="stack">
-            {named && known && (p.look || p.appearance || p.card || p.inParty || bodyKnown || temper) && (
+            {named && known && (p.look || p.appearance || p.wearing || p.card || p.inParty || bodyKnown || temper) && (
               <section className="card">
                 <header className="card-h">
                   <h2 className="card-t">{t('Who {name} is', { name })}</h2>
@@ -310,6 +310,8 @@ function Profile({ session, p }: { session: Session; p: Person }) {
                 </header>
                 {bodyKnown && <p className="looks"><BodyLine body={body} /></p>}
                 {(p.appearance || p.look) && <p className="looks"><span className="looks-k">{t('Appearance')}</span>{p.met && p.appearance ? p.appearance : p.look}</p>}
+                {/* What they have on for now (decision 118), apart from the look: the scribe writes it as a scene ends. */}
+                {p.wearing && <p className="looks"><span className="looks-k">{t('Wearing now')}</span>{p.wearing.what} <button type="button" className="link link-tap" disabled={waiting} onClick={() => session.clearWearing(p.id)}>{t('Back in usual clothes')}</button></p>}
                 {(temper || p.card) && <p className="looks"><span className="looks-k">{t('Personality')}</span>{temper}{temper && p.card ? ' ' : ''}{p.card}</p>}
                 {told && <p className="help pf-told" role="status"><Icon name="info" size={14} /><span>{told}</span></p>}
                 <p className="help">{p.met ? t('As the narrator plays them. The pencil puts them in your own words, or describes their looks from a picture.') : t('As the narrator plays them. What they look like now changes when the story changes it for good.')}</p>

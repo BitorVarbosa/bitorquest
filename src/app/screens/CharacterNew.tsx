@@ -8,7 +8,7 @@ import {
   ATTRIBUTES, GIFT_AT_START, GIFT_RANK_MAX, GIFT_RANK_START, GIFT_TEXT, PATHS, POWER_LEVELS, SKILLS, SKILL_INFO, STARTING_TIER, abilitiesOf, ancestryCost, ancestryOf, blankDraft, check, fightEffect, has, nextMoveId, traitsFor,
   isEffectKind, levelName, sheetOf, traitDef, traitDetail, traitInfo,
   type Ability, type Ancestry, type Attribute, type CharacterCheck, type CharacterDraft, type CreationRules, type Gift, type GiftMove, type Path, type PowersMode, type ProblemArea, type Sheet,
-  type SkillName, type TableStyle, type TraitDef, type TraitKind,
+  type PowerLevel, type SkillName, type TableStyle, type TraitDef, type TraitKind,
 } from '../../engine';
 import { GiftCard, GiftFields, KIND_INFO, MoveCard, fightLine, toggleKind } from '../components/Gift';
 import { BudgetReached } from '../../game/builder';
@@ -26,6 +26,8 @@ import { modelInfo } from '../../game/llm/models';
 import type { StorySettings, World, WorldTemplate } from '../../game/types';
 import type { OwnOpening } from '../../game/ownStart';
 import { DESTINY_BY_STYLE, creationRules } from '../../game/world';
+import { measureSheet } from '../../game/standing';
+import { PEOPLE_LABEL } from '../components/Scales';
 import { useApp } from '../app';
 import { go, href } from '../router';
 import { FlowPage } from '../Shell';
@@ -58,6 +60,35 @@ const ABILITY_BY_ID = new Map<string, Ability>(PATHS.flatMap((p) => abilitiesOf(
 
 const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 const points = (n: number): string => tn(n, '{n} point', '{n} points');
+
+/** The four levels a new hero may start at (decision 121), weakest first, each with a line on what it is. */
+const LEVELS: { id: PowerLevel; text: string }[] = [
+  { id: 'novice', text: m('Someone ordinary in over their head.') },
+  { id: 'seasoned', text: m('Some training and some luck behind them.') },
+  { id: 'champion', text: m('A hero: the usual choice.') },
+  { id: 'legend', text: m('One of the strongest there are.') },
+];
+/** What one against one with someone of each fight word is called on the sheet (decision 121), as the cards word it. */
+const MEASURED_LABEL = { weak: m('A weak fighter'), able: m('An able fighter'), dangerous: m('A dangerous fighter') } as const;
+/** The words STANDING gives a chance of winning (standing.ts), as the sheet shows them in the player's language. */
+const STANDING_UI: Record<string, string> = { 'no match for you': m('no match for you'), 'a fight you usually win': m('a fight you usually win'), 'an even fight': m('an even fight'), 'usually too much for you': m('usually too much for you'), 'far beyond you': m('far beyond you') };
+
+/** How strong a new hero starts (decision 121): any of the four, the world's own first chosen. */
+function LevelChoice({ value, world, onChange, id }: { value: PowerLevel; world: PowerLevel; onChange: (level: PowerLevel) => void; id: string }) {
+  return (
+    <div className="f">
+      <span className="label" id={id}>{t('How strong you start')}</span>
+      <div className="cn-lvl" role="group" aria-labelledby={id}>
+        {LEVELS.map((l) => (
+          <button key={l.id} type="button" aria-pressed={value === l.id} onClick={() => onChange(l.id)}>
+            <span>{t(levelName(l.id))}</span><small>{points(POWER_LEVELS[l.id].points)}</small>
+          </button>
+        ))}
+      </div>
+      <p className="help">{t(LEVELS.find((l) => l.id === value)!.text)}{' '}{value === world ? t('The usual start in this world.') : t('Heroes here usually start as {level}.', { level: t(levelName(world)) })}</p>
+    </div>
+  );
+}
 /** The same with the number in bold. */
 const pointsB = (n: number): ReactNode => rich(tn(n, '<b>{n}</b> point', '<b>{n}</b> points'));
 const defName = (written: string): string => traitDef(written)?.name.toLowerCase() ?? '';
@@ -86,7 +117,10 @@ export function CharacterNew({ worldId, auto }: { worldId: string; auto: string 
 
 function Maker({ template, auto }: { template: WorldTemplate; auto: string | null }) {
   const a = useApp();
-  const rules = useMemo(() => creationRules(template.world), [template]);
+  // How strong this hero starts (decision 121): the world's level unless the player chooses another.
+  const worldLevel = useMemo(() => creationRules(template.world).level, [template]);
+  const [heroLevel, setHeroLevel] = useState<PowerLevel>(worldLevel);
+  const rules = useMemo(() => creationRules(template.world, heroLevel), [template, heroLevel]);
   const [view, setView] = useState<View>(auto === 'empty' ? 'edit' : auto === 'propose' ? 'proposing' : 'ask');
   // A world from the library can be begun as it was built for its first hero, or as a stranger (decision 108),
   // which is what a world already played starts at. The sample world is already a stranger's.
@@ -146,7 +180,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     setFailure(null);
     setView('proposing');
     try {
-      const p = await a.proposeCharacter(template.id, { premise: premise.trim(), name: name.trim() });
+      const p = await a.proposeCharacter(template.id, { premise: premise.trim(), name: name.trim(), level: heroLevel });
       if (ticket.current !== mine) return;
       setProposal(p);
       setDraft(structuredClone(p.draft));
@@ -284,6 +318,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                   <input className="input" id="cn-name" type="text" value={name} maxLength={40} autoComplete="off" onChange={(e) => setName(e.target.value)} />
                   <p className="help">{t('Leave it empty and the proposal names them. You can change it afterwards.')}</p>
                 </div>
+                <LevelChoice id="cn-level-ask" value={heroLevel} world={worldLevel} onChange={setHeroLevel} />
+                {template.world.rules.people && <p className="help"><Icon name="people" size={14} /> {t(PEOPLE_LABEL[template.world.rules.people])}.</p>}
               </>
             )}
           </div>
@@ -372,7 +408,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     }
     // What this story is told with: the table style, how it ends, and how it is told (decision 110).
     // A hero under 18 has no romance in their story (decision 104), whatever the switch said before the age was typed: so says everything written for it.
-    const chosen: Partial<StorySettings> = { style, ending: ending.ending, length: ending.length, prose: telling.prose, romance: telling.romance && !(typed.age !== null && isMinor(typed.age)), violence: telling.violence, leaveOut: telling.leaveOut, ...(telling.sample ? { sample: telling.sample } : {}), ...(telling.notes ? { notes: telling.notes } : {}) };
+    const chosen: Partial<StorySettings> = { style, ending: ending.ending, length: ending.length, prose: telling.prose, romance: telling.romance && !(typed.age !== null && isMinor(typed.age)), violence: telling.violence, leaveOut: telling.leaveOut, ...(telling.samples?.length ? { samples: telling.samples } : {}), ...(telling.notes ? { notes: telling.notes } : {}) };
     const words = newcomer ? {} : Object.fromEntries(Object.entries(companions).map(([id, f]) => [id, described(f)]));
     // A stranger's world is made ready first: what spoke of the first hero, rewritten (one request, when there is any).
     let world: World | undefined;
@@ -416,7 +452,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     }
     // Heroes of earlier stories in this world, whose stories have ended, are remembered in this one. The
     // player's own words on who they play are kept with the story when a proposal was made from them.
-    const got = a.startStory(template.id, { draft, carrying, look, appearance, about, age: typed.age, height: typed.height, build: typed.build, companions: words, scale: heroScale }, {
+    const got = a.startStory(template.id, { draft, carrying, look, appearance, about, age: typed.age, height: typed.height, build: typed.build, companions: words, scale: heroScale, level: heroLevel }, {
       ...(title.trim() ? { title: title.trim() } : own ? {} : { title: stranger ? template.world.name : template.opening.title }),
       settings: chosen,
       ...(legends.length ? { legends } : {}), ...(proposal && premise.trim() ? { premise: premise.trim() } : {}), ...(library ? { start: startNow.current } : {}), ...(world ? { world } : {}), ...(ownOpening ? { own: ownOpening } : {}),
@@ -545,6 +581,10 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
           )}
 
           <section className="sec">
+            <div className="card"><LevelChoice id="cn-level" value={heroLevel} world={worldLevel} onChange={setHeroLevel} /></div>
+          </section>
+
+          <section className="sec">
             <div className="sec-h"><h2>{t('Attributes')}</h2><span className="t-xs t-2">{pointsB(c.parts.attributes)}{editing ? ` · ${t('1 a level')}` : ''}</span></div>
             {!editing && <Why text={proposal?.reasons?.attributes} />}
             <div className="card card-flush">
@@ -562,7 +602,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
         </div>
 
         {/* ===== Summary: follows every change ===== */}
-        <Summary c={c} sheet={sheet} rules={rules} />
+        <Summary c={c} sheet={sheet} rules={rules} world={template.world} scale={heroScale} />
 
         {/* ===== Second block ===== */}
         <div className="cn-col-b">
@@ -979,8 +1019,11 @@ function Sum({ label, parts }: { label: string; parts: [string, number][] }) {
   );
 }
 
-function Summary({ c, sheet, rules }: { c: CharacterCheck; sheet: Sheet; rules: CreationRules }) {
+function Summary({ c, sheet, rules, world, scale }: { c: CharacterCheck; sheet: Sheet; rules: CreationRules; world: World; scale: Scale }) {
   const quick = has(sheet.advantages, 'quick reflexes');
+  // How these numbers measure up against people of this world, one against one (decision 121): played in code, no request.
+  const key = JSON.stringify(sheet);
+  const measure = useMemo(() => measureSheet(sheet, world, scale), [key, world, scale]); // eslint-disable-line react-hooks/exhaustive-deps
   const extras = [
     has(sheet.advantages, 'tough') ? t('{trait} adds 3 hit points', { trait: t(traitDef('tough')?.name ?? 'Tough') }) : '',
     has(sheet.disadvantages, 'frail') ? t('{trait} takes 3 hit points away', { trait: t(traitDef('frail')?.name ?? 'Frail') }) : '',
@@ -1026,6 +1069,15 @@ function Summary({ c, sheet, rules }: { c: CharacterCheck; sheet: Sheet; rules: 
           <Sum label={m('Initiative')} parts={quick ? [[m('Skill'), sheet.skill], [m('Reflexes'), 1]] : [[m('Skill'), sheet.skill]]} />
         </div>
         <p className="help">{t('A 6 on the die doubles Strength when you attack and Armor when you defend.')}{sheet.firepower > 0 ? ` ${t('You attack at range when Firepower is higher than Strength, and the 6 then doubles Firepower.')}` : ''}</p>
+        <div className="cn-measure">
+          <h3 className="label">{t('One against one, with people here')}</h3>
+          <ul className="cn-tally">
+            {measure.map((x) => (
+              <li key={x.level} className="between"><span className="t-2">{t(MEASURED_LABEL[x.level])}</span><span><b>{t(STANDING_UI[x.words] ?? x.words)}</b> <span className="t-2 num">· {t('{n} in 10', { n: Math.round(x.chance * 10) })}</span></span></li>
+            ))}
+          </ul>
+          <p className="help">{world.rules.people ? `${t(PEOPLE_LABEL[world.rules.people])}. ` : ''}{t('Played out in code a few hundred times, at full health and before the table style helps. People are described by these words on their cards.')}</p>
+        </div>
       </div>
     </aside>
   );

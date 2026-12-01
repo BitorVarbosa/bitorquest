@@ -118,7 +118,9 @@ describe('where a sample may go', () => {
     story.settings.sample = { name: 'Harbour', text: VOICE, own: false };
     story.settings.notes = { telling: '', story: 'A twist' };
     const read = fromFile(toFile(story, [], 0)).story;
-    expect(read.settings.sample).toEqual(story.settings.sample);
+    // A story kept before decision 120 has one sample: it is read into the list.
+    expect(read.settings.samples).toEqual([story.settings.sample]);
+    expect(read.settings.sample).toBeUndefined();
     expect(read.settings.notes).toEqual(story.settings.notes);
     // A story from a file holds them to their shape.
     const odd = structuredClone(story);
@@ -126,6 +128,7 @@ describe('where a sample may go', () => {
     (odd.settings as unknown as Record<string, unknown>).notes = { telling: 'x'.repeat(5000) };
     const cleaned = fromFile(toFile(odd, [], 0)).story.settings;
     expect(cleaned.sample).toBeUndefined();
+    expect(cleaned.samples).toBeUndefined();
     expect(cleaned.notes!.telling.length).toBeLessThanOrEqual(300);
   });
 });

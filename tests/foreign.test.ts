@@ -156,6 +156,7 @@ const SERVICES = [
 const REFEREE: RefereeOut = {
   fight: null,
   kind: 'talk',
+  stakes: 'Roth sees through it',
   check: { attribute: 'skill', skill: 'Manipulation', difficulty: 'medium', label: 'bluff past Captain Roth', opposed_by: 'roth', hazard: null },
   targets: ['roth'], mentions: ['the harbour master'], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
   why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false,
@@ -165,7 +166,7 @@ const SCRIBE: ScribeOut = {
   story_so_far: 'You reached the canal bridge with Mira. The Watch is on edge, and nobody will say why.',
   events: [{ text: 'You asked Mira what she made of the Watch.', importance: 'small', reach: 'secret', actors: ['mira'], witnesses: ['mira'] }],
   attitudes: [{ who: 'mira', attitude: 'warmer', why: 'you asked her opinion' }],
-  people: [], fronts: [], looks: [], chapter: null,
+  people: [], fronts: [], looks: [], dress: [], remember: [], chapter: null,
 };
 
 const bodyOf = (s: Sent | undefined) => s!.body as Record<string, unknown>;

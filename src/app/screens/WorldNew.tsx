@@ -5,7 +5,10 @@
 // on their button, and the build says its price on its own. The build runs in the app, not in this
 // screen, so leaving the screen does not stop it, and a draft is saved after every step.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { POWER_LEVELS, levelName } from '../../engine';
+import { POWER_LEVELS, levelName, type PowerLevel } from '../../engine';
+import { PEOPLE_LABEL, SCALE_LABEL, ScaleSeg, scalesBetween } from '../components/Scales';
+import { PEOPLE_NORMS, type PeopleNorm } from '../../game/world';
+import type { Scale } from '../../game/scales';
 import { BUILD_STEPS, draftLaws, estimateBuild, type BuildInput, type StepId, type WorldBuilder } from '../../game/builder';
 import { docRead, estimateReading, type DocState } from '../../game/ingest';
 import { modelInfo } from '../../game/llm/models';
@@ -13,7 +16,7 @@ import { countsOf } from '../../game/world';
 import { m, num, t, tn } from '../../i18n';
 import { useApp } from '../app';
 import { ENDING_DEFAULT, EndingChoice } from '../components/Ending';
-import { LawsEditor, LawsHelp } from '../components/Laws';
+import { CoreEditor, LawsEditor, LawsHelp } from '../components/Laws';
 import { WorldWishes } from '../components/Telling';
 import { STARTS, rollStart } from '../starts';
 import { DOC_ACCEPT, openDocument } from '../documents';
@@ -47,6 +50,16 @@ const VIOLENCE = { mild: m('Mild'), moderate: m('Moderate'), graphic: m('Graphic
 const VIOLENCE_SUM = { mild: m('mild violence'), moderate: m('moderate violence'), graphic: m('graphic violence') } as const;
 const LENGTHS = { short: m('Short'), medium: m('Medium'), long: m('Long') } as const;
 const LENGTHS_SUM = { short: m('short passages'), medium: m('medium passages'), long: m('long passages') } as const;
+
+/** The world's power, as the player may set it before building (decision 121): what each choice is called on the form. */
+const LEVEL_IDS: PowerLevel[] = ['novice', 'seasoned', 'champion', 'legend'];
+const PEOPLE_CHOICE: Record<PeopleNorm, string> = { ordinary: m('Do not fight'), hardy: m('Hold their own'), martial: m('Trained fighters') };
+const TOPS: Scale[] = ['superhuman', 'titan', 'godlike'];
+
+/** A choice among chips, pressed or not: the first is "from my description", which leaves it to the builder. */
+function Pick({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
+  return <button type="button" className="chip" aria-pressed={on} onClick={onClick}><span>{label}</span></button>;
+}
 
 /** "about $0.12"; anything under a cent is said as that. */
 const about = (n: number): string => (n < 0.01 ? t('less than $0.01') : t('about {price}', { price: money(n, 2) }));
@@ -86,8 +99,6 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
   const [input, setInput] = useState<BuildInput>(() => (draft ? structuredClone(draft.input) : blankInput(a.settings.language)));
   const [other, setOther] = useState<Record<string, boolean>>({});
   const [spoilers, setSpoilers] = useState(false);
-  /** The core, what the narrator is always told of the world, shown beside the laws: a spoiler of its own. */
-  const [core, setCore] = useState(false);
   const [again, setAgain] = useState<StepId | null>(null);
   // A document chosen in this visit: its text was taken out of the file on this device and waits here until the draft takes it.
   const [picked, setPicked] = useState<DocState | null>(null);
@@ -356,6 +367,40 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                 </div>
               </div>
               <div className="card wn-set">
+                <div className="card-h"><span className="card-t"><Icon name="bolt" size={16} />{t('Power')}</span><span className="tag">{t('Fixed once the world is built')}</span></div>
+                <div className="f">
+                  <span className="label" id="wn-lvl">{t('Heroes start as')}</span>
+                  <div className="chips chips-wrap" role="group" aria-labelledby="wn-lvl">
+                    <Pick on={!input.table.level} label={t('From my description')} onClick={() => setTable({ level: undefined })} />
+                    {LEVEL_IDS.map((l) => <Pick key={l} on={input.table.level === l} label={`${t(levelName(l))} · ${POWER_LEVELS[l].points}`} onClick={() => setTable({ level: l })} />)}
+                  </div>
+                  <p className="help">{t('The points a new hero builds with: 5, 7, 10 or 12. Each hero may choose another level when they are made.')}</p>
+                </div>
+                <div className="f">
+                  <span className="label" id="wn-ppl">{t('Most people here')}</span>
+                  <div className="chips chips-wrap" role="group" aria-labelledby="wn-ppl">
+                    <Pick on={!input.table.people} label={t('From my description')} onClick={() => setTable({ people: undefined })} />
+                    {PEOPLE_NORMS.map((x) => <Pick key={x} on={input.table.people === x} label={t(PEOPLE_CHOICE[x])} onClick={() => setTable({ people: x })} />)}
+                  </div>
+                  <p className="help">{input.table.people ? `${t(PEOPLE_LABEL[input.table.people])}. ` : ''}{t('The builder writes people to fit, and your hero is measured against them when they are made.')}</p>
+                </div>
+                <div className="f">
+                  <span className="label" id="wn-scl">{t('Power scales')}</span>
+                  <div className="chips chips-wrap" role="group" aria-labelledby="wn-scl">
+                    <Pick on={input.table.scales === undefined} label={t('From my description')} onClick={() => setTable({ scales: undefined })} />
+                    <Pick on={input.table.scales === null} label={t('None')} onClick={() => setTable({ scales: null })} />
+                    {TOPS.map((x) => <Pick key={x} on={input.table.scales?.highest === x} label={t('Up to {scale}', { scale: t(SCALE_LABEL[x]) })} onClick={() => setTable({ scales: { highest: x, hero: input.table.scales && scalesBetween('ordinary', x).includes(input.table.scales.hero) ? input.table.scales.hero : 'ordinary' } })} />)}
+                  </div>
+                  {input.table.scales && (
+                    <div className="f">
+                      <span className="label">{t('The highest a new hero may choose')}</span>
+                      <ScaleSeg label={t('The highest a new hero may choose')} value={input.table.scales.hero} options={scalesBetween('ordinary', input.table.scales.highest)} onChange={(hero) => setTable({ scales: { highest: input.table.scales!.highest, hero } })} />
+                    </div>
+                  )}
+                  <p className="help">{t('For gods, kaiju, mecha, or a superhuman among ordinary people: each scale is ten times the one before. Most worlds need none.')}</p>
+                </div>
+              </div>
+              <div className="card wn-set">
                 <div className="card-h"><span className="card-t"><Icon name="flag" size={16} />{t('How stories end')}</span></div>
                 <EndingChoice id="wn-end" ending={input.table.ending ?? ENDING_DEFAULT.ending} length={input.table.length ?? ENDING_DEFAULT.length} onChange={(patch) => setTable(patch)} />
                 <p className="help">{t('The default for stories in this world. Each story can choose otherwise when it begins, and change it later.')}</p>
@@ -621,15 +666,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                     <p className="t-sm t-2">{t('Always true here, for everyone, and given to the narrator word for word with every turn: those you wrote, and those found in your description. Change them freely: nothing is built again.')}</p>
                     <LawsEditor laws={draftLaws(draft)} disabled={builder.busy} onChange={(laws) => builder.setLaws(laws)} />
                     <LawsHelp />
-                    {core ? (
-                      <div className="stack-s">
-                        <p className="label">{t('What the narrator is always told of this world')}</p>
-                        <p className="t-sm wn-core">{world.core}</p>
-                        <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(false)}><Icon name="eye-off" size={16} />{t('Hide again')}</button>
-                      </div>
-                    ) : (
-                      <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(true)}><Icon name="eye" size={16} />{t('Show what the narrator is told (spoilers)')}</button>
-                    )}
+                    <CoreEditor id="wn-core" core={world.core} disabled={builder.busy} onSave={(text) => builder.setCore(text)} where={t('Kept with the world: every story begun in it is told this.')} />
                   </div>
                 </section>
 
@@ -669,7 +706,9 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                   <div className="card">
                     <dl className="kv">
                       <div><dt>{t('Powers')}</dt><dd><b>{t(POWERS[world.rules.powers].name)}</b><span className="t-2">{world.rules.powers === 'focus' ? t('Six paths; none may start above {cap}. Abilities are found in the story and then learned.', { cap: world.rules.pathCap }) : t(POWERS[world.rules.powers].text)}</span></dd></div>
-                      <div><dt>{t('Power level')}</dt><dd><b>{t(levelName(level))}</b><span className="t-2">{t('{points} points to build a character', { points: POWER_LEVELS[level].points })}</span></dd></div>
+                      <div><dt>{t('Power level')}</dt><dd><b>{t(levelName(level))}</b><span className="t-2">{t('{points} points to build a character', { points: POWER_LEVELS[level].points })} · {t('each hero may choose another')}</span></dd></div>
+                      {world.rules.people && <div><dt>{t('Most people')}</dt><dd>{t(PEOPLE_LABEL[world.rules.people])}</dd></div>}
+                      <div><dt>{t('Power scales')}</dt><dd>{world.rules.scales ? t('Up to {scale}; a new hero up to {hero}', { scale: t(SCALE_LABEL[world.rules.scales.highest]), hero: t(SCALE_LABEL[world.rules.scales.hero]) }) : t('None')}</dd></div>
                       <div><dt>{t('Table style')}</dt><dd><b>{t(STYLES[world.rules.style].name)}</b></dd></div>
                       <div><dt>{t('Ancestries')}</dt><dd>{(world.ancestries ?? []).map((x) => x.name).join(', ')}</dd></div>
                     </dl>
@@ -726,7 +765,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
 
                 <div className="alert">
                   <Icon name="lock" />
-                  <div><b>{t('An accepted world never changes, but for its laws.')}</b><p>{t('Each story works on its own copy, so you can start as many stories here as you like and none of them touches the world. Its laws can be changed on its card in your library, for the stories begun afterwards.')}</p></div>
+                  <div><b>{t('An accepted world never changes, but for its laws and what the narrator is told.')}</b><p>{t('Each story works on its own copy, so you can start as many stories here as you like and none of them touches the world. Its laws, and what the narrator is always told of it, can be changed on its card in your library, for the stories begun afterwards.')}</p></div>
                 </div>
               </div>
             </div>

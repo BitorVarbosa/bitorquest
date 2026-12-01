@@ -984,6 +984,8 @@ export function Character({ tab }: { tab: string }) {
               <p>{cap(me.line)}</p>
               {/* Age, height and build go in front of the looks, not on a line of their own: this header is on every tab. */}
               {(bodyKnown || looks) && <p className="looks t-2">{bodyKnown && <BodyLine body={body} />}{bodyKnown && looks ? '\u00a0· ' : ''}{looks}</p>}
+              {/* What they have on for now (decision 118), apart from the look: the scribe writes it as a scene ends. */}
+              {me.wearing && <p className="looks t-2 chr-wear"><span>{t('Wearing now: {what}', { what: me.wearing.what })}</span> <button type="button" className="link link-tap" disabled={session.busy || session.held} onClick={() => session.clearWearing('you')}>{t('Back in usual clothes')}</button></p>}
               {told && <p className="help chr-told" role="status"><Icon name="info" size={14} /><span>{told}</span></p>}
               <div className="inline chr-id-tags">
                 {me.ancestry && <span className="tag">{t(me.ancestry)}</span>}

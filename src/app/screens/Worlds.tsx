@@ -6,11 +6,12 @@ import { docRead } from '../../game/ingest';
 import { LAWS, cleanLaws, lawsOf } from '../../game/laws';
 import type { World, WorldTemplate } from '../../game/types';
 import { countsOf } from '../../game/world';
+import { levelName } from '../../engine';
 import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
-import { LawsEditor, LawsHelp, LawsList } from '../components/Laws';
+import { CoreEditor, LawsEditor, LawsHelp, LawsList } from '../components/Laws';
 import { usePrice } from '../components/Tools';
-import { SCALE_LABEL, ScaleSeg, scalesBetween } from '../components/Scales';
+import { PEOPLE_LABEL, SCALE_LABEL, ScaleSeg, scalesBetween } from '../components/Scales';
 import type { Scale } from '../../game/scales';
 import { downloadWorld, fileSize } from '../files';
 import { go, href } from '../router';
@@ -53,7 +54,6 @@ function LawsSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const price = usePrice();
   const template = a.template(id);
   const [laws, setLaws] = useState(() => a.lawsOfWorld(id));
-  const [core, setCore] = useState(false);
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<{ laws: string[]; contradicted: string[] } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -100,15 +100,7 @@ function LawsSheet({ id, onClose }: { id: string; onClose: () => void }) {
           </ul>
         ))}
       {problem && <p className="help t-err" role="alert">{problem}</p>}
-      {core ? (
-        <div className="stack-s">
-          <p className="label">{t('What the narrator is always told of this world')}</p>
-          <p className="t-sm">{template.world.core}</p>
-          <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(false)}><Icon name="eye-off" size={16} />{t('Hide again')}</button>
-        </div>
-      ) : (
-        <button type="button" className="btn btn-quiet btn-fit" onClick={() => setCore(true)}><Icon name="eye" size={16} />{t('Show what the narrator is told (spoilers)')}</button>
-      )}
+      <CoreEditor id="ws-core" core={template.world.core} onSave={(text) => a.setWorldCore(id, text)} where={t('Saved. The stories begun from now on are told this; a story already begun keeps its own.')} />
     </Modal>
   );
 }
@@ -253,6 +245,8 @@ export function Worlds({ pick }: { pick: boolean }) {
                 {!pick && <div><dt>{t('Source')}</dt><dd>{sourceOf(w)}</dd></div>}
                 <div><dt>{t('Powers')}</dt><dd>{t(POWERS[w.world.rules.powers])}</dd></div>
                 <div><dt>{t('Usual style')}</dt><dd>{t(STYLES[w.world.rules.style])}</dd></div>
+                {/* The world's power (decision 121): what a new hero starts as, and how strong most people here are. */}
+                <div><dt>{t('Heroes start as')}</dt><dd>{t(levelName(w.world.rules.level ?? 'champion'))}{w.world.rules.people && <span className="t-2"> · {t(PEOPLE_LABEL[w.world.rules.people])}</span>}</dd></div>
                 {!pick && <div><dt>{t('Size')}</dt><dd>{sizeOf(w.world)}</dd></div>}
                 <div><dt>{t('Stories')}</dt>{stories.length === 0 ? <dd className="t-2">{t('None yet')}</dd> : <dd>{stories.length} <span className="t-2">· {stories[0]!.title}{andMore(stories.length)}</span></dd>}</div>
                 {lawsRow(lawsOf(w.world))}

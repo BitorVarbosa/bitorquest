@@ -82,6 +82,10 @@
 .go:disabled{opacity:.62;cursor:default}
 .go-all{flex:none;height:50px;padding:0 var(--sp-4);border:1px solid var(--c-line-strong);border-radius:var(--r-lg);background:var(--c-card);font-size:var(--fs-md);font-weight:600;white-space:nowrap}
 .go-all:hover{background:var(--c-raised)}
+/* A critical bought with a destiny point, beside the roll (decision 122): the gem in its own gold. */
+.go-crit{display:inline-flex;align-items:center;gap:6px;padding:0 var(--sp-3)}
+.go-crit .i{color:var(--c-gold)}
+.go-crit:disabled{opacity:.6}
 body[data-mode="input"] :is(.go,.go-row),body[data-mode="continue"] .compose{display:none}
 .sugg{display:flex;flex-wrap:wrap;column-gap:6px;margin:-4px 0 2px}
 .sg{max-width:100%;min-height:44px;display:flex;align-items:center}

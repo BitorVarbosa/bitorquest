@@ -168,4 +168,6 @@ export default {
   'Nobody by that name': 'Ninguém com esse nome',
   'This person is not part of the story, or not any more.': 'Esta pessoa não faz parte da história, ou não faz mais.',
   'Everyone you know': 'Todos que você conhece',
+  // Decisions 116 to 122 (2026-12-01).
+  'Wearing now': 'Vestindo agora',
 } satisfies Record<string, string>;

@@ -122,3 +122,14 @@ textarea.cn-auto{field-sizing:content;min-height:84px}
   .cn-foot-why{text-align:center}
   .cn-detail{padding-left:48px}
 }
+
+/* How strong a new hero starts (decision 121): four levels side by side, the points under each name. */
+.cn-lvl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--c-line-strong);border-radius:var(--r-md);background:var(--c-card);overflow:hidden}
+.cn-lvl button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:50px;padding:4px 2px;border-left:1px solid var(--c-line);font-size:var(--fs-sm);font-weight:600;text-align:center;color:var(--c-text-2);min-width:0}
+.cn-lvl button:first-child{border-left:0}
+.cn-lvl button small{font-size:var(--fs-xs);font-weight:500;color:var(--c-text-3)}
+.cn-lvl button[aria-pressed="true"]{background:var(--c-accent-tint);color:var(--c-accent-text);box-shadow:inset 0 0 0 1px var(--c-accent-line)}
+.cn-lvl button[aria-pressed="true"] small{color:var(--c-accent-text)}
+/* How the sheet measures up against people of the world, one against one (decision 121). */
+.cn-measure{display:flex;flex-direction:column;gap:var(--sp-1);margin-top:var(--sp-2)}
+.cn-measure .cn-tally b{font-weight:600}

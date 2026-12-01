@@ -39,6 +39,8 @@ export interface TestResult {
   label: string;
   /** Set when a destiny point bought a second roll: the die that was replaced. */
   rerolled?: number;
+  /** Set when a destiny point made the test a critical before its die was thrown (decision 122): a success at its best, no die shown. */
+  destiny?: true;
   /**
    * Set when a contest of force was decided by power scales, with no roll (decision 112): how many scales the
    * character stood above the other side (positive) or below it (negative).
@@ -128,6 +130,15 @@ export function hazardDamage(hazard: Hazard, result: Pick<TestResult, 'outcome' 
   let raw = Math.max(0, dice - armor);
   if (result.outcome === 'cost') raw = Math.ceil(raw / 2);
   return { raw, dealt: Math.max(0, Math.min(raw, sheet.hp - 1)) };
+}
+
+/**
+ * A test made a critical with a destiny point before its die was thrown (decision 122, after the source's automatic
+ * success "bought before rolling", never for a test no roll could pass): it succeeds at its best, quality 5. A 6 is not
+ * shown, since a 6 always fails a test.
+ */
+export function criticalTest(previous: TestResult): TestResult {
+  return { ...previous, die: null, passed: true, outcome: 'success', quality: 5, auto: null, destiny: true };
 }
 
 /** A destiny point buys one new roll of a test that was actually rolled. */
