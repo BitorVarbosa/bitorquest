@@ -385,4 +385,5 @@ export default {
   'The narrator keeps its voice from the next turn. Settings, Writing style, to change it.': 'O narrador mantém essa voz a partir do próximo turno. Para mudar: Configurações, Estilo de escrita.',
   'No roll: you are of a higher power scale.': 'Sem rolagem: a sua escala de poder é mais alta.',
   'No roll: they are of a higher power scale.': 'Sem rolagem: a escala de poder do outro lado é mais alta.',
+  '{service} no longer offers this model': '{service} não oferece mais este modelo',
 } satisfies Record<string, string>;

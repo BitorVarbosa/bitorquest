@@ -34,6 +34,8 @@ export const nanoAdapter: Adapter = {
     return out;
   },
   jsonMode: () => false,
+  // Read when a request is turned down, to tell a model NanoGPT no longer offers (decision 115).
+  list: (deps) => listNanoModels(deps),
   // The exact charge, when NanoGPT gives it in dollars (it may give it in its own currency, Nano, instead).
   cost(usage) {
     const currency = typeof usage.currency === 'string' ? usage.currency.toUpperCase() : 'USD';

@@ -12,7 +12,11 @@ export interface Plan {
 /** What each role is offered first, by the service's own id. */
 const PREFER: Record<Exclude<Service, 'anthropic'>, Record<'open' | 'private', Record<'writer' | 'judge' | 'eyes', string[]>>> = {
   venice: {
-    // Venice's own default, an uncensored DeepSeek it runs itself, writes well and caches cheaply.
+    // Venice's own default, an uncensored DeepSeek it runs itself, writes well and caches cheaply. Measured
+    // live on 2026-12-01 (tests/live, six turns each): it kept every spoken line in the game's format and told
+    // a turn in about 2 seconds for $0.0007. GLM 5.3 Flash Uncensored was as faithful but ten times slower and
+    // no cheaper (it always thinks); GLM 4.7 Flash Heretic cost about half as much a telling but tagged 94% of
+    // its speech and built a smaller world.
     private: {
       writer: ['deepseek-v4-1-flash-1017-uncensored', 'deepseek-v4-1-flash-uncensored', 'deepseek-v4-1-flash-1017', 'venice-uncensored-1-2'],
       judge: ['deepseek-v4-flash', 'deepseek-v4-flash-0731', 'mistral-small-3-2-24b-instruct', 'qwen3-235b-a22b-instruct-2507'],

@@ -532,7 +532,8 @@ describe.each(SERVICES)('errors from $name', ({ service, connect, m }) => {
     const seen: Sent[] = [];
     const tr = connect('k', opts, { fetch: fakeFetch(() => json({ error: { message: 'Too many messages in the conversation' } }, 400), seen) });
     expect(await errorOf(tr, {}, referee)).toMatchObject({ kind: 'bad_request', message: 'Too many messages in the conversation', service });
-    expect(seen).toHaveLength(1);
+    // Asked once. (The service's list of models may be read, to see whether the model is gone: decision 115.)
+    expect(seen.filter((s) => s.method === 'POST')).toHaveLength(1);
   });
 });
 

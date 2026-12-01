@@ -205,6 +205,23 @@ describe('NanoGPT’s list of models', () => {
   });
 });
 
+describe('a model NanoGPT no longer offers (decision 115)', () => {
+  it('is named, plainly, when NanoGPT turns a request down and its list no longer has the model', async () => {
+    const gone = nanoModelOf(raw('vendor/gone-model', { name: 'Gone Model' }))!;
+    register(gone);
+    const { narrator } = await realRequests(choice(gone, THINKER));
+    const seen: Sent[] = [];
+    const tr = nanoTransport('k', { privateOnly: false }, {
+      fetch: fakeFetch((sent) => (sent.method === 'GET' ? json({ object: 'list', data: [raw('deepseek/deepseek-v4.1-flash')] })
+        : json({ error: { message: 'Model not found', code: 'model_not_found' } }, 404)), seen),
+    });
+    await expect(tr.send(narrator)).rejects.toMatchObject({
+      kind: 'bad_request', detail: 'gone', status: 404, service: 'nanogpt', message: 'NanoGPT no longer offers Gone Model. Choose another model in Settings.',
+    });
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([`POST ${CHAT_URL}`, 'GET https://nano-gpt.com/api/v1/models?detailed=true']);
+  });
+});
+
 describe('a game on NanoGPT', () => {
   it('sends a real scribe request through NanoGPT and reads the answer into the scribe’s shape', async () => {
     const { scribe } = await realRequests(choice(TEE_WRITER, TEE));

@@ -403,11 +403,14 @@ function BlockerCard({ blocker, session }: { blocker: Blocker; session: Session 
     // A request the game itself did not send says why, in its own words.
     error: blocker.detail === 'not-sent'
       ? { title: t('Not sent'), body: blocker.message, icon: 'warn' }
-      : {
-        title: t('Something went wrong'),
-        body: where === 'anthropic' ? t('The request was not accepted. This is likely a fault in the app, not something you did.') : t('{service} did not accept the request. Show the details to see why; another model may work.', { service }),
-        icon: 'warn',
-      },
+      // A model the service no longer offers (decision 115): its message names it; Settings is where another is chosen.
+      : blocker.detail === 'gone'
+        ? { title: t('{service} no longer offers this model', { service }), body: blocker.message, icon: 'warn' }
+        : {
+          title: t('Something went wrong'),
+          body: where === 'anthropic' ? t('The request was not accepted. This is likely a fault in the app, not something you did.') : t('{service} did not accept the request. Show the details to see why; another model may work.', { service }),
+          icon: 'warn',
+        },
   };
   const info = text[blocker.kind];
   const needsKey = blocker.kind === 'key' || blocker.kind === 'credit';

@@ -48,8 +48,12 @@ keeps the records, Claude reads every scene, so Anthropic's usage policy applies
 Some open models keep the game's format less well than Claude: they write dialogue the way a novel
 does ("Too risky," she says), name speakers loosely, or slip the game's notes into the story. The
 game reads such replies the way it reads Claude's, puts every line it can attribute in its speaker's
-bubble, and reminds the model of the format at each turn. Among Venice's narrators, Gemma 4
-Uncensored keeps to it best.
+bubble, and reminds the model of the format at each turn. Now and then an open model also writes a
+word in another language or alphabet (Chinese or Russian in an English story): the game asks the
+model for the right word and puts it in place before the turn is kept.
+
+Services add and retire models. When one you chose is being retired, or is no longer offered,
+Settings says so on the role that uses it, and a turn sent to a model that is gone says which one.
 
 ## What it costs
 

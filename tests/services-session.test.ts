@@ -31,8 +31,12 @@ function withoutNulls(v: unknown): unknown {
 
 interface Played { session: Session; sent: Sent[]; usage: UsageEntry[]; answers: { req: LlmRequest; res: LlmResponse }[] }
 
-/** A story played on one service: what the demo client would answer, sent back the way that service would. */
-function play(connect: (f: typeof fetch) => Transport, models: ModelChoice, worded: boolean, beside: Record<string, unknown>): Played {
+/**
+ * A story played on one service: what the demo client would answer, sent back the way that service would.
+ * With `slip`, every telling has a word in another alphabet after its first word, and the question that
+ * mends it (decision 114) is answered: the word is taken out.
+ */
+function play(connect: (f: typeof fetch) => Transport, models: ModelChoice, worded: boolean, beside: Record<string, unknown>, slip = false): Played {
   let t = 1_800_000_000_000;
   const now = () => t;
   const mock = mockTransport({ now, streamDelay: 0 });
@@ -42,10 +46,14 @@ function play(connect: (f: typeof fetch) => Transport, models: ModelChoice, word
     simulated: false,
     async send(req, opts) {
       const canned = await mock.send(req, {});
-      const content = !req.schema ? canned.text
+      const told = slip && req.role === 'narrator' && !req.schema ? canned.text.replace(/^(\S+)/, '$1 зависит') : canned.text;
+      const content = !req.schema ? told
         : worded ? `Here is the answer.\n\`\`\`json\n${JSON.stringify(withoutNulls(canned.parsed))}\n\`\`\`\nI hope it helps.`
           : JSON.stringify(canned.parsed);
-      const service = connect(fakeFetch(() => sse([...streamed(content, 37), finish('stop'), usage({ prompt_tokens: 1200, completion_tokens: 150, prompt_tokens_details: { cached_tokens: 800 } }, beside)], 11), sent));
+      const answer = (s: Sent) => (JSON.stringify(s.body?.messages ?? '').includes('⟦')
+        ? sse([...streamed(JSON.stringify({ words: [''] })), finish('stop'), usage({ prompt_tokens: 200, completion_tokens: 10 }, beside)])
+        : sse([...streamed(content, 37), finish('stop'), usage({ prompt_tokens: 1200, completion_tokens: 150, prompt_tokens_details: { cached_tokens: 800 } }, beside)], 11));
+      const service = connect(fakeFetch(answer, sent));
       const res = await service.send(req, opts);
       answers.push({ req, res });
       t += 30_000;
@@ -102,14 +110,44 @@ describe('a story played wholly on Venice, its models held to the schema', () =>
       const body = s.body!;
       expect(String(body.model)).not.toMatch(/^venice:/);
       expect(body.venice_parameters).toMatchObject({ include_venice_system_prompt: false });
-      // Venice's body is strict: only fields it knows.
-      const allowed = ['model', 'messages', 'max_tokens', 'stream', 'stream_options', 'response_format', 'reasoning', 'reasoning_effort', 'prompt_cache_key', 'venice_parameters'];
+      // Venice's body is strict: only fields it knows (min_p is in its published spec of the request).
+      const allowed = ['model', 'messages', 'max_tokens', 'stream', 'stream_options', 'response_format', 'reasoning', 'reasoning_effort', 'prompt_cache_key', 'venice_parameters', 'min_p'];
       expect(Object.keys(body).filter((k) => !allowed.includes(k))).toEqual([]);
+      // Every request carries the floor under each word's chance (decision 114).
+      expect(body.min_p).toBe(0.1);
     }
     const judged = p.sent.filter((s) => String(s.body!.prompt_cache_key).match(/referee|scribe/));
     expect(judged.length).toBeGreaterThan(0);
     for (const s of judged) expect(s.body!.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true } });
     for (const s of p.sent.filter((x) => x.body!.prompt_cache_key === 'bq-narrator')) expect(s.body!.response_format).toBeUndefined();
+  });
+});
+
+describe('a word slipped into another alphabet, on Venice (decision 114)', () => {
+  const writer = model('venice:deepseek-v4-1-flash-1017-uncensored', {});
+  const judge = model('venice:deepseek-v4-flash', { vision: false });
+  registerModel(writer);
+  registerModel(judge);
+  const models: ModelChoice = { narrator: writer.id, referee: judge.id, scribe: judge.id, architect: writer.id, vision: writer.id, effort: 'low' };
+
+  it('is put right before the turn is kept, and what the question cost is the turn’s', async () => {
+    const p = play((f) => veniceTransport('venice-key', { privateOnly: true }, { fetch: f }), models, false, { cost: { usd: 0.0005, diem: 0.0005 } }, true);
+    await aFewTurns(p);
+    const tellings = p.answers.filter((a) => a.req.role === 'narrator' && !a.req.schema);
+    expect(tellings.length).toBeGreaterThanOrEqual(2);
+    for (const a of tellings) expect(a.res.text).not.toContain('зависит');
+    expect(JSON.stringify(p.session.story)).not.toContain('зависит');
+    // One question for each telling, on the narrator's model.
+    const questions = p.sent.filter((s) => JSON.stringify(s.body!.messages).includes('⟦'));
+    expect(questions).toHaveLength(tellings.length);
+    for (const q of questions) expect(q.body!.model).toBe('deepseek-v4-1-flash-1017-uncensored');
+    // Counted with its telling: the tokens of both, and what Venice charged for both.
+    const narrated = p.usage.filter((u) => u.role === 'narrator');
+    expect(narrated).toHaveLength(tellings.length);
+    for (const u of narrated) {
+      expect(u).toMatchObject({ input: 600, cacheRead: 800, output: 160 });
+      expect(u.cost).toBeCloseTo(0.001, 12);
+    }
   });
 });
 

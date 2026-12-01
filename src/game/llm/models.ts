@@ -67,6 +67,29 @@ export interface ModelInfo {
   /** The service's own words about it, and its grouping ("Uncensored", "Roleplay"…). */
   description?: string;
   category?: string;
+  /** When its service has said it will stop offering it (decision 115). */
+  retiring?: Retiring;
+}
+
+/** A model its service will stop offering, as the service says it (Venice's list does). */
+export interface Retiring {
+  /** When it goes: a date and time, as the service gives it. */
+  on: string;
+  /** The model that takes its place, by the game's id, when the service names one. */
+  by?: string;
+  /** Whether the service then sends what is asked of it to that model by itself. */
+  remap: boolean;
+}
+
+/**
+ * Where a chosen model stands in its service's list as read now (decision 115): gone from it, leaving
+ * on a date, or neither (null). Null too while the list has not been read, and for Claude's models,
+ * which are the game's own table.
+ */
+export function standingIn(id: string, list: readonly ModelInfo[] | null | undefined): 'gone' | Retiring | null {
+  if (!list || serviceOf(id) === 'anthropic') return null;
+  const now = list.find((m) => m.id === id);
+  return !now ? 'gone' : now.retiring ?? null;
 }
 
 export const PRICES_AS_OF = '2026-11-03';

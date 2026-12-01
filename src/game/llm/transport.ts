@@ -116,9 +116,10 @@ export type LlmErrorKind =
 /**
  * What the player must know beyond the kind. 'limit': the key reached the spending limit set for it
  * (the account may well have money). 'not-sent': the game itself did not send the request (a model
- * outside "Venice's own models only"); the message says why.
+ * outside "Venice's own models only"); the message says why. 'gone': the service no longer offers the
+ * model (decision 115); the message names it.
  */
-export type LlmErrorDetail = 'limit' | 'not-sent';
+export type LlmErrorDetail = 'limit' | 'not-sent' | 'gone';
 
 export class LlmError extends Error {
   kind: LlmErrorKind;

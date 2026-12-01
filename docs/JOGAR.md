@@ -52,8 +52,13 @@ tudo.
 Alguns modelos abertos seguem o formato do jogo pior que o Claude: escrevem os diálogos como num
 romance ("Arriscado demais", diz ela), nomeiam quem fala de qualquer jeito, ou deixam escapar as notas
 do jogo no meio da história. O jogo lê essas respostas como lê as do Claude, põe no balão de quem fala
-cada fala que consegue atribuir, e lembra o modelo do formato a cada turno. Entre os narradores da
-Venice, o Gemma 4 Uncensored é o que melhor segue o formato.
+cada fala que consegue atribuir, e lembra o modelo do formato a cada turno. De vez em quando um modelo
+aberto também escreve uma palavra em outra língua ou alfabeto (chinês ou russo numa história em
+português): o jogo pede ao modelo a palavra certa e a põe no lugar antes de guardar o turno.
+
+Os serviços acrescentam e desativam modelos. Quando um que você escolheu vai ser desativado, ou não é
+mais oferecido, as Configurações avisam no papel que o usa, e um turno enviado a um modelo que saiu do
+ar diz qual é.
 
 ## Quanto custa
 

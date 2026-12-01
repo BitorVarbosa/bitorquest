@@ -5,10 +5,12 @@
 // turns one into a chat-completions request, streams the answer back, holds a structured answer to its
 // zod schema, and reports usage. What differs between the services (address, extra parameters, how
 // thinking is turned off, the exact charge, special errors) is in each service's adapter
-// (venice.ts, nanogpt.ts).
+// (venice.ts, nanogpt.ts). Every request carries a floor under each word's chance, and words an answer
+// slipped into another alphabet are put back into its language (FLOOR, foreign.ts: decision 114).
 import { z } from 'zod';
 import { t } from '../../i18n';
 import { ageIn, heightIn } from '../details';
+import { applyMend, materialOf, mendFor, mendRequest, stringsOf, withStrings, type MendOut } from './foreign';
 import { SERVICE_NAME, modelInfo, ownModelId, type ModelInfo, type Service, type TokenUsage } from './models';
 import { LlmError, type LlmErrorKind, type LlmRequest, type LlmResponse, type MessageParams, type SendOptions, type Transport } from './transport';
 
@@ -130,6 +132,8 @@ export interface Adapter {
   special?(status: number, code: string, message: string): LlmError | null;
   /** A model this connection must not send to, with these options (Venice's anonymized models when only its own are wanted). */
   refuse?(model: ModelInfo, opts: ConnectionOptions): LlmError | null;
+  /** The service's public list of models, read to tell a model it no longer offers from a request it turned down (decision 115). */
+  list?(deps: Deps): Promise<ModelInfo[]>;
 }
 
 export interface ConnectionOptions {
@@ -142,6 +146,22 @@ export interface ConnectionOptions {
  * in words only. Kept in memory, so a service that fixes its side is tried again on the next visit.
  */
 const shapeRefused = new Set<string>();
+
+/**
+ * The floor under a word's chance (min_p): a word less likely than this share of the likeliest one is
+ * never written. A model that knows many languages has the word a sentence needs in its other languages
+ * too, a little way down its list ("You зависит more on luck", "她的 arm"), and without a floor one of
+ * them is drawn now and then (decision 114). Both services take it, and it costs nothing.
+ */
+export const FLOOR = 0.1;
+
+/** Models whose service turned the floor down by name in this session: from then on they are sent none. */
+const floorRefused = new Set<string>();
+
+/** How one request is sent: with the floor or without it, and whether it is the question that mends slips (decision 114). */
+interface How { floor: boolean; mend?: boolean }
+/** What a refused request says about asking again: in words (the schema was turned down), or without the floor. */
+type Retry = { retryWorded?: boolean; retryBare?: boolean };
 
 /** The order of the reasoning efforts services know, from none to most. */
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -166,7 +186,7 @@ function appended(messages: ChatMessage[], text: string): ChatMessage[] {
   return [...messages.slice(0, -1), { ...last, content }];
 }
 
-export function chatBody(req: LlmRequest, model: ModelInfo, adapter: Adapter, opts: ConnectionOptions): Record<string, unknown> {
+export function chatBody(req: LlmRequest, model: ModelInfo, adapter: Adapter, opts: ConnectionOptions, floor = !floorRefused.has(model.id)): Record<string, unknown> {
   const p = req.params;
   const shape = req.schema ? jsonShape(req.schema) : null;
   // Held to the schema where the service can; told the shape in words always (see shapeInWords).
@@ -197,6 +217,8 @@ export function chatBody(req: LlmRequest, model: ModelInfo, adapter: Adapter, op
     stream: true,
     // The usage arrives in the last chunk.
     stream_options: { include_usage: true },
+    // The floor under each word's chance (FLOOR), unless this model's service turned it down.
+    ...(floor ? { min_p: FLOOR } : {}),
     ...(native ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: shape } } } : {}),
     ...(shape && !native && adapter.jsonMode(model) ? { response_format: { type: 'json_object' } } : {}),
     ...adapter.extra(model, { off: !!thinking && thinking.type !== 'enabled' && thinking.type !== 'adaptive', effort }, opts, req),
@@ -351,7 +373,7 @@ async function failure(res: Response): Promise<{ message: string; code: string }
 }
 
 /** How long a request may go without a word from the service before it is given up: building a world thinks longest. */
-const QUIET_MS = { architect: 300_000, other: 120_000 };
+const QUIET_MS = { architect: 300_000, other: 120_000, mend: 30_000 };
 
 export interface Deps {
   fetch?: typeof fetch;
@@ -365,12 +387,12 @@ export function openaiTransport(adapter: Adapter, key: string, opts: ConnectionO
   const doFetch = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const service = SERVICE_NAME[adapter.service];
 
-  async function once(req: LlmRequest, model: ModelInfo, send: SendOptions): Promise<LlmResponse> {
-    const body = chatBody(req, model, adapter, opts);
+  async function once(req: LlmRequest, model: ModelInfo, send: SendOptions, how: How): Promise<LlmResponse> {
+    const body = chatBody(req, model, adapter, opts, how.floor);
     // The player's Stop, and a time limit on silence, both end the request; only the first is "stopped".
     const ctrl = new AbortController();
     let quiet = false;
-    const limit = req.role === 'architect' ? QUIET_MS.architect : QUIET_MS.other;
+    const limit = how.mend ? QUIET_MS.mend : req.role === 'architect' ? QUIET_MS.architect : QUIET_MS.other;
     let timer = setTimeout(() => { quiet = true; ctrl.abort(); }, limit);
     const heard = () => { clearTimeout(timer); timer = setTimeout(() => { quiet = true; ctrl.abort(); }, limit); };
     const stop = () => ctrl.abort();
@@ -380,8 +402,9 @@ export function openaiTransport(adapter: Adapter, key: string, opts: ConnectionO
       if (err instanceof LlmError) return err;
       if (quiet) {
         // A schema a service cannot take may hang rather than be refused (Venice says so): from now on this
-        // model is told the shape in words only, so that trying again does not hang again.
-        if ('response_format' in body) shapeRefused.add(model.id);
+        // model is told the shape in words only, so that trying again does not hang again. Not for the
+        // short wait on a mend: a model slow to answer one is not a model that cannot take a schema.
+        if ('response_format' in body && !how.mend) shapeRefused.add(model.id);
         return error(adapter, 'overloaded', t('{service} took too long to answer.', { service }));
       }
       if (ctrl.signal.aborted) return error(adapter, 'aborted', t('Stopped.'));
@@ -405,13 +428,20 @@ export function openaiTransport(adapter: Adapter, key: string, opts: ConnectionO
             stop: 'refusal', refusal: { category: code || null, explanation: message || null }, simulated: false, cost: 0,
           };
         }
-        const e = statusError(adapter, res.status, message, code, Number(res.headers.get('retry-after')));
+        const e: LlmError & Retry = statusError(adapter, res.status, message, code, Number(res.headers.get('retry-after')));
+        const said = `${code} ${message}`;
+        // The service turned the floor down by name (a company it passes requests on to may not take one):
+        // asked again without it. Looked at first, since such an error may also speak of JSON.
+        if (res.status === 400 && 'min_p' in body && /\bmin_p\b/i.test(said)) {
+          e.retryBare = true;
+          throw e;
+        }
         // The service gave up on a request held to a schema: as with silence, the schema may be what it could not take.
         if ((res.status === 504 || /timeout/i.test(code)) && 'response_format' in body) shapeRefused.add(model.id);
         // The service turned down the schema itself: told in words instead, now and for the rest of the session.
-        if (res.status === 400 && 'response_format' in body && !shapeRefused.has(model.id) && /schema|response.?format|json|structured/i.test(`${code} ${message}`)) {
+        if (res.status === 400 && 'response_format' in body && !shapeRefused.has(model.id) && /schema|response.?format|json|structured/i.test(said)) {
           shapeRefused.add(model.id);
-          (e as LlmError & { retryWorded?: boolean }).retryWorded = true;
+          e.retryWorded = true;
         }
         throw e;
       }
@@ -435,7 +465,10 @@ export function openaiTransport(adapter: Adapter, key: string, opts: ConnectionO
         if (chunk.error) {
           const code = String(chunk.error.code ?? chunk.error.type ?? '');
           if ((chunk.error.status === 504 || /timeout/i.test(code)) && 'response_format' in body) shapeRefused.add(model.id);
-          throw statusError(adapter, chunk.error.status ?? 500, chunk.error.message ?? '', code);
+          const e: LlmError & Retry = statusError(adapter, chunk.error.status ?? 500, chunk.error.message ?? '', code);
+          // The floor turned down by the company the request was passed on to, before a word was written.
+          if (!raw && 'min_p' in body && /\bmin_p\b/i.test(`${code} ${chunk.error.message ?? ''}`)) e.retryBare = true;
+          throw e;
         }
         if (chunk.usage) usage = chunk.usage;
         if (chunk.cost !== undefined) charged = chunk.cost;
@@ -499,18 +532,80 @@ export function openaiTransport(adapter: Adapter, key: string, opts: ConnectionO
     }
   }
 
+  /**
+   * Words that slipped into another alphabet, put back into the answer's language (foreign.ts, decision
+   * 114): only when there is one, by a short question to the same model, whose cost is the answer's.
+   * Whatever goes wrong with the question, the answer stays as it came; only the player's Stop stops it.
+   */
+  async function mendSlips(req: LlmRequest, model: ModelInfo, send: SendOptions, floor: boolean, res: LlmResponse): Promise<LlmResponse> {
+    if (res.refusal || (req.schema && res.parsed === null)) return res;
+    const texts = req.schema ? stringsOf(res.parsed) : [res.text];
+    const mend = mendFor(texts, materialOf(req.params));
+    if (!mend) return res;
+    let answer: LlmResponse;
+    try {
+      answer = await once(mendRequest(req, model, mend), model, { signal: send.signal }, { floor, mend: true });
+    } catch {
+      if (send.signal?.aborted) throw error(adapter, 'aborted', t('Stopped.'));
+      return res;
+    }
+    const usage: TokenUsage = {
+      input: res.usage.input + answer.usage.input,
+      cacheRead: res.usage.cacheRead + answer.usage.cacheRead,
+      cacheWrite5m: res.usage.cacheWrite5m + answer.usage.cacheWrite5m,
+      cacheWrite1h: res.usage.cacheWrite1h + answer.usage.cacheWrite1h,
+      output: res.usage.output + answer.usage.output,
+    };
+    // The exact charge only when the service gave one for both; otherwise it is worked out from the usage.
+    const { cost: _charged, ...rest } = res;
+    void _charged;
+    const paid: LlmResponse = { ...rest, usage, ...(res.cost !== undefined && answer.cost !== undefined ? { cost: res.cost + answer.cost } : {}) };
+    const fixed = answer.refusal ? null : applyMend(texts, mend, (answer.parsed as MendOut | null)?.words);
+    if (!fixed) return paid;
+    if (!req.schema) return { ...paid, text: fixed[0]! };
+    // A mended answer is held to its schema again: a word that does not fit it leaves the answer as it was.
+    const checked = req.schema.safeParse(withStrings(res.parsed, fixed));
+    return checked.success ? { ...paid, parsed: checked.data } : paid;
+  }
+
+  /**
+   * A request turned down as asked (400, 404) may be for a model the service no longer offers, which
+   * each service words its own way: its public list is read, only then, and when the model is not on it
+   * the player is told so plainly (decision 115). Otherwise, or when the list cannot be read, the error
+   * stands as it came.
+   */
+  async function gone(err: unknown, model: ModelInfo): Promise<unknown> {
+    if (!(err instanceof LlmError) || err.kind !== 'bad_request' || (err.status !== 400 && err.status !== 404) || !adapter.list) return err;
+    try {
+      const list = await adapter.list({ fetch: doFetch });
+      if (list.some((x) => x.id === model.id)) return err;
+      return new LlmError('bad_request', t('{service} no longer offers {model}. Choose another model in Settings.', { service, model: model.label }), err.status, null, adapter.service, 'gone');
+    } catch {
+      return err;
+    }
+  }
+
   return {
     simulated: false,
     async send(req: LlmRequest, send: SendOptions = {}): Promise<LlmResponse> {
       const model = modelInfo(req.params.model);
       const refused = adapter.refuse?.(model, opts);
       if (refused) throw refused;
-      try {
-        return await once(req, model, send);
-      } catch (err) {
-        // Once, and only when the service turned down the schema: a 400 costs nothing.
-        if ((err as { retryWorded?: boolean }).retryWorded) return once(req, model, send);
-        throw err;
+      let floor = !floorRefused.has(model.id);
+      // Asked again only when the service turned down the schema, or the floor by name, each once: a refusal costs nothing.
+      for (let tries = 0; ; tries++) {
+        let res: LlmResponse;
+        try {
+          res = await once(req, model, send, { floor });
+        } catch (err) {
+          const e = err as Retry;
+          if (tries < 2 && e.retryWorded) continue;
+          if (tries < 2 && e.retryBare && floor) { floor = false; continue; }
+          throw await gone(err, model);
+        }
+        // Answered without the floor once it was turned down: none is sent to this model again in this session.
+        if (!floor) floorRefused.add(model.id);
+        return mendSlips(req, model, send, floor, res);
       }
     },
   };

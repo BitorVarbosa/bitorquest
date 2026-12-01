@@ -2,9 +2,12 @@
 // a model is chosen from. A game can run wholly on Claude, Venice or NanoGPT, or on a mix, one role at
 // a time; each request goes only to the service its model belongs to.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MODELS, PRESETS, SERVICES, SERVICE_NAME, modelInfo, ownModelId, roleModels, serviceOf, type ModelInfo, type Preset, type RoleModels, type Service } from '../../game/llm/models';
+import {
+  MODELS, PRESETS, SERVICES, SERVICE_NAME, modelInfo, ownModelId, roleModels, serviceOf, standingIn,
+  type ModelInfo, type Preset, type Retiring, type RoleModels, type Service,
+} from '../../game/llm/models';
 import { LlmError } from '../../game/llm/transport';
-import { listOf, m, num, t } from '../../i18n';
+import { listOf, locale, m, num, t } from '../../i18n';
 import { useApp, type AppSettings } from '../app';
 import { Row, Seg, Switch } from '../screens/Settings';
 import { SERVICE_INFO, modelsOf } from '../services';
@@ -45,6 +48,30 @@ function warningFor(model: ModelInfo, role: Role, needs: 'shape' | 'eyes' | null
   if (role === 'architect' && model.maxOutput && model.maxOutput < BUILD_ROOM) return t('This model writes at most {n} tokens in one answer; the larger steps of building a world may be cut off.', { n: num(model.maxOutput) });
   if (needs === 'shape' && model.structured !== true) return t('Its answers cannot be held to the shape the game needs, so it is asked in words; now and then an answer will not be usable.');
   return null;
+}
+
+/** The day a model goes, in the player's own way of writing dates. */
+function leavingDay(on: string): string {
+  const d = new Date(on);
+  return Number.isNaN(d.getTime()) ? on.slice(0, 10) : d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/**
+ * What a role's row says of a model its service no longer offers, or is retiring (decision 115), or
+ * null. `list` is the service's list as read now, where the model taking its place is named.
+ */
+function standingWarning(id: string, list: readonly ModelInfo[] | undefined): string | null {
+  const standing = standingIn(id, list);
+  if (!standing) return null;
+  const service = SERVICE_NAME[serviceOf(id)];
+  if (standing === 'gone') return t('{service} no longer offers this model: choose another.', { service });
+  const r: Retiring = standing;
+  const next = r.remap && r.by ? list?.find((x) => x.id === r.by)?.label ?? ownModelId(r.by) : null;
+  if (new Date(r.on).getTime() > Date.now()) {
+    return next ? t('{service} retires this model on {date}; then {model} answers in its place.', { service, date: leavingDay(r.on), model: next })
+      : t('{service} retires this model on {date}: choose another before then.', { service, date: leavingDay(r.on) });
+  }
+  return next ? t('{service} has retired this model: {model} answers in its place.', { service, model: next }) : t('{service} has retired this model: choose another.', { service });
 }
 
 // ---------- Services and keys ----------
@@ -209,6 +236,17 @@ export function ModelsSection() {
   const [busy, setBusy] = useState<Service | null>(null);
   const [problem, setProblem] = useState('');
   const [picking, setPicking] = useState<Role | null>(null);
+  // What each other service in use offers now, read once while the app is open (its list is public): a
+  // role's model it no longer lists, or is retiring, is said on that role (decision 115).
+  const [offered, setOffered] = useState<Partial<Record<Service, ModelInfo[]>>>({});
+  const others = inUse.filter((s) => s !== 'anthropic').join(' ');
+  useEffect(() => {
+    let wanted = true;
+    for (const s of others.split(' ').filter(Boolean) as Service[]) {
+      void modelsOf(s).then((list) => { if (wanted) setOffered((x) => ({ ...x, [s]: list })); }).catch(() => {});
+    }
+    return () => { wanted = false; };
+  }, [others]);
 
   const playOn = async (service: Service) => {
     if (service === whole) return;
@@ -251,7 +289,7 @@ export function ModelsSection() {
         const service = serviceOf(info.id);
         const warn = !a.keyOf(service)
           ? t('There is no {service} key on this device: add it above, or choose another model.', { service: SERVICE_NAME[service] })
-          : warningFor(info, r.id, r.needs, st.venicePrivate);
+          : standingWarning(info.id, offered[service]) ?? warningFor(info, r.id, r.needs, st.venicePrivate);
         return (
           <div key={r.id} className="set set-wrap role">
             <div className="set-l">
@@ -409,6 +447,7 @@ function ModelPicker({ role, current, onClose, onPick }: { role: Role; current: 
                         matches(x, 'uncensored') && serviceOf(x.id) !== 'anthropic' ? t('Uncensored') : null,
                         r.needs === 'shape' && x.structured === false ? t('Asked for the shape in words') : null,
                         x.thinks && x.thinkingOff === null ? t('Always thinks first') : null,
+                        x.retiring ? (new Date(x.retiring.on).getTime() > Date.now() ? t('Leaving on {date}', { date: leavingDay(x.retiring.on) }) : t('Retired')) : null,
                       ].filter(Boolean);
                       return (
                         <li key={x.id}>

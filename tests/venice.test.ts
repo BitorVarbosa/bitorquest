@@ -3,7 +3,7 @@
 // request on Venice and nothing anywhere else.
 import { describe, expect, it } from 'vitest';
 import { mockTransport } from '../src/game/llm/mock';
-import { costOf, type ModelInfo } from '../src/game/llm/models';
+import { costOf, standingIn, type ModelInfo } from '../src/game/llm/models';
 import { THINKING_ROOM, chatBody, jsonShape } from '../src/game/llm/openai';
 import { byService } from '../src/game/llm/route';
 import { RefereeOut, type ScribeOut } from '../src/game/llm/schemas';
@@ -225,6 +225,26 @@ describe('Venice’s list of models', () => {
     expect(veniceModelOf({ id: 'bare' })).toBeNull();
   });
 
+  it('reads a model Venice is retiring: when it goes, what takes its place, and whether Venice then sends requests there itself', () => {
+    const at = '2026-12-01T16:38:00.000Z';
+    expect(veniceModelOf(raw('zai-org-glm-5-1', { deprecation: { autoRemap: true, date: at, removesAt: at, replacementModelId: 'z-ai-glm-5-3' } }))?.retiring)
+      .toEqual({ on: at, by: 'venice:z-ai-glm-5-3', remap: true });
+    expect(veniceModelOf(raw('old', { deprecation: { date: '2027-01-14T00:00:00.000Z' } }))?.retiring).toEqual({ on: '2027-01-14T00:00:00.000Z', remap: false });
+    // Nothing said, nothing kept: a model Venice is not retiring has no such field (the first test holds JUDGE whole).
+    expect(veniceModelOf(raw('steady', { deprecation: {} }))).not.toHaveProperty('retiring');
+  });
+
+  it('says where a chosen model stands in the list as read now: gone, leaving, or neither', () => {
+    const leaving = veniceModelOf(raw('zai-org-glm-5-1', { deprecation: { date: '2026-12-01T16:38:00.000Z', replacementModelId: 'z-ai-glm-5-3', autoRemap: true } }))!;
+    const list = [JUDGE, leaving];
+    expect(standingIn('venice:gemma-4-uncensored', list)).toBe('gone');
+    expect(standingIn(leaving.id, list)).toEqual(leaving.retiring);
+    expect(standingIn(JUDGE.id, list)).toBeNull();
+    // A list not read yet, and Claude's own models, say nothing.
+    expect(standingIn('venice:gemma-4-uncensored', undefined)).toBeNull();
+    expect(standingIn('claude-haiku-5-5', list)).toBeNull();
+  });
+
   it('reads the public list without a key', async () => {
     const seen: Sent[] = [];
     const list = await listVeniceModels({
@@ -235,6 +255,43 @@ describe('Venice’s list of models', () => {
     expect(seen[0]!.headers.get('authorization')).toBeNull();
     await expect(listVeniceModels({ fetch: fakeFetch(() => json({}, 500)) })).rejects.toMatchObject({ kind: 'other', service: 'venice' });
     await expect(listVeniceModels({ fetch: (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch })).rejects.toMatchObject({ kind: 'offline', service: 'venice' });
+  });
+});
+
+describe('a model Venice no longer offers (decision 115)', () => {
+  const GONE = model('venice:gemma-4-uncensored', { label: 'Gemma 4 Uncensored' });
+  register(GONE);
+  const listOf = (...ids: string[]) => json({ object: 'list', type: 'text', data: ids.map((id) => raw(id)) });
+  // Venice's documented answer to a request it cannot take: its words, and which field was wrong.
+  const refused = () => json({ error: 'Invalid request parameters', details: { model: { _errors: ['Invalid model'] } } }, 400);
+
+  it('is named, plainly, when Venice turns a request down and its list no longer has the model', async () => {
+    const { narrator } = await realRequests(choice(GONE, JUDGE));
+    const seen: Sent[] = [];
+    const tr = veniceTransport('k', { privateOnly: true }, { fetch: fakeFetch((sent) => (sent.method === 'GET' ? listOf('deepseek-v4-flash') : refused()), seen) });
+    await expect(tr.send(narrator)).rejects.toMatchObject({
+      kind: 'bad_request', detail: 'gone', status: 400, service: 'venice', message: 'Venice no longer offers Gemma 4 Uncensored. Choose another model in Settings.',
+    });
+    // Its list is read only now, without the key.
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([`POST ${CHAT_URL}`, 'GET https://api.venice.ai/api/v1/models?type=text']);
+    expect(seen[1]!.headers.get('authorization')).toBeNull();
+  });
+
+  it('is not said when the list still has the model, or cannot be read, and the list is not read for a busy service or an account that cannot pay', async () => {
+    const { narrator } = await realRequests(choice(GONE, JUDGE));
+    const still = veniceTransport('k', { privateOnly: true }, { fetch: fakeFetch((sent) => (sent.method === 'GET' ? listOf('gemma-4-uncensored') : refused())) });
+    await expect(still.send(narrator)).rejects.toMatchObject({ kind: 'bad_request', detail: null, message: 'Invalid request parameters' });
+    const unread = veniceTransport('k', { privateOnly: true }, { fetch: fakeFetch((sent) => (sent.method === 'GET' ? json({}, 500) : refused())) });
+    await expect(unread.send(narrator)).rejects.toMatchObject({ kind: 'bad_request', detail: null, message: 'Invalid request parameters' });
+    const seen: Sent[] = [];
+    const busy = veniceTransport('k', { privateOnly: true }, { fetch: fakeFetch(() => json({ error: 'Internal error' }, 500), seen) });
+    await expect(busy.send(narrator)).rejects.toMatchObject({ kind: 'overloaded' });
+    expect(seen.map((s) => s.method)).toEqual(['POST']);
+    // A 400 that says the account cannot pay is about the account, not the model.
+    const poor: Sent[] = [];
+    const broke = veniceTransport('k', { privateOnly: true }, { fetch: fakeFetch(() => json({ error: { message: 'Insufficient balance', code: 'insufficient_balance' } }, 400), poor) });
+    await expect(broke.send(narrator)).rejects.toMatchObject({ kind: 'credit', status: 400 });
+    expect(poor.map((s) => s.method)).toEqual(['POST']);
   });
 });
 

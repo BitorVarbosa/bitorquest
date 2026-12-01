@@ -106,4 +106,13 @@ export default {
   'Bitor Quest is not affiliated with Anthropic, Venice or NanoGPT.': 'O Bitor Quest não tem vínculo com a Anthropic, a Venice ou a NanoGPT.',
   'Only Venice Pro accounts may use this model. Choose another model in Settings.': 'Só contas Venice Pro podem usar este modelo. Escolha outro modelo em Configurações.',
   'This Venice key may not be used right now: check its limits and its balance at Venice.': 'Esta chave da Venice não pode ser usada agora: confira os limites e o saldo dela na Venice.',
+  // A model a service no longer offers, or is retiring (decision 115)
+  '{service} no longer offers {model}. Choose another model in Settings.': '{service} não oferece mais o modelo {model}. Escolha outro modelo em Configurações.',
+  '{service} no longer offers this model: choose another.': '{service} não oferece mais este modelo: escolha outro.',
+  '{service} retires this model on {date}; then {model} answers in its place.': '{service} vai desativar este modelo em {date}; depois disso, o modelo {model} responde no lugar dele.',
+  '{service} retires this model on {date}: choose another before then.': '{service} vai desativar este modelo em {date}: escolha outro antes disso.',
+  '{service} has retired this model: {model} answers in its place.': '{service} desativou este modelo: o modelo {model} responde no lugar dele.',
+  '{service} has retired this model: choose another.': '{service} desativou este modelo: escolha outro.',
+  'Leaving on {date}': 'Sai do ar em {date}',
+  'Retired': 'Desativado',
 } satisfies Record<string, string>;

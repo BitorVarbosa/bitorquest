@@ -42,6 +42,8 @@ export const veniceAdapter: Adapter = {
   },
   // Every Venice model that is offered can be held to a schema or is told the shape in words; JSON mode is not needed.
   jsonMode: () => false,
+  // Read when a request is turned down, to tell a model Venice no longer offers (decision 115).
+  list: (deps) => listVeniceModels(deps),
   // Venice reports what each call cost, beside the usage in the last chunk, in dollars and in its own DIEM.
   cost(usage) {
     const c = usage.cost as { usd?: unknown } | number | undefined;
@@ -117,6 +119,8 @@ interface RawModel {
     availableContextTokens?: number;
     maxCompletionTokens?: number;
     pricing?: { input?: { usd?: number }; output?: { usd?: number }; cache_input?: { usd?: number } };
+    /** A model Venice is retiring: when it goes, what takes its place, and whether Venice sends requests on to it by itself. */
+    deprecation?: { date?: string; removesAt?: string; autoRemap?: boolean; replacementModelId?: string };
     capabilities?: {
       supportsResponseSchema?: boolean;
       supportsVision?: boolean;
@@ -140,6 +144,8 @@ export function veniceModelOf(m: RawModel): ModelInfo | null {
   if (typeof input !== 'number' || typeof output !== 'number') return null;
   const thinks = !!c.supportsReasoning;
   const traits = spec.traits ?? [];
+  const leaving = spec.deprecation;
+  const on = leaving?.removesAt ?? leaving?.date;
   return {
     id: gameModelId('venice', m.id),
     label: spec.name || m.id,
@@ -158,6 +164,10 @@ export function veniceModelOf(m: RawModel): ModelInfo | null {
     maxOutput: spec.maxCompletionTokens ?? null,
     description: spec.description ?? '',
     category: [spec.uncensored ? 'Uncensored' : '', ...traits.map((x) => `trait:${x}`), spec.betaModel ? 'beta' : ''].filter(Boolean).join(' '),
+    // Being retired: said on the role that uses it, and in the list a model is chosen from (decision 115).
+    ...(typeof on === 'string' && on ? {
+      retiring: { on, ...(leaving?.replacementModelId ? { by: gameModelId('venice', leaving.replacementModelId) } : {}), remap: !!leaving?.autoRemap },
+    } : {}),
   };
 }
 
