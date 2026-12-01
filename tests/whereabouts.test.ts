@@ -178,21 +178,33 @@ describe('people who leave, move or die', () => {
     expect(s.scene.cast).not.toContain('lantern_seller');
   });
 
-  it('those beaten in a fight are gone, and it is said why', async () => {
-    const h = harness();
-    const s = h.session;
-    await s.travel('canal_bridge');
-    s.story.rng = fixedDice(1);
-    for (const id of ['knifeman', 'cudgel']) { const f = s.story.world.people[id]!.fight!; f.hp = 1; f.armor = 0; f.skill = 0; }
-    await s.submit('I attack the hooded knifeman.');
-    for (let i = 0; i < 12 && s.combat; i++) {
-      const foe = Object.values(s.combat.fighters).find((f) => f.side === 'foe' && f.hp > 0);
-      if (!foe) break;
-      await s.combatAct({ type: 'attack', target: foe.id });
-    }
-    expect(s.combat).toBeNull();
-    expect(s.story.world.people.knifeman).toMatchObject({ placeId: 'nowhere', away: { how: 'left', why: 'beaten in a fight with you' } });
-  });
+  // Decision 113: those brought down are spared unless the protagonist's side fights to kill. Spared, they stay where
+  // they fell, out of any fight for the rest of the scene; killed, they are dead, and it is said why.
+  for (const aim of ['spare', 'kill'] as const) {
+    it(`those beaten in a fight ${aim === 'spare' ? 'and spared stay, out of the fight' : 'fought to kill are dead, and it is said why'}`, async () => {
+      const h = harness();
+      const s = h.session;
+      await s.travel('canal_bridge');
+      s.story.rng = fixedDice(1);
+      for (const id of ['knifeman', 'cudgel']) { const f = s.story.world.people[id]!.fight!; f.hp = 1; f.armor = 0; f.skill = 0; }
+      await s.submit(aim === 'kill' ? 'I attack the hooded knifeman, to kill.' : 'I attack the hooded knifeman.');
+      for (let i = 0; i < 12 && s.combat; i++) {
+        const foe = Object.values(s.combat.fighters).find((f) => f.side === 'foe' && f.hp > 0);
+        if (!foe) break;
+        await s.combatAct({ type: 'attack', target: foe.id });
+      }
+      expect(s.combat).toBeNull();
+      if (aim === 'kill') {
+        expect(s.story.world.people.knifeman).toMatchObject({ placeId: 'nowhere', away: { how: 'dead', why: 'killed in a fight with you' } });
+        expect(s.scene.cast).not.toContain('knifeman');
+      } else {
+        expect(s.story.world.people.knifeman).toMatchObject({ placeId: 'canal_bridge' });
+        expect(isAway(s.story.world.people.knifeman!)).toBe(false);
+        expect(s.scene.cast).toContain('knifeman');
+        expect(s.scene.beaten).toContain('knifeman');
+      }
+    });
+  }
 
   it('what the builder wrote would become of someone comes to pass with the stage, unless they travel with the protagonist by then', async () => {
     const { session: s } = await builtHarness();

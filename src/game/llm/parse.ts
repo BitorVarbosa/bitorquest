@@ -28,6 +28,8 @@ export interface Flags {
    * "fight: @Mugger | weak". The engine makes them for the scene with the rules' numbers for that word.
    */
   attackers: { name: string; level: 'weak' | 'able' | 'dangerous'; count: number }[];
+  /** A fight line marked "| bout" (decision 113): a match or sparring, until one side yields. */
+  bout: boolean;
   /** People whose waiting moment played out in this reply. */
   moments: string[];
   /** Situations of the world that were settled for good in this reply. */
@@ -104,7 +106,7 @@ const surelyFact = (line: string): boolean => {
 };
 
 export function emptyFlags(): Flags {
-  return { minutes: null, bonds: [], attitudes: [], threads: [], newThreads: [], promises: [], met: [], moveTo: null, fight: [], attackers: [], moments: [], seeds: [], got: [], paid: [], spent: [], gained: [], lost: [], endScene: false, suggestions: [] };
+  return { minutes: null, bonds: [], attitudes: [], threads: [], newThreads: [], promises: [], met: [], moveTo: null, fight: [], attackers: [], bout: false, moments: [], seeds: [], got: [], paid: [], spent: [], gained: [], lost: [], endScene: false, suggestions: [] };
 }
 
 /** A passage holds at least this much story text before the next one starts (and so before the first Continue). */
@@ -229,6 +231,10 @@ export function parseFlags(text: string): Flags {
         break;
       case 'fight': {
         const id = (x: string) => x.trim().toLowerCase().replace(/^@+/, '').replace(/^\[|\]$/g, '');
+        // A match or sparring is marked "| bout" (decision 113), after the ids or after an attacker's word; the
+        // Portuguese word too, which a model writing in Portuguese may use. The rest of the line is read as before.
+        const isBout = (x: string) => /^(bout|sparring|spar|match|friendly|luta amistosa|combate amistoso|amistos[ao]|treino)$/i.test(x.trim().replace(/[.]+$/, ''));
+        if (p.slice(1).some(isBout)) { f.bout = true; p.splice(1, p.length - 1, ...p.slice(1).filter((x) => !isBout(x))); }
         // An attacker with no id, by a label and a word: "@Mugger | weak", "@Wolves ×3 | able". Ids may come
         // first on the same line ("roth, @Mugger | weak"): with a word, only entries marked "@" (or a lone
         // entry) are labels.
@@ -245,7 +251,7 @@ export function parseFlags(text: string): Flags {
           }
           break;
         }
-        f.fight.push(...rest.split(',').map(id).filter(Boolean));
+        f.fight.push(...(p[0] ?? '').split(',').map(id).filter(Boolean));
         break;
       }
       case 'moment':

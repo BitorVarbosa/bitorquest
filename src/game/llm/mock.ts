@@ -119,7 +119,7 @@ const has = (text: string, re: RegExp) => re.test(text);
 
 function mockReferee(h: MockHints): RefereeOut {
   const text = h.input.toLowerCase();
-  const out: RefereeOut = { kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5, why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false };
+  const out: RefereeOut = { fight: null, kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5, why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false };
   // Words to the narrator, not to anyone in the story.
   if (!h.clarified && has(text, /(what (do|did) you mean|what does (that|this|it) mean|how do i (use|open|read|play)|how does the [a-z ]+ work|narrator|game master|what are the rules)/)) return { ...out, kind: 'question', minutes: 0 };
   // "Take her aside" could be a private word or leaving together: ask, once.
@@ -186,9 +186,15 @@ function mockReferee(h: MockHints): RefereeOut {
     return { ...out, kind: 'move', move_to: exit.id, minutes: 10 };
   }
   if (ability) return { ...out, kind: 'ability', ability: ability.id, minutes: 1 };
-  if (has(text, /\b(attack|strike|stab|punch|shoot|draw my blade|fight|kill|hit him|hit her|hit them)\b/)) {
+  if (has(text, /\b(attack|strike|stab|punch|kick|shoot|draw my blade|fight|kill|hit him|hit her|hit them|spar)\b/)) {
     const foes = out.targets.length ? out.targets : h.cast.filter((c) => c.hostile).map((c) => c.id);
-    return { ...out, kind: 'fight', targets: foes, minutes: 1 };
+    // Who is fighting, asked on every turn (decision 113): from hiding, in sport, and what the player means to do to them.
+    const unseen = has(text, /\b(sneak|from behind|unseen|from the shadows|ambush)\b/);
+    const fight: NonNullable<RefereeOut['fight']> = {
+      with: foes, strikes: true, unseen, bout: has(text, /\b(spar|bout|match|until one yields|first blood)\b/),
+      aim: has(text, /\b(knock (him|her|them) out|take (him|her|them) alive|spare|not to kill)\b/) ? 'spare' : has(text, /\b(kill|to the death|finish (him|her|them))\b/) ? 'kill' : null,
+    };
+    return { ...out, fight, kind: 'fight', targets: foes, minutes: 1, check: unseen ? { attribute: 'skill', skill: 'Crime', difficulty: 'medium', label: 'get close unseen', opposed_by: null, hazard: null } : null };
   }
   if (has(text, /\b(rest|sleep|make camp|camp|wait|stay)\b/)) {
     // A wait of days: "for three days", "a week", or "until" someone comes (taken as three days).
@@ -284,6 +290,7 @@ function mockNarration(h: MockHints): string {
     if (h.fightOver === 'won') paras.push('And then it is over. The quiet afterwards is louder than the fight was.');
     if (h.fightOver === 'fled') paras.push('You are clear of them, breathing hard, with the sound of it falling away behind you.');
     if (h.fightOver === 'lost') paras.push('The ground comes up to meet you, and the rest happens somewhere far away.');
+    if (h.fightOver === 'yielded') paras.push('You open your hands and step back. It is over, and it is not yours.');
     const ally = party[0];
     if (ally && h.fightOver === 'won') flags.push(`bond: ${ally.id} | meaningful | - | You fought side by side with ${ally.name}.`);
     flags.push('time: 1');

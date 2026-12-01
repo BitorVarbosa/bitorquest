@@ -438,30 +438,43 @@ function Fate({ session }: { session: Session }) {
   const p = story.protagonist;
   const style = story.settings.style;
   const softened = style === 'adventure' && story.softenUsed !== story.chapter.n;
+  // In a bout (decision 113) going down only loses it, in any style: there is no death test.
+  const bout = !!session.combat?.bout;
   return (
     <section className="card fate" aria-label={t('You are down')}>
       <div className="fate-h">
         <Icon name="heart" fill />
-        <div><p className="fate-t">{t('{name} is down', { name: p.name })}</p><p className="fate-s">{t('0 hit points. This story is played in the {style} style, so you choose what happens next.', { style: t(STYLE_NAME[style] ?? cap(style)) })}</p></div>
+        <div><p className="fate-t">{t('{name} is down', { name: p.name })}</p><p className="fate-s">{bout ? t('0 hit points, in a bout: you choose whether it goes on.') : t('0 hit points. This story is played in the {style} style, so you choose what happens next.', { style: t(STYLE_NAME[style] ?? cap(style)) })}</p></div>
       </div>
       <button className="choice" disabled={p.destiny < 1} onClick={() => void session.chooseDown('destiny')}>
         <span className="dotmark" aria-hidden="true" />
         <span className="grow"><span className="choice-t">{t('Spend a destiny point')}</span><span className="choice-d" style={{ display: 'block' }}>{p.destiny < 1 ? t('You have none left this chapter.') : t('You get back up with 5 hit points and the fight goes on. You have {have}; this leaves {left}.', { have: p.destiny, left: p.destiny - 1 })}</span></span>
         <span className="choice-m">{Array.from({ length: p.destiny }, (_, i) => <Icon key={i} name="gem" size={14} fill />)}</span>
       </button>
-      <button className="choice" onClick={() => void session.chooseDown('test')}>
-        <span className="dotmark" aria-hidden="true" />
-        <span className="grow">
-          <span className="choice-t">{style === 'story' ? t('Take the fall') : t('Take the death test')}</span>
-          <span className="choice-d" style={{ display: 'block' }}>
-            {style === 'story' ? t('The fight ends for you. You come to later: captured, robbed or delayed, never dead.')
-              : style === 'adventure' ? t('One roll against Resistance decides how bad it is, and the fight ends for you.')
-              : t('One roll against Resistance. If it fails, the story ends here.')}
+      {bout ? (
+        <button className="choice" onClick={() => void session.chooseDown('test')}>
+          <span className="dotmark" aria-hidden="true" />
+          <span className="grow">
+            <span className="choice-t">{t('Lose the bout')}</span>
+            <span className="choice-d" style={{ display: 'block' }}>{t('The bout ends here and you lose it. Nothing worse: no capture, no robbery, no death test.')}</span>
           </span>
-          {style === 'adventure' && <span className={`tag ${softened ? 'tag-ok' : 'tag-err'}`}>{softened ? t('Softened once per chapter · not used yet: at worst you wake up captured') : t('The softening was already used this chapter: a failed roll is death')}</span>}
-        </span>
-        <span className="choice-m"><Icon name="dice" size={18} /></span>
-      </button>
+          <span className="choice-m"><Icon name="flag" size={18} /></span>
+        </button>
+      ) : (
+        <button className="choice" onClick={() => void session.chooseDown('test')}>
+          <span className="dotmark" aria-hidden="true" />
+          <span className="grow">
+            <span className="choice-t">{style === 'story' ? t('Take the fall') : t('Take the death test')}</span>
+            <span className="choice-d" style={{ display: 'block' }}>
+              {style === 'story' ? t('The fight ends for you. You come to later: captured, robbed or delayed, never dead.')
+                : style === 'adventure' ? t('One roll against Resistance decides how bad it is, and the fight ends for you.')
+                : t('One roll against Resistance. If it fails, the story ends here.')}
+            </span>
+            {style === 'adventure' && <span className={`tag ${softened ? 'tag-ok' : 'tag-err'}`}>{softened ? t('Softened once per chapter · not used yet: at worst you wake up captured') : t('The softening was already used this chapter: a failed roll is death')}</span>}
+          </span>
+          <span className="choice-m"><Icon name="dice" size={18} /></span>
+        </button>
+      )}
     </section>
   );
 }

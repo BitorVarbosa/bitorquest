@@ -28,7 +28,8 @@ describe('the contract', () => {
     const c = narratorContract(story);
     expect(c).toContain('The player leads: threads, situations and things in motion are offers, not a script');
     expect(c).toContain('Nobody repeats a request or a warning already given in this scene unless something new has happened; only PRESSING lines, ENGINE results and dangers arising here may press.');
-    expect(c).toContain('someone whose card says "Fights: no" or "keeps out of fights" never harms Aren by force, and anyone else who attacks does it in a fight (fight:), which decides. Only a fight or an ENGINE "hurt:" line wounds Aren: other failures stop short of harm, and threats wait for the player.');
+    // Decision 113: when blows are about to land, in sport or by surprise as well, the narrator stops and the fight decides.
+    expect(c).toContain('someone whose card says "Fights: no" or "keeps out of fights" never harms Aren by force. When Aren is about to strike or be struck, even in sport or by surprise, stop before the blow lands and write fight:, which decides (| bout for a match or sparring). Only a fight or an ENGINE "hurt:" line wounds Aren: other failures stop short of harm, and threats wait for the player.');
     expect(c).toContain('fight: @<label for someone with no id> | <weak, able or dangerous>');
     expect(c).toContain('never taking over or steering Aren back to a task');
     expect(c).toContain('raise a NEARBY one only if Aren asks around. ALSO OPEN threads are titles only: leave them be unless the player takes one up.');

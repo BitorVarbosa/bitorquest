@@ -468,7 +468,8 @@ describe('items of power', () => {
     h.referee.push({ ...REF, kind: 'fight', targets: ['tam'] });
     await s.submit('I attack Tam.');
     for (let i = 0; i < 6 && s.combat?.awaiting === 'action'; i++) await s.combatAct({ type: 'attack', target: 'tam' });
-    expect(s.story.world.people.tam!.away?.how).toBe('left');
+    // Brought down and spared (decision 113): he stays where he fell, out of the fight.
+    expect(s.scene.beaten).toContain('tam');
     expect(s.story.world.relics![1]).toMatchObject({ placeId: 'market_square' });
     expect(s.story.world.relics![1]!.holder).toBeUndefined();
     expect(s.lastTurn!.engineNote).toContain('drops The Deep Lamp');
@@ -780,7 +781,7 @@ describe('a power taken by a thief', () => {
     h.referee.push({ ...REF, kind: 'fight', targets: ['tam'] });
     await s.submit('I attack Tam again.');
     for (let i = 0; i < 6 && s.combat?.awaiting === 'action'; i++) await s.combatAct({ type: 'attack', target: 'tam' });
-    expect(tam.away?.how).toBe('left');
+    expect(s.scene.beaten).toContain('tam');
     expect(me().sheet.gift).toEqual(rubber());
     expect(me().lost).toBeUndefined();
     expect(s.story.threads.find((t) => t.id === thread)).toMatchObject({ status: 'done' });

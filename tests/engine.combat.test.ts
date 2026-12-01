@@ -1432,7 +1432,7 @@ describe('several hundred whole fights', () => {
     tally.longest = Math.max(tally.longest, steps);
   }
 
-  const newTally = (): Tally => ({ results: { won: 0, lost: 0, fled: 0 }, destiny: 0, membersLost: 0, foesFled: 0, skips: 0, longest: 0 });
+  const newTally = (): Tally => ({ results: { won: 0, lost: 0, fled: 0, yielded: 0 }, destiny: 0, membersLost: 0, foesFled: 0, skips: 0, longest: 0 });
 
   it('400 fights with a player who tries everything: each ends, and every invariant holds at every step', () => {
     const tally = newTally();

@@ -17,7 +17,7 @@ import {
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
   isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
   canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
-  type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type GiftKind, type NewCombatant, type Path, type Power, type Rng,
+  type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type FightAim, type GiftKind, type NewCombatant, type Path, type Power, type Rng,
 } from '../engine';
 import { listOf, m, tl, tln, type Lang } from '../i18n';
 import { Unusable, slug } from './builder';
@@ -42,7 +42,7 @@ import { findMentions, recall, recallLine, threadsNamed, unknownNamedIn } from '
 import { currentScene, fallbackSummary, nextId, putAwayScenes, routeBetween, sceneTitle, startScene } from './story';
 import { HAGGLE, SELLING, addMoney, amountLabel, amountOf, currencyFor, exchanged, friendRate, hasMoney, isPrice, moneyOf, pay, payable, priceIn, type Price } from './money';
 import { fightStats, powerEffect } from './world';
-import { heroFighter, heroWard } from './standing';
+import { heroFighter } from './standing';
 import { SCALE_FLOOR, SCALE_STEP, stepOf } from './scales';
 import { LAWS, cleanLaws, lawsOf } from './laws';
 import type { Beat, GameEvent, Item, Note, Person, Scene, SceneArchive, Story, StorySettings, Turn, UsageEntry } from './types';
@@ -140,6 +140,21 @@ type Special =
   | { type: 'wait'; minutes: number }
   /** The player said yes to trying something beyond them that can hurt them: the referee's first reading is played as it was. */
   | { type: 'risk'; r: RefereeOut };
+
+/** Blows struck or about to be, as the engine reads them from the referee's answer (decision 113). */
+interface FightIn {
+  /** Everyone the protagonist's side fights. */
+  foes: Person[];
+  /** Whom the protagonist's own blow is aimed at; null when they are attacked and do something else. */
+  struck: Person | null;
+  strikes: boolean;
+  /** A strike from hiding: it may come before anyone rolls for the order of action. */
+  unseen: boolean;
+  /** A match, sparring, a duel until one yields. */
+  bout: boolean;
+  /** What the player said the protagonist means to do to them, if they said. */
+  aim: FightAim | null;
+}
 
 /**
  * Letting time pass, as the player says it in the story ("we camp here until Tobin comes"). A rest of up
@@ -675,11 +690,24 @@ export class Session {
     return this.run({ text: this.combatText(action, c), to: null, special: { type: 'combat', action } });
   }
 
+  /**
+   * What the protagonist's side fights for, chosen on the fight panel (decision 113): those they bring down are knocked
+   * out or give up, alive ('spare'), or are dead ('kill'). Fighting to kill breaks a bout. Not a turn: the narrator is
+   * told with the next round.
+   */
+  setAim(aim: FightAim): void {
+    const c = this.combat;
+    if (!c || !this.canChange || (c.aim ?? 'spare') === aim) return;
+    aimAt(c, aim);
+    this.persist();
+  }
+
   chooseDown(choice: DownChoice): Promise<void> {
     const c = this.combat;
     if (!c || c.awaiting !== 'down') return Promise.resolve();
     if (choice === 'destiny' && this.story.protagonist.destiny < 1) return Promise.resolve();
-    return this.run({ text: choice === 'destiny' ? tl(this.lang, 'I am not done. I get back up.') : tl(this.lang, 'I let go and trust to luck.'), to: null, special: { type: 'down', choice } });
+    const words = choice === 'destiny' ? tl(this.lang, 'I am not done. I get back up.') : c.bout ? tl(this.lang, 'I stay down: the bout is theirs.') : tl(this.lang, 'I let go and trust to luck.');
+    return this.run({ text: words, to: null, special: { type: 'down', choice } });
   }
 
   /** Show the next passage of the latest reply. */
@@ -1219,6 +1247,9 @@ export class Session {
         if (this.combat) {
           // What the character cannot do at all is said so, and the round is not spent on it.
           if (r.kind === 'impossible') { this.notice = r.why_impossible || tl(this.lang, 'That is not something you can do here.'); return null; }
+          // What the player says the protagonist means to do to their opponents (decision 113): told with this round.
+          const said = (r as { fight?: RefereeOut['fight'] }).fight?.aim;
+          if (said === 'spare' || said === 'kill') aimAt(this.combat, said);
           const action = this.fightActionFrom(r, input.text, scene, beats);
           if (!action || !this.fightRound({ type: 'combat', action }, scene, beats, lines, hints)) return null;
         } else {
@@ -1363,33 +1394,81 @@ export class Session {
   }
 
   /**
-   * Whom a damaging power turned on someone starts a fight with: the one it was turned on, when they
-   * are here and can fight, and with them everyone hostile in the place. Null when nobody it was
-   * turned on can fight: then it is a thing done in the story, and no fight.
+   * Who can be fought here now: people of the scene who are not travelling with the protagonist, who can fight, and who
+   * were not brought down and spared in an earlier fight of this scene (decision 113).
    */
-  private foesFor(scene: Scene, targets: string[]): { struck: Person; foes: Person[] } | null {
-    const here = scene.cast.map((id) => this.person(id)).filter((x): x is Person => !!x && !x.inParty && !!x.fight?.fights);
-    const named = new Set(targets);
-    const struck = here.find((x) => named.has(x.id));
-    return struck ? { struck, foes: here.filter((x) => named.has(x.id) || /hostile/i.test(x.attitude)) } : null;
+  private fightersHere(scene: Scene): Person[] {
+    const beaten = new Set(scene.beaten ?? []);
+    return scene.cast.map((id) => this.person(id)).filter((x): x is Person => !!x && !x.inParty && !!x.fight?.fights && !beaten.has(x.id));
   }
 
   /**
-   * Start a fight and take the protagonist's first action in it. Returns true when the action was
-   * taken. False when no fight began, when the protagonist was brought down before they could act, or
-   * when the action was refused (`notice` then says why). 'beyond' when the fight is not fought because the
-   * other side is far beyond the protagonist in power (decision 112): the attempt is then told as hopeless, and
-   * whatever it was meant to use is not used.
+   * Whether blows are struck or about to be, by the referee's answer (decision 113), and with whom: its own answer to
+   * that question, asked on every turn; a strike (kind "fight", for an answer that left the question empty); or a power
+   * whose effect in a fight acts on the one it is turned on (it hurts, staggers, dazzles or seals), turned on someone
+   * who can fight. Whoever is struck, and whoever attacks, is in it, and with them everyone hostile here, except in a
+   * bout: nobody stands by while a friend is hit. Null when nobody in it can fight: then it is a thing done in the story.
    */
-  private strikeFirst(scene: Scene, foes: Person[], action: () => CombatAction | null, beats: Beat[], lines: string[], hints: MockHints): boolean | 'beyond' {
-    if (this.startFight(scene, foes.map((f) => f.id)) === 'beyond') {
-      this.refuseBeyond(foes.map((f) => f.id), lines);
-      return 'beyond';
+  private fightIn(r: RefereeOut, scene: Scene): FightIn | null {
+    const f = (r as { fight?: RefereeOut['fight'] }).fight ?? null;
+    const p = this.story.protagonist;
+    const mode = this.story.world.rules.powers;
+    // A power the rules will not let the character use now (no energy, not learned, sealed, an item of power to eat, a
+    // copy or a theft) is settled by the rules for powers: refused, tried, or used, and no fight begins with it.
+    if (r.kind === 'ability') {
+      const im = r.improvise ? this.readImprovise(r.improvise, r.ability) : null;
+      const known = !im && r.ability ? powerOf(p.sheet, r.ability, mode) : undefined;
+      const usable = im ? !im.taking && canImprovise(p.sheet, im.path, im.tier, mode, im.power?.id).ok : !!known && canUseAbility(p.sheet, known.id, mode).ok;
+      if (!usable) return null;
     }
+    const effect = r.kind !== 'ability' ? undefined
+      : r.improvise ? this.readImprovise(r.improvise, r.ability).kind
+        : r.ability ? this.heroPower(r.ability)?.combat?.type : undefined;
+    const hostile = r.kind === 'ability' && r.targets.length > 0 && (effect === 'damage' || effect === 'stagger' || effect === 'dazzle' || effect === 'seal');
+    const strikes = !!f?.strikes || r.kind === 'fight' || hostile;
+    if (!f && !strikes) return null;
+    const here = this.fightersHere(scene);
+    // Whom the character's own blow is aimed at, then whoever the referee says is in it. Someone merely spoken to while
+    // the character is attacked is not.
+    const named = [...(strikes ? r.targets : []), ...(f?.with ?? [])];
+    const inIt = named.map((id) => here.find((x) => x.id === id)).filter((x, i, all): x is Person => !!x && all.indexOf(x) === i);
+    if (!inIt.length && !strikes) return null;
+    const bout = !!f?.bout;
+    const foes = here.filter((x) => inIt.includes(x) || (!bout && /hostile/i.test(x.attitude)));
+    if (!foes.length) return null;
+    const aim = f?.aim === 'kill' || f?.aim === 'spare' ? f.aim : null;
+    return { foes, struck: strikes ? inIt[0] ?? foes[0]! : null, strikes, unseen: strikes && !!f?.unseen, bout, aim };
+  }
+
+  /**
+   * Blows struck or about to be (decision 113): the fight begins, with its order of action rolled, and what the player
+   * typed is their first action in it, read as it is in a fight. A strike from hiding comes first, before anyone rolls,
+   * when the referee's check for getting close unseen goes the protagonist's way; seen coming, the fight begins as any
+   * other. No other test of the answer is rolled: blows are the fight's. Returns 'answered' when the first action was
+   * refused by the rules (`notice` says why): the fight has begun, and waits for the player's choice.
+   */
+  private openFight(r: RefereeOut, input: Input, fight: FightIn, scene: Scene, beats: Beat[], lines: string[], hints: MockHints): 'answered' | null {
+    let opening: string | undefined;
+    if (fight.unseen && fight.struck && r.kind !== 'ability') {
+      const result = r.check ? this.rollCheck({ ...r.check, hazard: null }, scene, beats, lines, hints) : null;
+      if (!result || result.outcome === 'success' || result.outcome === 'cost') opening = fight.struck.id;
+    }
+    this.startFight(scene, fight.foes.map((x) => x.id), { bout: fight.bout, aim: fight.aim, opening });
     const c = scene.combat;
-    if (!c || c.awaiting !== 'action') return false;
-    const first = action();
-    return !!first && this.fightRound({ type: 'combat', action: first }, scene, beats, lines, hints);
+    if (!c) return null;
+    const l = this.lang;
+    if (c.hopeless) beats.push({ type: 'notes', notes: [{ kind: 'fight', text: tl(l, 'Far beyond you in power: {names}. You cannot win this by force, so you act first: fight, get away or yield.', { names: this.beyond(c, l) }), tone: 'bad' }] });
+    else if (c.bout) beats.push({ type: 'notes', notes: [{ kind: 'fight', text: tl(l, 'A bout begins: until one side yields'), tone: 'bad' }] });
+    // The blow from hiding was the player's action; or the protagonist was brought down before they could act.
+    if (opening || c.awaiting !== 'action') {
+      this.fightRound({ type: 'open' }, scene, beats, lines, hints);
+      return null;
+    }
+    // A strike read as something else ("act", with a test) is a strike all the same, at the one struck.
+    const read: RefereeOut = fight.strikes && r.kind !== 'ability' ? { ...r, kind: 'fight', targets: [fight.struck!.id, ...r.targets] } : r;
+    const action = this.fightActionFrom(read, input.text, scene, beats);
+    if (!action) return 'answered';
+    return this.fightRound({ type: 'combat', action }, scene, beats, lines, hints) ? null : 'answered';
   }
 
   /** Hit points a healing power gives back to the protagonist outside a fight: no more than were missing. */
@@ -1525,6 +1604,10 @@ export class Session {
       };
       return 'answered';
     }
+    // Blows struck or about to be, by the character or at them, in earnest, in sport or by surprise: always a fight, by
+    // its rules, before anything else the answer asks for (decision 113).
+    const fight = scene.combat && !scene.combat.over ? null : this.fightIn(r, scene);
+    if (fight) return this.openFight(r, input, fight, scene, beats, lines, hints);
     // A wait of more than half a day is the player's to confirm first, and the game asks for nothing. An
     // answer is never questioned again: then the time passes as the narrator tells it.
     if (r.kind === 'rest' && Math.round(r.minutes) > WAIT.long) {
@@ -1580,25 +1663,18 @@ export class Session {
       const can = canUseAbility(p.sheet, known.id, mode);
       const ability = this.powerName(known);
       if (can.ok) {
-        // Turned on someone who can fight, a power that does damage starts the fight and is the first thing done in it.
-        const opens = known.combat?.type === 'damage' ? this.foesFor(scene, r.targets) : null;
-        const struck = opens ? this.strikeFirst(scene, opens.foes, () => ({ type: 'ability', ability: known.id, target: opens.struck.id }), beats, lines, hints) : false;
-        // Taken; or turned on someone far beyond them, and told as hopeless with nothing spent.
-        if (struck) return null;
-        // (A fight that began with the character brought down before they could act: the power was never used.)
-        if (!scene.combat) {
-          p.sheet.energy -= can.cost;
-          // Mending oneself is real outside a fight too. Mending someone else is the narrator's to tell: their hit points are not kept between fights.
-          const healed = known.combat?.type === 'heal' && r.targets.length === 0 ? this.mend(known.combat.value) : null;
-          lines.push(known.own
-            // A move is the player's own words: the narrator is given them with the reach they may have, never as a result.
-            ? `move: ${p.name} uses ${known.name}, a move of their own power that they have made their own: "${known.text || known.name}". Its reach is ${known.tier} of 4 (${REACH[known.tier] ?? REACH[1]}): it does that, within that reach and no further. If a check follows, the check decides whatever was uncertain.`
-            : `ability: ${p.name} uses ${known.name} (${known.text}) It works as described.`);
-          if (healed !== null) lines.push(`${p.name} is mended by it.`);
-          beats.push({ type: 'notes', notes: [{ kind: 'info', text: healed !== null
-            ? tl(this.lang, '{ability} · {cost} energy · {n} hit points back', { ability, cost: can.cost, n: healed })
-            : tl(this.lang, '{ability} · {cost} energy', { ability, cost: can.cost }) }] });
-        }
+        // (Turned on someone who can fight, a power that acts on them there has already begun the fight: fightIn.)
+        p.sheet.energy -= can.cost;
+        // Mending oneself is real outside a fight too. Mending someone else is the narrator's to tell: their hit points are not kept between fights.
+        const healed = known.combat?.type === 'heal' && r.targets.length === 0 ? this.mend(known.combat.value) : null;
+        lines.push(known.own
+          // A move is the player's own words: the narrator is given them with the reach they may have, never as a result.
+          ? `move: ${p.name} uses ${known.name}, a move of their own power that they have made their own: "${known.text || known.name}". Its reach is ${known.tier} of 4 (${REACH[known.tier] ?? REACH[1]}): it does that, within that reach and no further. If a check follows, the check decides whatever was uncertain.`
+          : `ability: ${p.name} uses ${known.name} (${known.text}) It works as described.`);
+        if (healed !== null) lines.push(`${p.name} is mended by it.`);
+        beats.push({ type: 'notes', notes: [{ kind: 'info', text: healed !== null
+          ? tl(this.lang, '{ability} · {cost} energy · {n} hit points back', { ability, cost: can.cost, n: healed })
+          : tl(this.lang, '{ability} · {cost} energy', { ability, cost: can.cost }) }] });
       } else if (can.reason === 'not_learned' && mode === 'focus') {
         // Not learned, but within reach: an attempt. Harder, dearer, and the energy is spent either way.
         const attempt = canAttempt(p.sheet, known.id);
@@ -1647,15 +1723,7 @@ export class Session {
       const gift = mode === 'gift' ? power?.gift : undefined;
       const can = canImprovise(p.sheet, path, tier, mode, power?.id);
       if (!can.ok) { this.notice = this.cannotImprovise(can.reason, path); return 'answered'; }
-      // A damaging effect turned on someone who can fight starts the fight, and is the first thing done in it.
-      const opens = kind === 'damage' ? this.foesFor(scene, r.targets) : null;
-      const struck = opens ? this.strikeFirst(scene, opens.foes, () => {
-        const made = this.inventedAction(r, input.text, scene.combat!, scene.combat!.fighters[opens.struck.id], scene, beats);
-        return made === 'plain' ? null : made;
-      }, beats, lines, hints) : false;
-      // Taken; or turned on someone far beyond them, and told as hopeless with nothing spent and nothing rolled.
-      if (struck) return null;
-      if (scene.combat) return this.notice ? 'answered' : null;
+      // (Turned on someone who can fight, an effect that acts on them there has already begun the fight: fightIn.)
       p.sheet.energy -= can.cost;
       lines.push(gift
         ? `improvised: ${p.name} uses their own power (${gift.name}) in a way that is new to them, as the player described. Its reach is ${tier} of 4 (${REACH[tier]}): keep it within that. The check below says whether it works.`
@@ -1810,22 +1878,7 @@ export class Session {
       }
       hints.held = held;
     }
-    if (r.kind === 'fight') {
-      // Whoever was attacked, plus everyone hostile who is here and able to fight: nobody stands by while a friend is hit.
-      const here = scene.cast.map((id) => this.person(id)).filter((x): x is Person => !!x && !x.inParty && !!x.fight?.fights);
-      const named = new Set(r.targets);
-      const foes = here.filter((x) => named.has(x.id) || /hostile/i.test(x.attitude));
-      if (foes.length) {
-        // A fight the protagonist cannot win against a higher power scale is not fought: the attempt is told as hopeless, and nobody is hurt.
-        if (this.startFight(scene, foes.map((f) => f.id)) === 'beyond') this.refuseBeyond(foes.map((f) => f.id), lines);
-        const c = scene.combat;
-        if (c && c.awaiting === 'action') {
-          const target = Object.values(c.fighters).find((f) => f.side === 'foe' && isUp(f));
-          if (target) this.fightRound({ type: 'combat', action: { type: 'attack', target: target.id } }, scene, beats, lines, hints);
-          return null;
-        }
-      }
-    }
+    // (A strike at someone who can fight has already begun the fight: fightIn. One at someone who cannot is told.)
     if (r.kind === 'rest') {
       const minutes = Math.max(10, Math.min(600, Math.round(r.minutes) || 60));
       this.pass(minutes);
@@ -2623,10 +2676,12 @@ export class Session {
   }
 
   /**
-   * Start a fight, tuned to the table style. Returns 'none' when nobody here can fight, and 'beyond' when the protagonist's
-   * side cannot win because the other is of a higher power scale (decision 112): that fight is not fought.
+   * Start a fight, tuned to the table style. Returns 'none' when nobody here can fight. Every fight is fought by the
+   * rules, a higher power scale's included (decision 113, in place of decision 112's floor): one the protagonist's side
+   * cannot win is marked hopeless, and the protagonist acts first in it, so that they may still fight, get away or yield
+   * before the first blow lands. `opening`: the one the protagonist strikes unseen, before anyone rolls for the order.
    */
-  private startFight(scene: Scene, foeIds: string[]): 'started' | 'none' | 'beyond' {
+  private startFight(scene: Scene, foeIds: string[], opts: { bout?: boolean; aim?: FightAim | null; opening?: string } = {}): 'started' | 'none' {
     const story = this.story;
     // The protagonist as they stand now: the same fighter STANDING is worked out from, at full health.
     const hero: NewCombatant = heroFighter(story);
@@ -2655,27 +2710,23 @@ export class Session {
       odds = winChance([hero, ...allies, ...foes], probe, 160);
     }
     // Thinning cannot bridge a power scale: a fight lost before it begins because the other side is of a higher scale is
-    // not fought (decision 112). The caller says so: the player is told, or the narrator lets the protagonist off. It is
-    // judged with the protagonist at full health, so that being hurt never lets them off a fight a healthy one would face.
-    if (odds < SCALE_FLOOR && foes.some((f) => (f.scale ?? 0) > (hero.scale ?? 0))
-      && winChance([heroFighter(story, true), ...allies, ...foes], { state: (probe.state ^ 0x85ebca6b) >>> 0 }, 240) < SCALE_FLOOR) return 'beyond';
-    const { combat, events } = startCombat([hero, ...allies, ...foes].map(makeCombatant), this.rng);
+    // hopeless. It is fought all the same (decision 113), with the protagonist acting first and told so. It is judged with
+    // the protagonist at full health, as decision 112 judged it, so that being hurt never makes a fight hopeless.
+    const hopeless = odds < SCALE_FLOOR && foes.some((f) => (f.scale ?? 0) > (hero.scale ?? 0))
+      && winChance([heroFighter(story, true), ...allies, ...foes], { state: (probe.state ^ 0x85ebca6b) >>> 0 }, 240) < SCALE_FLOOR;
+    const { combat, events } = startCombat([hero, ...allies, ...foes].map(makeCombatant), this.rng, {
+      ...(hopeless ? { first: YOU } : {}),
+      ...(opts.opening && foes.some((f) => f.id === opts.opening) ? { opening: { by: YOU, target: opts.opening } } : {}),
+    });
+    // What the protagonist's side fights for: as the player said, or down and not dead. Fighting to kill is no bout.
+    combat.aim = opts.aim ?? 'spare';
+    if (opts.bout && combat.aim !== 'kill') combat.bout = true;
+    if (hopeless) combat.hopeless = true;
     scene.combat = combat;
     scene.fightLead = events;
     scene.odds = odds;
     scene.stats.inDanger = true;
     return 'started';
-  }
-
-  /**
-   * A fight the protagonist started and cannot win, because the other side is of a higher power scale, is not fought
-   * (decision 112): the narrator tells the attempt as hopeless, nobody is hurt, and the player is told why.
-   */
-  private refuseBeyond(foeIds: string[], lines: string[]): void {
-    const name = this.story.protagonist.name;
-    const who = this.beyond(foeIds);
-    lines.push(`fight: none. Far beyond ${name} in power (a higher scale): ${who}. No blow of ${name}'s would tell: tell the attempt as hopeless, with nobody hurt.`);
-    this.notice = tl(this.lang, 'Far beyond you in power: {names}. This fight cannot be won: find another way.', { names: who });
   }
 
   /**
@@ -2688,42 +2739,10 @@ export class Session {
     return stepOf(this.story.protagonist) - stepOf(opposed);
   }
 
-  /**
-   * An attack the narrator began by someone far beyond the protagonist in power (decision 112; the owner's choice of
-   * 2026-11-30). No fight is fought, since it could not be won, but a higher scale does not leave them untouched either:
-   * one blow lands and they get away, hurt as by a serious hazard, on the story's own dice: three dice, with no Armor
-   * against such a blow, halved under the Story style, never the last hit point. A ward turns the blow aside, or halves it,
-   * as in a fight, unless one of the attackers practises its way through. The narrator tells it at the next turn.
-   */
-  private struckFromBeyond(foeIds: string[], notes: Note[]): void {
-    const story = this.story;
-    const p = story.protagonist;
-    const l = this.lang;
-    const who = this.beyond(foeIds);
-    const { raw } = hazardDamage('serious', { outcome: story.settings.style === 'story' ? 'cost' : 'fail', attribute: 'resistance' }, p.sheet, this.rng);
-    const ward = heroWard(story);
-    const through = !!ward?.through && foeIds.some((id) => this.person(id)?.trains === ward.through);
-    const landed = ward && !through ? (ward.through ? 0 : Math.floor(raw / 2)) : raw;
-    const dealt = Math.max(0, Math.min(landed, p.sheet.hp - 1));
-    p.sheet = { ...p.sheet, hp: p.sheet.hp - dealt };
-    const hp = p.sheet.hp;
-    const max = maxHp(p.sheet);
-    const struck = `no fight: far beyond ${p.name} in power (a higher scale): ${who}. One blow lands, and ${p.name} gets away.`;
-    if (landed === 0) {
-      story.tellNext = [...(story.tellNext ?? []), `${struck} hurt: none. ${p.name}'s ward turns the blow aside. Tell the blow and the escape.`];
-      notes.push({ kind: 'info', text: tl(l, 'Far beyond you in power: {names}. No fight: one blow lands, your ward turns it aside, and you get away.', { names: who }) });
-      return;
-    }
-    const how = dealt < landed && hp <= 1 ? 'is left barely standing' : dealt * 2 >= max ? 'takes a bad wound' : dealt * 4 >= max ? 'takes a wound' : 'takes a light wound';
-    story.tellNext = [...(story.tellNext ?? []), `${struck} hurt: ${p.name} ${how} (hit points ${hp}/${max}). Tell the blow and the escape.`];
-    notes.push({ kind: 'info', tone: 'warn', text: dealt > 0
-      ? tln(l, dealt, 'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit point.', 'Far beyond you in power: {names}. No fight: one blow lands and you get away, −{n} hit points.', { names: who })
-      : tl(l, 'Far beyond you in power: {names}. No fight: one blow lands and you get away, at the end of your strength: rest before anything like this again.', { names: who }) });
-  }
-
-  /** Who is far beyond the protagonist, in words, for a fight not fought (decision 112). */
-  private beyond(foeIds: string[]): string {
-    return listOf(foeIds.map((id) => this.person(id)).filter((x): x is Person => !!x).filter((x) => stepOf(x) > stepOf(this.story.protagonist)).map((x) => x.name), this.lang);
+  /** Who in a fight is far beyond the protagonist in power, in words: those of a higher scale (decision 112). */
+  private beyond(c: Combat, lang: Lang = this.lang): string {
+    const mine = stepOf(this.story.protagonist);
+    return listOf(Object.values(c.fighters).filter((f) => f.side === 'foe' && (f.scale ?? 0) > mine).map((f) => this.person(f.id)?.name ?? f.name), lang);
   }
 
   /** The player's action when a fight button chose it: shown as what they did, and read by the narrator as what they said. In the story's language. */
@@ -2742,6 +2761,7 @@ export class Session {
       case 'effect': return tl(l, 'I try something of my own.');
       case 'item': return tl(l, 'I use {item}.', { item: action.item });
       case 'flee': return tl(l, 'I try to get away.');
+      case 'yield': return tl(l, 'I yield.');
     }
   }
 
@@ -2752,7 +2772,7 @@ export class Session {
   private fightActionFrom(r: RefereeOut, text: string, scene: Scene, beats: Beat[]): CombatAction | null {
     const c = this.combat!;
     const foes = Object.values(c.fighters).filter((f) => f.side === 'foe' && isUp(f));
-    const named = r.targets.map((id) => c.fighters[id]).find((f) => f && f.side === 'foe' && isUp(f));
+    const named = [...r.targets, ...((r as { fight?: RefereeOut['fight'] }).fight?.with ?? [])].map((id) => c.fighters[id]).find((f) => f && f.side === 'foe' && isUp(f));
     const target = named ?? foes[0];
     if (r.kind === 'ability' && r.ability && this.heroPower(r.ability)?.combat) return { type: 'ability', ability: r.ability, target: target?.id };
     // An effect of the player's own: it does what its reach does in a fight, for energy and a test.
@@ -2760,9 +2780,14 @@ export class Session {
       const made = this.inventedAction(r, text, c, target, scene, beats);
       if (made !== 'plain') return made;
     }
-    if (/\b(flee|run|escape|get away|retreat)\b/i.test(text) || r.kind === 'move') return { type: 'flee' };
-    if (r.kind === 'fight' && target) return { type: 'attack', target: target.id };
-    if (/\b(attack|strike|stab|cut|hit|shoot)\b/i.test(text) && target) return { type: 'attack', target: target.id };
+    // Giving up, in words (decision 113), unless the words refuse to.
+    if (YIELDING.test(text) && !REFUSING.test(text)) return { type: 'yield' };
+    // A blow, however the referee filed it ("I run at him" is one); then getting away.
+    if ((r.kind === 'fight' || (r as { fight?: RefereeOut['fight'] }).fight?.strikes) && target) return { type: 'attack', target: target.id };
+    if (r.kind === 'move') return { type: 'flee' };
+    // Words said to someone are not what the character does: "Mira, run for the Watch!" is no flight.
+    if (r.kind !== 'talk' && FLEEING.test(text)) return { type: 'flee' };
+    if (r.kind !== 'talk' && STRIKING.test(text) && target) return { type: 'attack', target: target.id };
     return { type: 'defend' };
   }
 
@@ -2771,7 +2796,7 @@ export class Session {
    * Returns false when the rules refused the action: nothing happened, the player has been told why
    * (`notice`), and there is no round to narrate.
    */
-  private fightRound(sp: Extract<Special, { type: 'combat' | 'down' }>, scene: Scene, beats: Beat[], lines: string[], hints: MockHints): boolean {
+  private fightRound(sp: Extract<Special, { type: 'combat' | 'down' }> | { type: 'open' }, scene: Scene, beats: Beat[], lines: string[], hints: MockHints): boolean {
     const story = this.story;
     const p = story.protagonist;
     const c = scene.combat;
@@ -2780,6 +2805,9 @@ export class Session {
     let events: CombatEvent[] = lead ?? [];
     scene.fightLead = undefined;
     const fightNotes: Note[] = [];
+    // What holds a power is the engine's to take or leave: nobody takes it in the telling.
+    const kept = p.items.filter((i) => i.kind === 'relic').map((i) => i.name);
+    const keeps = kept.length ? ` They still have ${kept.join(' and ')}: whatever else is taken, that is not.` : '';
     try {
       if (sp.type === 'combat') {
         const a = sp.action;
@@ -2788,17 +2816,17 @@ export class Session {
           if (item && item.qty > 0) { item.qty -= 1; if (item.qty === 0) p.items = p.items.filter((i) => i !== item); }
         }
         events = [...events, ...act(c, a, this.rng)];
-      } else {
+      } else if (sp.type === 'down') {
         if (sp.choice === 'destiny') p.destiny -= 1;
         const softenAvailable = story.softenUsed !== story.chapter.n;
         const out = resolveDown(c, sp.choice, { resistance: p.sheet.resistance, style: story.settings.style, softenAvailable }, this.rng);
         if (out.softened) story.softenUsed = story.chapter.n;
         events = [...events, ...out.events];
         if (out.outcome === 'back_up') { lines.push(`${p.name} spends a destiny point and gets back up, hurt but standing.`); fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Destiny point spent: back up with 5 hit points'), tone: 'good' }); }
-        if (out.outcome === 'defeated') {
-          // What holds a power is the engine's to take or leave: nobody takes it in the telling.
-          const kept = p.items.filter((i) => i.kind === 'relic').map((i) => i.name);
-          lines.push(`${p.name} is defeated but alive${out.softened ? ' (the death test failed and was softened, as the Adventure style allows once per chapter)' : ''}: they come to later, captured, robbed or left for dead.${kept.length ? ` They still have ${kept.join(' and ')}: whatever else is taken, that is not.` : ''} Tell how it ends here; the next scene picks up afterwards.`);
+        // A bout lost is only lost (decision 113): nobody takes the protagonist captive or robs them.
+        if (out.outcome === 'defeated' && c.bout) lines.push(`${p.name} is brought down and loses the bout: beaten, and nothing worse. Nobody takes them captive or robs them. Tell how it ends here.`);
+        else if (out.outcome === 'defeated') {
+          lines.push(`${p.name} is defeated but alive${out.softened ? ' (the death test failed and was softened, as the Adventure style allows once per chapter)' : ''}: they come to later, captured, robbed or left for dead.${keeps} Tell how it ends here; the next scene picks up afterwards.`);
         }
         if (out.outcome === 'dead') { lines.push(`${p.name} dies here. Tell the end of the story with dignity.`); story.over = 'dead'; }
         if (out.die !== null) fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Death test: rolled {die} against Resistance {resistance}', { die: out.die, resistance: p.sheet.resistance }), tone: out.outcome === 'dead' ? 'bad' : 'plain' });
@@ -2812,33 +2840,63 @@ export class Session {
     }
 
     const told: string[] = [];
+    // Said once when the fight is first told, and again when it changes (decision 113): how far beyond the protagonist the
+    // other side is, and what the protagonist's side fights for, which is what going down means for those they bring down.
+    if (c.hopeless && events.some((e) => e.type === 'initiative')) told.push(`Far beyond ${p.name} in power: ${this.beyond(c, 'en')}. ${p.name} cannot win this by force, so ${p.name} acts first: they may fight, get away or yield.`);
+    const aim = c.bout ? 'bout' : c.aim ?? 'spare';
+    if (c.aimTold !== aim) {
+      told.push(aim === 'bout' ? 'This is a bout, fought by agreement: it ends when one side yields or goes down, and nobody dies in it.'
+        : aim === 'kill' ? `${c.aimTold === 'bout' ? `${p.name} breaks the bout and fights to kill; the other side fights in earnest now too.` : `${p.name} fights to kill.`} Whoever ${p.name}'s side brings down is dead.`
+          : `${p.name} fights to bring them down, not to kill: whoever ${p.name}'s side brings down is knocked out or gives up, alive.`);
+      c.aimTold = aim;
+    }
     for (const ev of events) this.tellFight(ev, c, beats, fightNotes, told);
     const hero = c.fighters[YOU];
     if (hero) { p.sheet.hp = Math.max(0, hero.hp); p.sheet.energy = hero.energy ?? p.sheet.energy; }
 
     if (c.over) {
       const foes = Object.values(c.fighters).filter((f) => f.side === 'foe');
+      // Whoever the protagonist's side brought down, however the fight ended (decision 113): dead when it fought to kill;
+      // otherwise knocked out or given up, alive, still here, and out of any fight for the rest of the scene.
+      const killing = aim === 'kill';
+      const down = foes.filter((f) => !f.fled && f.hp <= 0);
+      // What they carried that holds a power is dropped where the fight was, free to take; a power they took from the
+      // protagonist comes back. For everyone the protagonist's side beat, and for anyone it killed.
+      const spoils = (f: Combatant, person: Person) => {
+        for (const r of dropRelics(story, person.id, scene.placeId)) told.push(`${f.name} drops ${r.name} (an ITEM OF POWER: ${r.text}); it lies here now, free for ${p.name} to take.`);
+        for (const l of returnPowers(story, person.id)) {
+          told.push(`${l.power.name}, the power ${f.name} took from ${p.name}, comes back to ${p.name}: it is theirs again.`);
+          fightNotes.push({ kind: 'fight', text: tl(this.lang, '{power} is yours again.', { power: l.power.name }), tone: 'good' });
+          this.tellPower(`${p.name}'s ${l.power.name} came back to them in this scene.`, l.nature ? OWN_POWER : l.art!.id);
+        }
+      };
+      for (const f of foes) {
+        const person = this.person(f.id);
+        if (person && (c.over === 'won' || (killing && down.includes(f)))) spoils(f, person);
+      }
+      const killed = down.filter((f) => killing && this.person(f.id));
+      const spared = down.filter((f) => !killing && this.person(f.id));
+      for (const f of killed) sendAway(story, this.person(f.id)!, 'dead', tl(this.lang, 'killed in a fight with you'));
+      if (spared.length) scene.beaten = [...new Set([...(scene.beaten ?? []), ...spared.map((f) => f.id)])];
+      if (killed.length) this.record(scene, { text: tl(this.lang, 'You killed {names}.', { names: listOf(killed.map((f) => f.name), this.lang) }), importance: 3, reach: 'local', actors: killed.map((f) => f.id), witnesses: scene.cast.filter((id) => this.person(id)?.inParty) });
+      const fled = foes.filter((f) => f.fled);
       if (c.over === 'won') {
         scene.stats.fightsWon += 1;
-        for (const f of foes) {
-          const person = this.person(f.id);
-          if (!person) continue;
-          // What they carried that holds a power is dropped where the fight was, free to take.
-          for (const r of dropRelics(story, person.id, scene.placeId)) told.push(`${f.name} drops ${r.name} (an ITEM OF POWER: ${r.text}); it lies here now, free for ${p.name} to take.`);
-          // A power they took from the protagonist comes back, beaten or fled.
-          for (const l of returnPowers(story, person.id)) {
-            told.push(`${l.power.name}, the power ${f.name} took from ${p.name}, comes back to ${p.name}: it is theirs again.`);
-            fightNotes.push({ kind: 'fight', text: tl(this.lang, '{power} is yours again.', { power: l.power.name }), tone: 'good' });
-            this.tellPower(`${p.name}'s ${l.power.name} came back to them in this scene.`, l.nature ? OWN_POWER : l.art!.id);
-          }
-          sendAway(story, person, 'left', tl(this.lang, 'beaten in a fight with you'));
-        }
+        // Those who ran from a lost fight are gone from here.
+        for (const f of fled) { const person = this.person(f.id); if (person) sendAway(story, person, 'left', tl(this.lang, 'fled from a fight with you')); }
         const names = foes.length ? listOf(foes.map((f) => f.name), this.lang) : tl(this.lang, 'them');
         this.record(scene, { text: tl(this.lang, 'You fought {names} and won.', { names }), importance: 3, reach: 'local', actors: foes.map((f) => f.id), witnesses: scene.cast.filter((id) => this.person(id)?.inParty) });
-      } else if (c.over === 'lost' && !story.over) {
-        p.sheet.hp = 1;
-        // Beaten by someone whose power steals: they take a power of the protagonist's.
-        const thief = thiefIn(story, c, scene.id);
+      } else if (c.over === 'yielded') {
+        // Giving up is never a death test, in any style (decision 113). In earnest the winners take what they came for.
+        p.sheet.hp = Math.max(1, p.sheet.hp);
+        lines.push(c.bout
+          ? `${p.name} yields: the bout is over and lost, and nothing worse comes of it.`
+          : `${p.name} yields: the fight is over and lost. Those who won take what they came for: they may take ${p.name} captive or rob them, but ${p.name} lives.${keeps}`);
+      }
+      if ((c.over === 'lost' || c.over === 'yielded') && !story.over) {
+        if (c.over === 'lost') p.sheet.hp = 1;
+        // Beaten by someone whose power steals: they take a power of the protagonist's. Not in a bout.
+        const thief = c.bout ? null : thiefIn(story, c, scene.id);
         const taken = thief ? robPower(story, thief) : null;
         if (thief && taken) {
           told.push(taken.erased
@@ -2850,10 +2908,16 @@ export class Session {
           if (taken.thread) fightNotes.push({ kind: 'thread', title: story.threads.find((t) => t.id === taken.thread)!.title, text: tl(this.lang, 'New') });
           this.record(scene, { text: taken.erased ? tl(this.lang, '{name} destroyed your power, {power}.', { name: thief.name, power: taken.power.name }) : tl(this.lang, '{name} took your power, {power}.', { name: thief.name, power: taken.power.name }), importance: 3, reach: 'local', actors: [thief.id], witnesses: scene.cast.filter((id) => this.person(id)?.inParty) });
         }
-        this.pass(120);
+        // Brought down, they come to later. Having given up, they are still standing.
+        if (c.over === 'lost') this.pass(120);
       }
       scene.cast = scene.cast.filter((id) => this.person(id)?.placeId !== 'nowhere');
-      told.push(c.over === 'won' ? 'The fight is over: the opponents are down or gone.' : c.over === 'fled' ? `${p.name} got away; the fight is over.` : 'The fight is over.');
+      const fates = [
+        spared.length ? `Down and alive (knocked out, or giving up), and still here: ${listOf(spared.map((f) => f.name), 'en')}.` : '',
+        killed.length ? `Dead: ${listOf(killed.map((f) => f.name), 'en')}.` : '',
+        fled.length ? `Ran: ${listOf(fled.map((f) => f.name), 'en')}.` : '',
+      ].filter(Boolean).join(' ');
+      told.push(`${c.over === 'fled' ? `${p.name} got away; the fight is over.` : 'The fight is over.'}${fates ? ` ${fates}` : ''}`);
       hints.fightOver = c.over;
     } else if (c.awaiting === 'down') {
       // Remembered: a discipline that is not taught can awaken in this scene or the next.
@@ -2888,7 +2952,9 @@ export class Session {
         const crit = ev.critAttack ? ' with a telling blow' : ev.critDefence ? ', turned aside cleanly' : '';
         const many = (c.fighters[ev.actor]?.countMax ?? 1) > 1;
         const targets = (c.fighters[ev.target]?.countMax ?? 1) > 1;
-        told.push(`${nm(ev.actor)} ${many ? 'attack' : 'attacks'} ${nm(ev.target)}: ${hit ? `${many ? 'hit' : 'hits'}${crit}; ${nm(ev.target)} ${targets ? `are now ${state(ev.target)}` : `is now ${ev.targetCondition.toLowerCase()}`}` : `${many ? 'miss' : 'misses'}${crit}`}.`);
+        // A blow struck unseen comes before anyone moves (decision 113); it lands or misses as any blow does.
+        told.push(`${ev.surprise ? `Unseen, before anyone can move, ${nm(ev.actor)} ${many ? 'strike' : 'strikes'} first: ` : ''}${nm(ev.actor)} ${many ? 'attack' : 'attacks'} ${nm(ev.target)}: ${hit ? `${many ? 'hit' : 'hits'}${crit}; ${nm(ev.target)} ${targets ? `are now ${state(ev.target)}` : `is now ${ev.targetCondition.toLowerCase()}`}` : `${many ? 'miss' : 'misses'}${crit}`}.`);
+        if (ev.surprise) notes.push({ kind: 'fight', text: tl(l, 'Unseen: your first blow comes before anyone moves'), tone: 'good' });
         if (byYou || onYou) {
           beats.push({ type: 'attack', event: ev, attacker: nm(ev.actor), target: nm(ev.target), byYou, onYou });
           story.rolls.push({ n: story.totals.turns + 1, clock: { ...story.clock }, placeId: this.scene.placeId, result: ev, label: byYou ? `attack on ${nm(ev.target)}` : `defence against ${nm(ev.actor)}`, who: nm(ev.actor), byYou });
@@ -2937,6 +3003,8 @@ export class Session {
       case 'skip': told.push(`${nm(ev.actor)} ${plural(ev.actor) ? 'are off balance and lose' : 'is off balance and loses'} the moment.`); notes.push({ kind: 'fight', text: plural(ev.actor) ? tl(l, '{who} lose the action', { who: nm(ev.actor) }) : tl(l, '{who} loses the action', { who: nm(ev.actor) }), tone: 'plain' }); break;
       case 'down': if (ev.who !== YOU) { told.push(`${nm(ev.who)} ${plural(ev.who) ? 'are' : 'is'} down.`); notes.push({ kind: 'fight', text: plural(ev.who) ? tl(l, '{who} are down', { who: nm(ev.who) }) : tl(l, '{who} is down', { who: nm(ev.who) }), tone: c.fighters[ev.who]?.side === 'foe' ? 'good' : 'bad' }); } break;
       case 'initiative': told.push(`Order of action: ${ev.order.map((o) => nm(o.id)).join(', ')}.`); break;
+      // Giving up the fight (decision 113): what it costs is told with the fight's end.
+      case 'yield': told.push(`${nm(ev.actor)} yields.`); notes.push({ kind: 'fight', text: tl(l, 'You yield'), tone: 'bad' }); break;
       case 'round': case 'end': break;
     }
   }
@@ -3685,11 +3753,17 @@ export class Session {
       // it can call up at will would be the strongest pressure of all (decision 106).
       const labelled = Object.entries(scene.visitors ?? {}).some(([id, v]) => v.made && !!this.person(id)?.fight);
       const named = [...f.fight.map((id) => this.person(id)), ...(labelled ? [] : f.attackers.slice(0, 1).map((a) => this.attackerFor(scene, a)))];
-      const foes = named.filter((x, i): x is Person => !!x && named.indexOf(x) === i && !x.inParty && !!x.fight?.fights && scene.cast.includes(x.id));
+      const here = this.fightersHere(scene);
+      const foes = named.filter((x, i): x is Person => !!x && named.indexOf(x) === i && here.includes(x));
       if (foes.length) {
-        // Attacked by someone far beyond them: no fight, but one blow, and the protagonist gets away (struckFromBeyond).
-        if (this.startFight(scene, foes.map((x) => x.id)) === 'beyond') this.struckFromBeyond(foes.map((x) => x.id), notes);
-        else notes.push({ kind: 'fight', text: tl(this.lang, 'A fight begins'), tone: 'bad' });
+        // Fought by the rules whoever it is against (decision 113): someone far beyond the protagonist in power makes it
+        // hopeless, and then the protagonist acts first, warned. A match or sparring is a bout, when the line says so.
+        this.startFight(scene, foes.map((x) => x.id), { bout: f.bout });
+        const c = scene.combat;
+        const l = this.lang;
+        notes.push(c?.hopeless
+          ? { kind: 'fight', text: tl(l, 'Far beyond you in power: {names}. You cannot win this by force, so you act first: fight, get away or yield.', { names: this.beyond(c, l) }), tone: 'bad' }
+          : { kind: 'fight', text: c?.bout ? tl(l, 'A bout begins: until one side yields') : tl(l, 'A fight begins'), tone: 'bad' });
       }
     }
     const moveTo = f.moveTo && routeBetween(story, scene.placeId, f.moveTo) ? f.moveTo : null;
@@ -3702,6 +3776,24 @@ export class Session {
 
 /** The most different things the protagonist can carry. */
 export const ITEMS_MAX = 60;
+
+/** What the protagonist's side fights for, from now on (decision 113). Fighting to kill is no bout: it breaks one. */
+function aimAt(c: Combat, aim: FightAim): void {
+  c.aim = aim;
+  if (aim === 'kill') delete c.bout;
+}
+
+// What typed words do in a fight, when the referee's reading does not settle it (fightActionFrom), in English and in
+// Portuguese. JavaScript's \b does not see accented letters as parts of words, so the Portuguese words are bounded by hand.
+const PT_END = '(?=$|[\\s.,;:!?])';
+/** Giving up the fight (decision 113), said of oneself: "Surrender, Roth!" asks it of someone else. */
+const YIELDING = new RegExp(`\\b(i|we)\\s+(yield|surrender|give up|give in)\\b|(?:^|\\s)(me rendo|rendo-me|nos rendemos|desisto|desistimos|me entrego)${PT_END}`, 'i');
+/** Words that refuse to give up: "I will never yield", "não me rendo". */
+const REFUSING = new RegExp(`\\b(not|never|won't|wont|don't|dont|refuse|no)\\b|(?:^|\\s)(não|nao|nunca|jamais)${PT_END}`, 'i');
+/** Getting away. */
+const FLEEING = new RegExp(`\\b(flee|run|escape|get away|retreat)\\b|(?:^|\\s)(fujo|fugir|escapo|escapar|recuo|recuar)${PT_END}`, 'i');
+/** A blow. */
+const STRIKING = new RegExp(`\\b(attack|strike|stab|cut|hit|shoot|kick|punch|slash|tackle|smash|lunge|thrust|elbow|headbutt|bite|claw)\\b|(?:^|\\s)(ataco|atacar|golpeio|golpear|chuto|chutar|soco|socar|esfaqueio|esfaquear|corto|cortar|atiro|atirar|acerto|acertar)${PT_END}`, 'i');
 
 /** A trade as the referee describes it. */
 type TradeOut = NonNullable<RefereeOut['trade']>;

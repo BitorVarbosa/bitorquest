@@ -10,8 +10,17 @@ import { PRICES, PRICE_WORDS } from '../money';
  * or take someone's power (see `refereeOutFor`).
  */
 const refereeShape = (effects: readonly [string, ...string[]], words: string) => z.object({
+  // Asked first and on every turn (decision 113): whether blows are being struck is a question of its own, so that a
+  // kick read as an "act" with a test still starts the fight, and so does an attack the narrator began without saying so.
+  fight: z.object({
+    with: z.array(z.string()).describe('Ids from PEOPLE HERE: whoever the character strikes, and whoever attacks or squares up to them.'),
+    strikes: z.boolean().describe('True when the character\'s own action is the blow, or a power turned on one of them. False when they are attacked and do something else (talk, dodge, run, give up).'),
+    unseen: z.boolean().describe('True when the character strikes someone who has not seen it coming (from hiding, from behind, while they look away). Give the check for getting close unseen.'),
+    bout: z.boolean().describe('True when both sides fight by agreement until one yields: an arena match, sparring, a duel to first blood.'),
+    aim: z.enum(['spare', 'kill']).nullable().describe('Only when the player says what the character means to do to them: spare (knock out, take alive, make them give up) or kill. Otherwise null.'),
+  }).nullable().describe('Blows struck or about to be: the character strikes, kicks, grabs, throws, shoves, shoots or turns a harmful power on someone here, in earnest, in sport or by surprise; or someone here attacks or squares up to the character now (see JUST BEFORE). Null otherwise: a threat, a glare or an argument is not a fight.'),
   kind: z.enum(['talk', 'act', 'move', 'fight', 'ability', 'learn', 'invite', 'part', 'rest', 'trade', 'impossible', 'question', 'unclear'])
-    .describe('invite: asking someone present to travel with the character from now on. part: telling a companion to stay behind or go their own way. talk: speaking with someone. act: doing something. move: going to another place. fight: attacking someone. ability: using a named ability. rest: resting or waiting. trade: buying, selling, paying, giving money or a thing carried, or changing money. impossible: the character cannot do this at all. question: the text is addressed to the narrator or the game, not to anyone in the story. unclear: the text could mean two different things and guessing wrong would matter.'),
+    .describe('invite: asking someone present to travel with the character from now on. part: telling a companion to stay behind or go their own way. talk: speaking with someone. act: doing something. move: going to another place. fight: striking at someone, by hand, weapon or shot. ability: using a named ability. rest: resting or waiting. trade: buying, selling, paying, giving money or a thing carried, or changing money. impossible: the character cannot do this at all. question: the text is addressed to the narrator or the game, not to anyone in the story. unclear: the text could mean two different things and guessing wrong would matter.'),
   check: z.object({
     attribute: z.enum(ATTRIBUTES),
     skill: z.enum(SKILLS).nullable().describe('The skill that applies, whether or not the character has it; null when none does.'),
@@ -19,7 +28,7 @@ const refereeShape = (effects: readonly [string, ...string[]], words: string) =>
     label: z.string().describe('Three to six words for the roll log, such as "bluff past Captain Roth".'),
     opposed_by: z.string().nullable().describe('Id of the person resisting, or null.'),
     hazard: z.enum(['minor', 'serious']).nullable().describe('Only when failing would hurt the body by itself because a height, fire, poison, deep water or a trap is there: minor (a fall of a few metres, a burn, a trap\'s blade, icy water) or serious (a long fall, a burning building, a strong poison). Null for an ordinary climb, run, jump or swim where nothing could hurt, and whenever anyone or any creature attacks: that is a fight.'),
-  }).nullable().describe('A test only when the outcome is uncertain AND failure would be interesting. Ordinary talk and safe actions need none.'),
+  }).nullable().describe('A test only when the outcome is uncertain AND failure would be interesting. Ordinary talk and safe actions need none. Never for a blow itself: the engine rolls those.'),
   targets: z.array(z.string()).describe('Ids of the people spoken to or acted on, from the list given.'),
   mentions: z.array(z.string()).describe('Names of people, places or things mentioned that are NOT in the lists given.'),
   recall: z.array(z.string()).describe('Keywords to search memory with, when the player reaches back to something earlier. Otherwise empty.'),

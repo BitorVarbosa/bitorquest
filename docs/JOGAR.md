@@ -180,12 +180,26 @@ valem, digam o que disserem estes campos.
   dado de seis faces contra o atributo adequado, um ponto mais fácil com a perícia certa, mais
   difícil para uma tarefa difícil. Um 6 sempre falha.
 - **Pontos de vida e energia.** A energia paga as técnicas. O descanso recupera os dois.
-- **As lutas** são jogadas rodada a rodada: atacar, defender, usar uma técnica ou um item, ou fugir.
-  Os oponentes são descritos pelo quanto parecem feridos, nunca por um número. Com 0 pontos de vida
-  você escolhe: gastar um ponto de destino para se levantar, ou aceitar o que o estilo de mesa
-  decidir. Ninguém fere você pela força fora de uma luta: quem não sabe lutar nunca fere, e qualquer
-  outro que ataque você começa uma luta, que as regras decidem. O narrador sabe como você se sai
-  contra lutadores fracos, capazes e perigosos.
+- **As lutas** são jogadas rodada a rodada: atacar, defender, usar uma técnica ou um item, fugir ou
+  se render. Os oponentes são descritos pelo quanto parecem feridos, nunca por um número. Com 0
+  pontos de vida você escolhe: gastar um ponto de destino para se levantar, ou aceitar o que o estilo
+  de mesa decidir. Ninguém fere você pela força fora de uma luta: quem não sabe lutar nunca fere, e
+  qualquer outro que ataque você começa uma luta, que as regras decidem. O narrador sabe como você se
+  sai contra lutadores fracos, capazes e perigosos.
+  - **Todo golpe é uma luta.** Um chute, um empurrão, uma agarrada, um tiro, um poder que fere ou
+    atrapalha alguém, um treino ou uma emboscada: a luta começa, com a ordem de ação rolada, e o que
+    você digitou é o seu primeiro movimento nela. Se a história mostra alguém se preparando para
+    lutar com você, a luta começa na sua próxima ação, seja ela qual for.
+  - **Para que você luta** fica no painel da luta: *Sem matar* (o padrão) ou *Até a morte*. Quem você
+    derruba fica desacordado ou se rende, vivo, e fica onde caiu, fora da luta; ou morre. Dá para
+    trocar a qualquer momento, ou dizer ("quero ela viva").
+  - **Render-se** encerra a luta, perdida, na hora: nunca um teste de morte, em nenhum estilo. Quem
+    venceu leva o que veio buscar.
+  - **Uma disputa** (uma luta de arena, um treino, um duelo até o primeiro sangue) vai até um dos lados
+    se render: ninguém morre nela, e se você cai, perde a disputa, nada pior. Lutar para matar a rompe.
+  - **Escondido**, o seu primeiro golpe acerta antes que alguém se mexa, se você chegar perto sem ser
+    visto; é um golpe como outro qualquer, e a defesa é rolada como sempre. Visto antes, a luta começa
+    como qualquer outra.
 - **Perigos.** Um teste contra algo que pode ferir você por si só, uma queda, fogo, uma armadilha ou
   veneno, custa pontos de vida quando dá errado: um dado, ou três para algo grave, menos a sua
   Armadura quando você se esquivava ou forçava passagem, metade no estilo História. Um perigo nunca
@@ -223,10 +237,10 @@ valem, digam o que disserem estes campos.
 - **Escalas de poder**, num mundo de deuses, kaijus, mechas ou de um sobre-humano entre pessoas
   comuns: Pequena, Comum, Sobre-humana, Titânica e Divina, cada uma dez vezes a anterior. Contra alguém
   uma escala abaixo, os seus golpes fazem dez vezes o dano e os dele fazem a você um décimo, e uma
-  escala mais alta sempre faz algum dano passar. Uma luta que você não pode vencer contra alguém de
-  escala mais alta não acontece: se você a começa, o jogo pede outro caminho; se a pessoa começa, você
-  escapa depois de um golpe, ferido como por um perigo grave: três dados, metade no estilo
-  História, nunca o seu último ponto de vida. Uma disputa de força ou de resistência contra alguém de outra escala não
+  escala mais alta sempre faz algum dano passar. Uma luta contra alguém de escala mais alta é lutada
+  como qualquer outra, e pode acabar muito mal: quando você não pode vencê-la, o jogo avisa e você age
+  primeiro, livre para lutar, fugir ou se render antes do primeiro golpe. Uma disputa de força ou de
+  resistência que não é um golpe (segurar uma porta, queda de braço) contra alguém de outra escala não
   precisa de dado: a escala mais alta vence, e o seu estilo de mesa abranda uma derrota como abranda
   qualquer teste que nenhum dado salvaria. Você escolhe a escala do seu herói na tela do personagem,
   sem custo, até o que o mundo permite, e a tela Personagem a mostra. Um mundo construído para isso já

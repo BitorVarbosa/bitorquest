@@ -1,11 +1,12 @@
 // Decision 112: power scales (the source's Escalas de Poder in our own names) and wards. Across scales a blow does
-// ten times or a tenth for each scale between, a higher scale always lands something, a fight lost to a higher scale
-// is not fought, and a contest of force against another scale needs no roll. A ward stops or halves ordinary blows,
-// unless the attacker practises its way through; powers get through; a seal suspends it.
+// ten times or a tenth for each scale between, a higher scale always lands something, and a contest of force against
+// another scale needs no roll. A ward stops or halves ordinary blows, unless the attacker practises its way through;
+// powers get through; a seal suspends it. Decision 113 replaced the floor: a fight lost before it begins to a higher
+// scale is fought all the same, by the rules, hopeless, with the hero warned and acting first.
 import { describe, expect, it } from 'vitest';
 import { builtHarness, demoTemplate, harness } from './helpers';
 import { worldFromFile, worldToFile } from '../src/game/worldFile';
-import { act, cleanGift, hasPowers, makeCombatant, makeRng, maxHp, resolveAttack, scaledDamage, startCombat, winChance, type Gift, type NewCombatant } from '../src/engine';
+import { act, cleanGift, fixedDice, hasPowers, makeCombatant, makeRng, maxHp, resolveAttack, scaledDamage, startCombat, winChance, type Gift, type NewCombatant } from '../src/engine';
 import type { LlmRequest } from '../src/game/llm/transport';
 import { standingLine, standingWords } from '../src/game/standing';
 import { fightsLine, personCard, powerLine, protagonistCard } from '../src/game/cards';
@@ -147,28 +148,63 @@ describe('scales in a story', () => {
     expect(protagonistCard(story)).toContain('Scale: Godlike.');
   });
 
-  it('refuse a fight the hero cannot win against a higher scale, and decide a contest of force without a roll', async () => {
+  /** A story whose Godlike Roth, a dangerous fighter, is here; the hero ordinary. */
+  const godHere = () => {
     const h = harness();
     const s = h.session;
-    const story = s.story;
-    story.world.rules.scales = { highest: 'godlike', hero: 'ordinary' };
-    const roth = story.world.people.roth!;
+    s.story.world.rules.scales = { highest: 'godlike', hero: 'ordinary' };
+    const roth = s.story.world.people.roth!;
     roth.scale = 'godlike';
     roth.fight = fightStats('dangerous');
     roth.placeId = s.scene.placeId;
     if (!s.scene.cast.includes('roth')) s.scene.cast.push('roth');
+    return h;
+  };
+
+  it('fight one the hero cannot win against a higher scale by the rules: hopeless, the hero warned and acting first (decision 113)', async () => {
+    const h = godHere();
+    const s = h.session;
+    // Quicker than the hero: on these dice he would act first, were the fight not hopeless.
+    s.story.world.people.roth!.fight!.skill = 6;
+    s.story.rng = fixedDice(1);
     h.referee.push({ ...REF, kind: 'fight', targets: ['roth'] });
     await s.submit('I attack Roth.');
+    expect(s.notice).toBeNull();
+    expect(s.scene.combat).toMatchObject({ hopeless: true });
+    // The hero's blow came first, whatever the order of action rolled.
+    const blows = s.lastTurn!.beats.filter((b) => b.type === 'attack') as { byYou: boolean }[];
+    expect(blows[0]?.byYou).toBe(true);
+    expect(s.scene.combat!.order[0]).toBe('you');
+    expect(notesOf(h)).toContainEqual(expect.stringMatching(/^Far beyond you in power: (Captain )?Roth\. You cannot win this by force, so you act first: fight, get away or yield\.$/));
+    expect(s.lastTurn!.engineNote).toMatch(/Far beyond .* in power: (Captain )?Roth\. .* cannot win this by force, so .* acts first/);
+    expect(s.lastTurn!.engineNote).not.toContain('fight: none');
+  });
+
+  it('decide a contest of force that is not a blow without a roll', async () => {
+    const h = godHere();
+    const s = h.session;
+    const rolls = s.story.rolls.length;
+    h.referee.push({ ...REF, kind: 'act', check: { attribute: 'strength', skill: null, difficulty: 'medium', label: 'hold the door against Roth', opposed_by: 'roth' } });
+    await s.submit('I hold the door shut against Roth.');
     expect(s.scene.combat ?? null).toBeNull();
-    expect(s.notice).toMatch(/^Far beyond you in power: (Captain )?Roth./);
-    expect(s.lastTurn!.engineNote).toContain('fight: none. Far beyond');
-    const rolls = story.rolls.length;
-    h.referee.push({ ...REF, kind: 'act', check: { attribute: 'strength', skill: null, difficulty: 'medium', label: 'wrestle Roth', opposed_by: 'roth' } });
-    await s.submit('I wrestle Roth to the ground.');
     const check = s.lastTurn!.beats.find((b) => b.type === 'check') as { result: { die: number | null; outcome: string } } | undefined;
     expect(check?.result).toMatchObject({ die: null, passed: false, outcome: 'forward', scaled: -3 });
     expect(s.lastTurn!.engineNote).toMatch(/No roll: (Captain )?Roth is of a higher power scale./);
-    expect(story.rolls.length).toBe(rolls + 1);
+    expect(s.story.rolls.length).toBe(rolls + 1);
+  });
+
+  it('never decide a blow as a contest of force: a kick the referee filed as a test is a fight all the same (decision 113)', async () => {
+    const h = godHere();
+    const s = h.session;
+    const rolls = s.story.rolls.length;
+    h.referee.push({ ...REF, fight: { with: ['roth'], strikes: true, unseen: false, bout: false, aim: null }, kind: 'act', targets: ['roth'],
+      check: { attribute: 'strength', skill: 'Athletics', difficulty: 'medium', label: "kick Roth's legs", opposed_by: 'roth', hazard: null } });
+    await s.submit('Kick his legs.');
+    expect(s.scene.combat).toBeTruthy();
+    expect(s.lastTurn!.beats.some((b) => b.type === 'check')).toBe(false);
+    expect(s.lastTurn!.engineNote).not.toContain('No roll');
+    expect(s.story.rolls.length).toBeGreaterThan(rolls);
+    expect((s.lastTurn!.beats.find((b) => b.type === 'attack') as { byYou: boolean } | undefined)?.byYou).toBe(true);
   });
 });
 
@@ -190,11 +226,12 @@ describe('scales under every table style', () => {
   };
 
   for (const style of ['story', 'adventure', 'brutal'] as const) {
-    it(`under ${style}: thinning cannot bridge a scale, so a fight against a scale above is not fought, and one against a scale below is all but won`, async () => {
+    it(`under ${style}: thinning cannot bridge a scale, so a fight against a scale above is hopeless (fought, the hero first), and one against a scale below is all but won`, async () => {
       const up = setUp(style, 'superhuman', 'able');
       await up.session.submit('I attack Roth.');
-      expect(up.session.scene.combat ?? null).toBeNull();
-      expect(up.session.notice).toMatch(/^Far beyond you in power/);
+      expect(up.session.scene.combat).toMatchObject({ hopeless: true });
+      expect(up.session.scene.odds).toBeLessThan(0.05);
+      expect(up.session.scene.combat!.order[0]).toBe('you');
 
       const down = setUp(style, undefined, 'dangerous', 'superhuman');
       await down.session.submit('I attack Roth.');
@@ -244,29 +281,29 @@ describe('after the review of decisions 110 to 112', () => {
     return h;
   }
 
-  it('a damaging power turned on someone far beyond is not used: the attempt is told as hopeless, with nothing spent', async () => {
+  // Decision 113: such a power opens the fight, hopeless, and is the hero's first action in it, with what it costs.
+  it('a damaging power turned on someone far beyond opens the fight, and is its first blow, paid for in it', async () => {
     const h = await facingTitans();
     const s = h.session;
     const energy = s.story.protagonist.sheet.energy;
     h.referee.push({ ...REF, kind: 'ability', ability: 'g1', targets: ['company_guards'] });
     await s.submit('I Long Punch the guards.');
-    expect(s.scene.combat ?? null).toBeNull();
-    expect(s.notice).toMatch(/^Far beyond you in power: /);
-    expect(s.story.protagonist.sheet.energy).toBe(energy);
-    expect(s.lastTurn!.engineNote).toContain('fight: none. Far beyond');
-    expect(s.lastTurn!.engineNote).not.toMatch(/move: |ability: /);
+    expect(s.notice).toBeNull();
+    expect(s.scene.combat).toMatchObject({ hopeless: true });
+    expect(s.story.protagonist.sheet.energy).toBeLessThan(energy);
+    expect(s.lastTurn!.engineNote).toMatch(/Robin uses Long Punch, a move of their own power/);
+    expect(s.lastTurn!.engineNote).not.toMatch(/\nmove: |\nability: |fight: none/);
   });
 
-  it('so is a new use of a power: nothing spent, nothing rolled, never told as working', async () => {
+  it('so is a new use of a power: it opens the fight, and is tried there', async () => {
     const h = await facingTitans();
     const s = h.session;
-    const energy = s.story.protagonist.sheet.energy;
     const rolls = s.story.rolls.length;
     h.referee.push({ ...REF, kind: 'ability', ability: 'own', improvise: { path: null, tier: 1, effect: 'damage' }, targets: ['company_guards'] });
     await s.submit('I stretch my arm and slam the guards into the wall.');
-    expect(s.story.rolls.length).toBe(rolls);
-    expect(s.story.protagonist.sheet.energy).toBe(energy);
-    expect(s.lastTurn!.engineNote).toContain('fight: none. Far beyond');
+    expect(s.scene.combat).toMatchObject({ hopeless: true });
+    expect(s.story.rolls.length).toBeGreaterThan(rolls);
+    expect(s.lastTurn!.engineNote).toContain('tries ');
     expect(s.lastTurn!.engineNote).not.toContain('improvised:');
   });
 
@@ -417,7 +454,9 @@ describe('scales held to the world', () => {
   });
 });
 
-describe('an attack the narrator begins from far beyond (the owner\'s choice, 2026-11-30)', () => {
+// Decision 113 replaced the owner's choice of 2026-11-30 (one blow lands and the hero gets away): such an attack is a
+// fight like any other, hopeless, with the hero warned and acting first, free to fight, get away or yield.
+describe('an attack the narrator begins from far beyond', () => {
   const reply = (story: string, ...flags: string[]) => `${story}\n===\n${flags.join('\n')}`;
   /** Godlike Roth here, the hero ordinary and hardy (no blow takes their last hit point by chance), under a table style. */
   const facingGod = (style: Story['settings']['style'], hp?: number) => {
@@ -429,7 +468,9 @@ describe('an attack the narrator begins from far beyond (the owner\'s choice, 20
     story.protagonist.sheet = { ...story.protagonist.sheet, resistance: 5, armor: 5 };
     story.protagonist.sheet.hp = hp ?? maxHp(story.protagonist.sheet);
     const roth = story.world.people.roth!;
-    Object.assign(roth, { scale: 'godlike', fight: fightStats('dangerous'), placeId: h.session.scene.placeId, attitude: 'Hostile' });
+    // Quicker than the hero: on these dice he would act first, were the fight not hopeless.
+    Object.assign(roth, { scale: 'godlike', fight: { ...fightStats('dangerous'), skill: 6 }, placeId: h.session.scene.placeId, attitude: 'Hostile' });
+    story.rng = fixedDice(1);
     if (!h.session.scene.cast.includes('roth')) h.session.scene.cast.push('roth');
     h.referee.push({ ...REF, kind: 'talk' });
     h.narrator.push(reply('Roth raises a hand, and the air itself bends toward you.', 'time: 1', 'fight: roth'));
@@ -441,45 +482,29 @@ describe('an attack the narrator begins from far beyond (the owner\'s choice, 20
     return before - h.session.story.protagonist.sheet.hp;
   };
 
-  it('is not fought, but one blow lands, three dice with no Armor against it, halved under Story; the narrator tells it next', async () => {
-    const adventure = facingGod('adventure');
-    const full = await lost(adventure);
-    expect(adventure.session.scene.combat ?? null).toBeNull();
-    expect(full).toBeGreaterThanOrEqual(3);
-    expect(full).toBeLessThanOrEqual(18);
-    expect(adventure.session.story.tellNext?.join(' ')).toMatch(/no fight: far beyond .* One blow lands, and .* gets away\. hurt: .* \(hit points \d+\/\d+\)/);
-    expect(notesOf(adventure)).toContainEqual(expect.stringMatching(/^Far beyond you in power: (Captain )?Roth\. No fight: one blow lands and you get away, −\d+ hit points?\.$/));
-    // The same dice under the Story style: half, rounded up.
-    const gentle = facingGod('story');
-    expect(await lost(gentle)).toBe(Math.ceil(full / 2));
-    // And under Brutal, as under Adventure: in full, never the last hit point.
-    expect(await lost(facingGod('brutal'))).toBe(full);
-  });
+  for (const style of ['story', 'adventure', 'brutal'] as const) {
+    it(`under ${style}: is fought, hopeless, with the hero warned and acting first; no blow lands before they choose`, async () => {
+      const h = facingGod(style);
+      expect(await lost(h)).toBe(0);
+      const c = h.session.combat!;
+      expect(c).toMatchObject({ hopeless: true, awaiting: 'action' });
+      expect(c.order[0]).toBe('you');
+      expect(h.session.story.tellNext ?? []).toEqual([]);
+      expect(notesOf(h)).toContainEqual(expect.stringMatching(/^Far beyond you in power: (Captain )?Roth\. You cannot win this by force, so you act first: fight, get away or yield\.$/));
+    });
+  }
 
-  it('never takes the last hit point', async () => {
-    const h = facingGod('brutal', 1);
-    expect(await lost(h)).toBe(0);
-    expect(h.session.story.protagonist.sheet.hp).toBe(1);
-    expect(notesOf(h)).toContainEqual(expect.stringMatching(/at the end of your strength/));
-  });
-
-  it('is turned aside by a ward, as in a fight, unless the attacker practises its way through; a ward with none halves it', async () => {
-    const plain = await lost(facingGod('adventure'));
-    const ward = (through: string | undefined) => {
-      const h = facingGod('adventure');
-      const story = h.session.story;
-      story.world.rules.powers = 'gift';
-      story.world.disciplines = [{ id: 'haki', name: 'Haki', text: 'Will made armour.', limit: '', kinds: ['damage'], move: { name: 'Strike', text: '', fight: 'damage' }, taught: true }] as Story['world']['disciplines'];
-      story.protagonist.sheet.gift = { name: 'Smoke Body', text: 'Their body turns to smoke.', limit: 'Sea water binds it.', rank: 2, kinds: ['ward', 'guard'], moves: [], ...(through ? { through } : {}) };
-      return h;
-    };
-    const stopped = ward('haki');
-    expect(await lost(stopped)).toBe(0);
-    expect(stopped.session.story.tellNext?.join(' ')).toContain('hurt: none.');
-    expect(notesOf(stopped)).toContainEqual(expect.stringMatching(/your ward turns it aside/));
-    expect(await lost(ward(undefined))).toBe(Math.floor(plain / 2));
-    const trained = ward('haki');
-    trained.session.story.world.people.roth!.trains = 'haki';
-    expect(await lost(trained)).toBe(plain);
+  it('and the hero may yield at once: the fight ends lost, alive, with no death test, even under Brutal', async () => {
+    const h = facingGod('brutal');
+    await lost(h);
+    const hp = h.session.story.protagonist.sheet.hp;
+    await h.session.combatAct({ type: 'yield' });
+    const s = h.session;
+    expect(s.scene.combat!.over).toBe('yielded');
+    expect(s.story.over).toBeUndefined();
+    expect(s.story.protagonist.sheet.hp).toBe(hp);
+    expect(s.lastTurn!.engineNote).toMatch(/yields: the fight is over and lost\. Those who won take what they came for/);
+    expect(s.lastTurn!.engineNote).not.toContain('Death test');
+    expect(notesOf(h)).toContainEqual('You yield');
   });
 });

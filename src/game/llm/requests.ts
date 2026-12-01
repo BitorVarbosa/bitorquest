@@ -15,7 +15,7 @@
 // therefore re-reads everything before it from the cache and pays full price only for the newest few
 // hundred tokens. Old scenes are never sent: they arrive as a summary inside the next packet.
 import type Anthropic from '@anthropic-ai/sdk';
-import { PATHS, SCHOOLS, abilityCost, clockLabel, commandOf, maxEnergy, powersOf, schoolsOf, type ArtSource } from '../../engine';
+import { PATHS, SCHOOLS, abilityCost, clockLabel, commandOf, isUp, maxEnergy, powersOf, schoolsOf, type ArtSource } from '../../engine';
 
 /** How a power beyond the one by nature came to the character, in the referee's GIFT line. */
 const GIFT_SOURCE: Record<ArtSource, string> = { taught: 'learned', item: 'from an item they carry', borrowed: 'borrowed for this scene' };
@@ -177,11 +177,12 @@ export function asideRequest(story: Story, scene: Scene, question: string, model
 }
 
 /** A person as the referee is given them. In a world of gifts, also the power they have (for a copy or a theft to be aimed at). */
-function personTag(p: Person, gift = false, sceneId = '', heroStep: number | null = null): string {
+function personTag(p: Person, gift = false, sceneId = '', heroStep: number | null = null, beaten = false): string {
   const power = gift && p.count === 1 && p.power && p.power.takenIn !== sceneId ? `has a power: ${p.power.name}` : '';
   // In a world with power scales (decision 112): someone's scale where it is not the character's.
   const scale = heroStep !== null && stepOf(p) !== heroStep ? `${SCALE_NAME[p.scale ?? 'ordinary']} scale` : '';
-  const bits = [p.inParty ? 'party' : '', p.bond > 0 ? `bond ${p.bond}` : '', p.attitude.toLowerCase(), power, scale].filter(Boolean).join(', ');
+  // Brought down in a fight of this scene and spared (decision 113): out of any fight until the scene ends.
+  const bits = [p.inParty ? 'party' : '', p.bond > 0 ? `bond ${p.bond}` : '', p.attitude.toLowerCase(), power, scale, beaten ? 'beaten, out of the fight' : ''].filter(Boolean).join(', ');
   // Someone made for the scene has none of these (people of the world always have an attitude).
   return `[${p.id}] ${p.name}${p.count > 1 ? ` ×${p.count}` : ''}${bits ? ` (${bits})` : ''}`;
 }
@@ -221,9 +222,10 @@ export function refereeRequest(
     : '';
   // Items of power the character carries that are eaten to gain their power (a carried one's power is on a GIFT line).
   const eatable = mode === 'gift' ? p.items.filter((i) => i.kind === 'relic' && (story.world.relics ?? []).some((r) => r.id === i.relic && r.use === 'eaten')) : [];
-  // In a fight an invented effect is rated by how hard it lands, since that is what its tier will do there.
-  const fight = scene.combat && mode !== 'off'
-    ? 'A FIGHT IS ON. Rate the tier of an invented effect by force, not by area: 1 a sting or a shove; 2 a solid blow; 3 enough to drop an ordinary person; 4 enough to break a wall.'
+  // In a fight an invented effect is rated by how hard it lands, since that is what its tier will do there. Said in
+  // every world while a fight is on, so that what the player says they mean to do to their opponents is read (decision 113).
+  const fight = scene.combat && !scene.combat.over
+    ? `A FIGHT IS ON with ${Object.values(scene.combat.fighters).filter((f) => f.side === 'foe' && isUp(f)).map((f) => `[${f.id}]`).join(', ') || 'nobody left standing'}.${mode !== 'off' ? ' Rate the tier of an invented effect by force, not by area: 1 a sting or a shove; 2 a solid blow; 3 enough to drop an ordinary person; 4 enough to break a wall.' : ''}`
     : '';
   const last = scene.turns[scene.turns.length - 1];
   const before = last ? parseReply(last.reply).parts.map((x) => x.text).join(' ') : '';
@@ -248,10 +250,10 @@ export function refereeRequest(
     ...(fight ? [fight] : []),
     `PLACE [${scene.placeId}] ${place?.name ?? ''}, ${clockLabel(story.clock)}`,
     `WAYS OUT ${exitsFrom(story, scene.placeId).map((e) => `[${e.place.id}] ${e.place.name}`).join('; ') || 'none'}`,
-    `PEOPLE HERE ${cast.map((x) => personTag(x, mode === 'gift', scene.id, story.world.rules.scales ? stepOf(p) : null)).join('; ') || 'nobody'}`,
+    `PEOPLE HERE ${cast.map((x) => personTag(x, mode === 'gift', scene.id, story.world.rules.scales ? stepOf(p) : null, !!scene.beaten?.includes(x.id))).join('; ') || 'nobody'}`,
     // Power scales (decision 112): a contest of force across them is decided by the scales, so it must be rated as one.
     ...(story.world.rules.scales && cast.some((x) => stepOf(x) !== stepOf(p))
-      ? [`POWER SCALES ${p.name} is ${SCALE_NAME[p.scale ?? 'ordinary']}; a scale beside someone here is theirs, each ten times the one before. A contest of force with one of them (wrestling, holding, pushing, lifting against them, breaking free) is a check on strength or resistance, with opposed_by.`]
+      ? [`POWER SCALES ${p.name} is ${SCALE_NAME[p.scale ?? 'ordinary']}; a scale beside someone here is theirs, each ten times the one before. A contest of force with one of them that is not a blow (holding a door against them, lifting, arm-wrestling, breaking free of their grip) is a check on strength or resistance, with opposed_by. A blow, or a grapple to bring them down, is a fight.`]
       : []),
     // The world's laws (decision 109): an attempt one rules out is impossible before anything is told.
     lawsForReferee(lawsOf(story.world)),

@@ -984,7 +984,7 @@ describe('a gift in a fight', () => {
     expect(heroIn(s).energy).toBe(energy);
     expect(s.story.totals.turns).toBe(turns);
     // The referee is asked to rate by force while a fight is on.
-    expect(asText(h.requests.at(-1)!)).toContain('A FIGHT IS ON. Rate the tier of an invented effect by force');
+    expect(asText(h.requests.at(-1)!)).toMatch(/A FIGHT IS ON with [[a-z_]+](, [[a-z_]+])*. Rate the tier of an invented effect by force/);
     // A kind the power does not have, or none: no energy, no test, and the text is read as an ordinary fight action.
     h.referee.push({ ...REF, kind: 'ability', improvise: { path: null, tier: 1, effect: 'heal' } });
     await s.submit('I use my power to shake off the bruises.');

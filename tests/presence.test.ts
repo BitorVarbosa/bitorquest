@@ -25,6 +25,8 @@ const scribeText = (h: H) => {
 const SCRIBE = { summary: 'You were there.', story_so_far: '', events: [], attitudes: [], people: [], fronts: [], looks: [], chapter: null };
 /** The referee's answer, less its kind. */
 const REF = { check: null, targets: [] as string[], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 1, why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false };
+/** A strike to kill (decision 113): whoever it brings down is dead, and out of the cast. Those spared stay in it. */
+const KILL = (id: string) => ({ ...REF, kind: 'fight', targets: [id], fight: { with: [id], strikes: true, unseen: false, bout: false, aim: 'kill' } });
 const BURN = 'Small and white-haired, a jeweller’s loupe on a chain, ink on both cuffs and a burn scar across the back of one hand.';
 /** More locals at the place being played (met, a small bond), there from the scene's start: a crowded scene. */
 const addLocals = (h: H, names: string[]) => {
@@ -338,8 +340,8 @@ describe('who is here', () => {
     knifeman.fight = { ...knifeman.fight!, hp: 1, armor: 0, skill: 0, fights: true };
     s.scene.cast.push('knifeman');
     const before = Object.keys(s.story.world.people).length;
-    h.referee.push({ ...REF, kind: 'fight', targets: ['knifeman'] });
-    h.narrator.push('Your blow lands and he goes down.\n\n@knifeman (on his knees): "Enough! I yield."\n===\ntime: 1');
+    h.referee.push(KILL('knifeman'));
+    h.narrator.push('Your blow lands and he goes down.\n\n@knifeman (with his last breath): "Curse you."\n===\ntime: 1');
     await s.submit('I attack the knifeman.');
     expect(s.story.world.people.knifeman!.away).toBeDefined(); // beaten before the narrator told it
     expect(says(h).map((b) => [b.who, b.name])).toEqual([['knifeman', knifeman.name]]);
@@ -378,7 +380,7 @@ describe('who is here', () => {
     expect(s.scene.packet).not.toContain('burn scar');
     // The first turn of the scene: Kessa, before her in the cast, is beaten at once.
     story.rng = fixedDice(6);
-    h.referee.push({ ...REF, kind: 'fight', targets: ['kessa'] });
+    h.referee.push(KILL('kessa'));
     await s.submit('I attack Warden Kessa.');
     expect(story.world.people.kessa!.away).toBeDefined();
     expect(story.world.people.sela!.cardOwed).toBe(true);
@@ -437,7 +439,7 @@ describe('who is here', () => {
     expect(s.scene.cast.indexOf('sela')).toBe(8); // past the eight cards: under ALSO HERE
     // Kessa, ahead of her in the cast, is beaten at once: Sela is now among the cast's first eight, still without a card.
     story.rng = fixedDice(6);
-    h.referee.push({ ...REF, kind: 'fight', targets: ['kessa'] });
+    h.referee.push(KILL('kessa'));
     await s.submit('I attack Warden Kessa.');
     expect([s.scene.n, s.scene.cast.indexOf('sela')]).toEqual([n, 7]);
     // Named, she is given her card, in full (never described), once; someone the packet carded is not given theirs again.

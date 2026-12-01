@@ -31,7 +31,7 @@ export interface MockHints {
   threads: { id: string; title: string }[];
   /** Lines describing a round of a fight, when the turn is one. */
   fight: string[] | null;
-  fightOver: 'won' | 'lost' | 'fled' | null;
+  fightOver: 'won' | 'lost' | 'fled' | 'yielded' | null;
   /** The id of a person whose waiting moment may play in this turn. */
   moment: string | null;
   /** The player is asking the narrator something outside the story. */

@@ -50,7 +50,7 @@ register(WRITER, JUDGE, ANONYMIZED, PLAIN_THINKER, NONE_THINKER);
 const body = (req: LlmRequest, m: ModelInfo, privateOnly = true) => chatBody(req, m, veniceAdapter, { privateOnly });
 
 const ACT: RefereeOut = {
-  kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
+  fight: null, kind: 'act', check: null, targets: [], mentions: [], recall: [], move_to: null, held: null, ability: null, improvise: null, minutes: 5,
   why_impossible: null, ask: null, ask_options: [], trade: null, contest: null, toward_contest: false,
 };
 const SCRIBE: ScribeOut = {

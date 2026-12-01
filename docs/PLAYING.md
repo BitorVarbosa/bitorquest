@@ -169,12 +169,25 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
   against the attribute that fits, one easier with the right skill, harder for a hard task. A 6
   always fails.
 - **Hit points and energy.** Energy pays for abilities. Rest brings both back.
-- **Fights** are played round by round: attack, defend, use an ability or an item, or get away.
-  Opponents are described by how hurt they look, never by a number. At 0 hit points you choose:
-  spend a point of destiny to get back up, or take what the table style decides. Nobody hurts you
-  by force outside a fight: someone who cannot fight never does, and anyone else who attacks you
-  starts one, which the rules decide. The narrator knows how you measure up against weak, able and
-  dangerous fighters.
+- **Fights** are played round by round: attack, defend, use an ability or an item, get away, or
+  yield. Opponents are described by how hurt they look, never by a number. At 0 hit points you
+  choose: spend a point of destiny to get back up, or take what the table style decides. Nobody
+  hurts you by force outside a fight: someone who cannot fight never does, and anyone else who
+  attacks you starts one, which the rules decide. The narrator knows how you measure up against
+  weak, able and dangerous fighters.
+  - **Any blow is a fight.** A kick, a shove, a grab, a shot, a power that hurts or hinders someone,
+    a sparring match or an ambush: the fight starts, with the order of action rolled, and what you
+    typed is your first move in it. If the story shows someone squaring up to you, the fight starts
+    with your next action, whatever it is.
+  - **What you fight for** is on the fight panel: *Down, not dead* (the default) or *To the death*.
+    Those you bring down are knocked out or give up, alive, and stay where they fell, out of the
+    fight; or they die. You can switch at any time, or say it ("I want her alive").
+  - **Yield** ends the fight, lost, on the spot: never a death test, in any style. Whoever beat you
+    takes what they came for.
+  - **A bout** (an arena match, sparring, a duel to first blood) is fought until one side yields:
+    nobody dies in it, and if you go down you lose the bout, nothing worse. Fighting to kill breaks it.
+  - **From hiding**, your first blow lands before anyone moves, if you get close unseen; it is a
+    blow like any other, and they defend as usual. Seen coming, the fight starts as any other.
 - **Hazards.** A test against something that can hurt you by itself, a fall, fire, a trap or poison,
   costs hit points when it goes wrong: a die, or three for something serious, less your Armor when you
   were dodging or forcing your way, half in the Story style. A hazard never takes your last hit point.
@@ -208,10 +221,10 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
 - **Power scales**, in a world of gods, kaiju, mecha or a superhuman among ordinary people: Small,
   Ordinary, Superhuman, Titan and Godlike, each ten times the one before. Against someone a scale
   below you, your blows do ten times the harm and theirs do you a tenth, and a higher scale always
-  gets something through. A fight you cannot win against someone of a higher scale is not fought: if
-  you start it, you are told to find another way; if they do, one blow lands and you get away, hurt as
-  by a serious hazard: three dice, halved in the Story style, never your last hit point. A contest of
-  strength or endurance against someone of another scale needs no die: the higher scale wins, and your
+  gets something through. A fight against someone of a higher scale is fought like any other, and
+  it can go very badly: when you cannot win it, you are told so and you act first, free to fight, get
+  away or yield before their first blow lands. A contest of strength or endurance that is not a
+  blow (holding a door, arm-wrestling) against someone of another scale needs no die: the higher scale wins, and your
   table style softens a loss as it softens any test no roll could pass. You
   choose your hero's scale on the character screen, free, up to what the world allows, and the
   Character screen shows it. A world built for it has scales from the start; any world can be given

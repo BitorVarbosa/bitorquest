@@ -134,7 +134,7 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   const foes = fightersForDisplay(combat).theirs;
   const up = foes.filter(isUp);
   const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<'ability' | 'item' | 'targets' | null>(null);
+  const [sheet, setSheet] = useState<'ability' | 'item' | 'targets' | 'break' | null>(null);
   const [text, setText] = useState('');
   const target = up.find((f) => f.id === picked) ?? up[0] ?? null;
   const hero = Object.values(combat.fighters).find((f) => f.isProtagonist);
@@ -152,6 +152,7 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   const powerName = (id: string | undefined) => (id ? powersOf(p.sheet).find((x) => x.id === id)?.gift.name : undefined) ?? '';
   const items = p.items.filter((i) => i.kind === 'consumable' && i.heal && i.qty > 0);
   const busy = session.busy;
+  const killing = combat.aim === 'kill' && !combat.bout;
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     row.current?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -186,6 +187,14 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
             : <button className="btn" disabled={busy || abilities.length === 0} onClick={() => setSheet('ability')}><Icon name="spark" size={18} />{t('Ability')}</button>}
           <button className="btn" disabled={busy || items.length === 0} onClick={() => setSheet('item')}><Icon name="flask" size={18} />{t('Item')}</button>
           <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'flee' })}><Icon name="arrow" size={18} />{t('Get away')}</button>
+        </div>
+        {/* What your side fights for (decision 113), kept for the fight and told to the narrator when it changes; and giving up. */}
+        <div className="cmd-row aim">
+          <div className="seg" role="group" aria-label={t('What you fight for')}>
+            <button aria-pressed={!killing} disabled={busy} onClick={() => session.setAim('spare')}>{combat.bout ? t('A bout') : t('Down, not dead')}</button>
+            <button aria-pressed={killing} disabled={busy} onClick={() => (combat.bout ? setSheet('break') : session.setAim('kill'))}>{t('To the death')}</button>
+          </div>
+          <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'yield' })}><Icon name="flag" size={18} />{t('Yield')}</button>
         </div>
       </div>
       <form className="field is-plain" onSubmit={(e) => { e.preventDefault(); const line = text.trim(); if (line && !busy) { setText(''); void session.submit(line, null); } }}>
@@ -230,6 +239,14 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
               </button>
             ))}
           </div>
+        </Modal>
+      )}
+      {sheet === 'break' && (
+        <Modal title={t('Break the bout?')} onClose={() => setSheet(null)} foot={<>
+          <button className="btn" onClick={() => setSheet(null)}>{t('Keep the bout')}</button>
+          <button className="btn btn-primary" onClick={() => { setSheet(null); session.setAim('kill'); }}>{t('Fight to kill')}</button>
+        </>}>
+          <p>{t('A bout is fought by agreement, until one side yields, and nobody dies in it. Fighting to kill ends that: they fight in earnest too, and losing is no longer only losing.')}</p>
         </Modal>
       )}
       {sheet === 'targets' && (

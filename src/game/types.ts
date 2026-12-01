@@ -694,6 +694,11 @@ export interface Scene {
   fightLead?: CombatEvent[];
   /** The player side's chance of winning the current fight, found by simulation when it began. */
   odds?: number | null;
+  /**
+   * People brought down in a fight of this scene and spared (decision 113): knocked out or given up, alive, and still
+   * here, but out of any fight for the rest of the scene. Absent when there are none.
+   */
+  beaten?: string[];
   stats: SceneStats;
   /** The number of the turn that opened this scene by taking the protagonist here (a journey). Absent when the scene was opened between turns. */
   openedBy?: number;

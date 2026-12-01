@@ -13,7 +13,10 @@ export type Scale = (typeof SCALES)[number];
 /** Steps of ten from the ordinary. */
 export const SCALE_STEP: Record<Scale, number> = { small: -1, ordinary: 0, superhuman: 1, titan: 2, godlike: 3 };
 export const SCALE_NAME: Record<Scale, string> = { small: 'Small', ordinary: 'Ordinary', superhuman: 'Superhuman', titan: 'Titan', godlike: 'Godlike' };
-/** A fight a side cannot win because the other is of a higher scale is not fought below this chance (session.ts startFight). */
+/**
+ * Below this chance, a fight the protagonist's side cannot win because the other is of a higher scale is hopeless
+ * (session.ts startFight): fought all the same, by the rules, with the protagonist warned and acting first (decision 113).
+ */
 export const SCALE_FLOOR = 0.05;
 
 export function isScale(x: unknown): x is Scale {

@@ -145,7 +145,9 @@ export type CombatAction =
     /** With no effect: what it did, in words, settled by whoever asked for it (a power copied or taken). */
     note?: string }
   | { type: 'item'; item: string; heal: number }
-  | { type: 'flee' };
+  | { type: 'flee' }
+  /** Giving up the fight (decision 113): it ends lost on the spot, never with a death test, whatever the table style. */
+  | { type: 'yield' };
 
 export interface AttackEvent {
   type: 'attack';
@@ -174,6 +176,8 @@ export interface AttackEvent {
   scales?: number;
   /** A ward stopped the blow, or halved it. */
   warded?: 'stopped' | 'halved';
+  /** Struck unseen, before anyone rolled for the order of action (decision 113): a blow like any other, defended as usual. */
+  surprise?: true;
   hpBefore: number;
   hpAfter: number;
   targetCondition: Condition;
@@ -196,9 +200,17 @@ export type CombatEvent =
   | { type: 'flee'; round: number; actor: string; die: number | null; success: boolean }
   | { type: 'skip'; round: number; actor: string }
   | { type: 'down'; round: number; who: string }
+  | { type: 'yield'; round: number; actor: string }
   | { type: 'end'; result: CombatResult };
 
-export type CombatResult = 'won' | 'lost' | 'fled';
+/** 'yielded': the protagonist gave up the fight (decision 113). */
+export type CombatResult = 'won' | 'lost' | 'fled' | 'yielded';
+
+/**
+ * What the protagonist's side fights for (decision 113): 'spare', whoever they bring down is knocked out or gives up,
+ * alive; 'kill', whoever they bring down is dead.
+ */
+export type FightAim = 'spare' | 'kill';
 
 export interface Combat {
   round: number;
@@ -210,6 +222,17 @@ export interface Combat {
   /** 'action': waiting for the player's choice. 'down': the protagonist is at 0 hit points and must choose. */
   awaiting: 'action' | 'down' | null;
   over: CombatResult | null;
+  /** What the protagonist's side fights for (decision 113). Absent: 'spare'. */
+  aim?: FightAim;
+  /**
+   * Both sides fight by agreement until one yields (decision 113): a match, sparring, a duel to first blood. Nobody dies
+   * in it, and the protagonist brought down loses the bout and nothing worse. Fighting to kill breaks it.
+   */
+  bout?: boolean;
+  /** The protagonist's side could not win this by force, against someone of a higher power scale: they were warned, and acted first. */
+  hopeless?: boolean;
+  /** What the narrator was last told the protagonist's side fights for: told again only when it changes. */
+  aimTold?: 'spare' | 'kill' | 'bout';
 }
 
 export function condition(c: Combatant): Condition {
@@ -286,7 +309,8 @@ export function resolveAttack(round: number, attacker: Combatant, target: Combat
   };
 }
 
-function initiative(combat: Combat, rng: Rng): CombatEvent {
+/** The order of action: everyone rolls. `first`, when given, acts first whatever they rolled (a hopeless fight, decision 113). */
+function initiative(combat: Combat, rng: Rng, first?: string): CombatEvent {
   const rolls = Object.values(combat.fighters)
     .filter((f) => f.fights)
     .map((f) => {
@@ -294,7 +318,7 @@ function initiative(combat: Combat, rng: Rng): CombatEvent {
       return { id: f.id, die, total: f.skill + die + (f.quick ? 1 : 0), side: f.side, hero: !!f.isProtagonist };
     });
   // Highest first. Ties: the protagonist, then their side, then by id so the order is always the same.
-  rolls.sort((a, b) => b.total - a.total || Number(b.hero) - Number(a.hero) || (a.side === b.side ? a.id.localeCompare(b.id) : a.side === 'you' ? -1 : 1));
+  rolls.sort((a, b) => Number(b.id === first) - Number(a.id === first) || b.total - a.total || Number(b.hero) - Number(a.hero) || (a.side === b.side ? a.id.localeCompare(b.id) : a.side === 'you' ? -1 : 1));
   combat.order = rolls.map((r) => r.id);
   return { type: 'initiative', order: rolls.map(({ id, die, total }) => ({ id, die, total })) };
 }
@@ -461,10 +485,28 @@ function runUntilPlayer(combat: Combat, rng: Rng, events: CombatEvent[]): void {
   throw new Error('combat did not settle');
 }
 
-export function startCombat(fighters: NewCombatant[] | Combatant[], rng: Rng): { combat: Combat; events: CombatEvent[] } {
+export interface CombatStart {
+  /** Acts first in the first round, whatever the dice say. */
+  first?: string;
+  /**
+   * A blow struck unseen (decision 113): it lands, or not, as any blow does, against a defence rolled as usual, and comes
+   * before anyone rolls for the order of action. Then the fight goes on as any other.
+   */
+  opening?: { by: string; target: string };
+}
+
+export function startCombat(fighters: NewCombatant[] | Combatant[], rng: Rng, opts: CombatStart = {}): { combat: Combat; events: CombatEvent[] } {
   const list = fighters.map((f) => ('guard' in f ? f : makeCombatant(f)));
   const combat: Combat = { round: 1, order: [], turn: 0, fighters: Object.fromEntries(list.map((f) => [f.id, f])), awaiting: null, over: null };
-  const events: CombatEvent[] = [initiative(combat, rng), { type: 'round', round: 1 }];
+  const events: CombatEvent[] = [];
+  const by = opts.opening ? combat.fighters[opts.opening.by] : undefined;
+  const struck = opts.opening ? combat.fighters[opts.opening.target] : undefined;
+  if (by && struck && isUp(by) && isUp(struck)) {
+    const hit: AttackEvent = { ...resolveAttack(1, by, struck, rng), surprise: true };
+    events.push(hit);
+    if (hit.targetDown) events.push({ type: 'down', round: 1, who: struck.id });
+  }
+  events.push(initiative(combat, rng, opts.first), { type: 'round', round: 1 });
   runUntilPlayer(combat, rng, events);
   return { combat, events };
 }
@@ -516,6 +558,11 @@ export function act(combat: Combat, action: CombatAction, rng: Rng): CombatEvent
     const before = hero.hp;
     hero.hp = Math.min(hero.hpMax, hero.hp + action.heal);
     events.push({ type: 'item', round, actor: hero.id, item: action.item, healed: hero.hp - before, hpAfter: hero.hp });
+  } else if (action.type === 'yield') {
+    // Giving up: the fight ends here, lost, with the protagonist as they stand. Nobody strikes again.
+    events.push({ type: 'yield', round, actor: hero.id });
+    finish(combat, 'yielded', events);
+    return events;
   } else {
     // Getting away: a die at or under Skill. A 6 always fails.
     const die = roll(rng);
@@ -542,6 +589,7 @@ export type DownOutcome = 'back_up' | 'defeated' | 'dead';
  *      Story style: never death; always 'defeated' (a setback).
  *      Adventure: death on a failed test, softened to 'defeated' if `softenAvailable` (once per chapter).
  *      Brutal: death on a failed test.
+ *    In a bout (decision 113) there is no death test in any style: the protagonist loses the bout, 'defeated'.
  */
 export function resolveDown(
   combat: Combat, choice: DownChoice, opts: { resistance: number; style: TableStyle; softenAvailable: boolean }, rng: Rng,
@@ -559,7 +607,7 @@ export function resolveDown(
     runUntilPlayer(combat, rng, events);
     return { outcome: 'back_up', die: null, softened: false, events };
   }
-  if (opts.style === 'story') {
+  if (opts.style === 'story' || combat.bout) {
     finish(combat, 'lost', events);
     return { outcome: 'defeated', die: null, softened: false, events };
   }
