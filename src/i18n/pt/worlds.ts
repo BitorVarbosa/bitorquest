@@ -446,4 +446,8 @@ export default {
   'each hero may choose another': 'cada herói pode escolher outro',
   'Most people': 'A maioria das pessoas',
   'Up to {scale}; a new hero up to {hero}': 'Até {scale}; um novo herói até {hero}',
+  // Decision 123: a world's own words for its powers, at review.
+  'Powers of this world': 'Os poderes deste mundo',
+  'Abilities of its own · {n}': 'Técnicas próprias · {n}',
+  'Every ability of the paths has a name of its own here too: you will see them when you make a character.': 'Cada técnica dos caminhos também tem um nome próprio aqui: você as verá ao criar um personagem.',
 } satisfies Record<string, string>;

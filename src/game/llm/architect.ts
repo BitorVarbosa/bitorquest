@@ -6,7 +6,7 @@
 // from the prompt cache. The model writes names and descriptions; it never writes a number the rules
 // depend on (it says someone is "able" in a fight, and code turns that into numbers).
 import { z } from 'zod';
-import { EFFECT_KINDS, GIFT_KINDS, GIFT_RANK_START, POWER_LEVELS, SKILLS, STARTING_TIER, allAbilities, levelName, traitsFor, type CharacterDraft, type PowerLevel, type PowersMode } from '../../engine';
+import { EFFECT_KINDS, GIFT_KINDS, GIFT_RANK_START, PATHS, POWER_LEVELS, SCHOOLS, SCHOOL_IDS, SKILLS, STARTING_TIER, allAbilities, levelName, libraryFor, traitsFor, type CharacterDraft, type PowerLevel, type PowersMode } from '../../engine';
 import { frontLine } from '../cards';
 import { lawsForBuilder, lawsOf } from '../laws';
 import { cleanNotes } from '../telling';
@@ -38,9 +38,18 @@ export const BUILD_STEPS: { id: StepId; title: string; tokens: number }[] = [
  */
 export function stepTokens(step: StepId, powers: PowersMode): number {
   const base = BUILD_STEPS.find((s) => s.id === step)!.tokens;
-  return base + (powers === 'gift' ? GIFT_EXTRA[step] ?? 0 : 0);
+  return base + (powers === 'gift' ? GIFT_EXTRA[step] ?? 0 : hasLibrary(powers) ? LIBRARY_EXTRA[step] ?? 0 : 0);
 }
 const GIFT_EXTRA: Partial<Record<StepId, number>> = { rules: 450, seeds: 300 };
+/**
+ * A world of paths or schools also gives the library its own words in the rules step (decision 123): six paths (and three
+ * schools), thirty-six abilities renamed in a line each, and up to six of its own. What it writes, and what its
+ * instruction adds to the request, since that lists the library.
+ */
+const LIBRARY_EXTRA: Partial<Record<StepId, number>> = { rules: 1700 };
+const LIBRARY_ASK: Partial<Record<StepId, number>> = { rules: 1400 };
+/** Whether a world of this mode has a library of abilities to give words to. */
+const hasLibrary = (powers: PowersMode): boolean => powers === 'focus' || powers === 'extreme';
 
 /** What the table agreed on before the world is built. */
 export interface TableSettings {
@@ -197,6 +206,31 @@ export const RulesOut = z.object({
     highest: z.enum(SCALES).describe('The highest power scale anyone in the world has.'),
     hero: z.enum(SCALES).describe('The highest a starting hero may have: usually ordinary, unless the premise asks for more.'),
   }).nullable().describe('Power scales, only for a world where some beings are far beyond others, ten times over or more: gods, giants and kaiju, mecha, a superhuman among ordinary people. Each scale is ten times the one before: small, ordinary (everyday people), superhuman, titan, godlike. Null for most worlds, where everyone is ordinary.'),
+  // The world's own words for the library (decision 123), asked for only in a world of paths or schools. Lists, not
+  // objects with a key for each: an answer that leaves one out loses that one, not the whole step.
+  path_names: z.array(z.object({
+    path: z.enum(PATHS),
+    name: z.string().describe('What the path is called here: one to three words.'),
+    text: z.string().describe('What it is in this world, in one short line.'),
+  })).describe('Only in a world of paths or schools: what this world calls each of the six paths. Empty in any other world.'),
+  school_names: z.array(z.object({
+    school: z.enum(SCHOOL_IDS as [keyof typeof SCHOOLS, ...(keyof typeof SCHOOLS)[]]),
+    name: z.string().describe('What the school is called here: one to four words.'),
+    text: z.string().describe('What it is in this world, in one short line.'),
+  })).describe('Only in a world where powers are schools: what this world calls each of the three. Empty in any other world.'),
+  ability_names: z.array(z.object({
+    id: z.string().describe('The id in brackets, exactly as the library gives it.'),
+    name: z.string().describe('What it is called here: one to three words.'),
+    text: z.string().describe('What it does, in this world’s terms: one line, no longer than the library’s.'),
+  })).describe('Only in a world of paths or schools: every ability of the library, renamed and described in this world’s terms, in the order given. Empty in any other world.'),
+  own_abilities: z.array(z.object({
+    id: id(),
+    name: z.string().describe('What it is called: one to three words.'),
+    path: z.enum(PATHS).describe('The path it belongs to, by what it does.'),
+    tier: z.number().describe('1 to 4, by reach: 1 a small trick within arm’s length, for moments; 2 one person or one room, for a scene; 3 several people or a building; 4 a crowd, a street, or something that lasts.'),
+    fight: z.enum([...EFFECT_KINDS, 'none']).describe('The one thing it does in a fight: damage (it hurts someone), guard (it shields its user), stagger (someone loses an action; tier 2 or more), dazzle (it spoils someone’s attack), heal (it mends its user), or none.'),
+    text: z.string().describe('What it does, in one line, within its reach and no further.'),
+  })).describe('Only in a world of paths or schools: three to six abilities of this world’s own that the library lacks and the setting calls for. Empty in any other world.'),
 });
 
 export const GlossaryOut = z.object({
@@ -522,12 +556,31 @@ const traitNames = (kind: 'advantage' | 'disadvantage', powers: PowersMode = 'of
 const INSTRUCTIONS: Record<StepId, (input: BuildInput) => string> = {
   skeleton: () => 'STEP 1 OF 7: the map. First say how the people of this world are named: every name from here on, in every step, follows that. Then name the world, and lay out the whole of it as eight to twelve places (settlements, and the regions between them) with the ways between them. Choose where the story begins: the place that fits the character the player wants to play.',
   fronts: () => 'STEP 2 OF 7: what moves the world. Three or four things that are in motion whether or not the protagonist looks: each with a goal and what happens, stage by stage, if nobody stops it. The game moves these on as the story goes: for each stage say also what people would see or hear of it, which becomes the talk of the towns, or null when it happens out of sight. The player never sees this list; the narrator shows its effects.',
-  rules: (input) => `STEP 3 OF 7: the rules for this world. Say how capable a starting character is and${input.table.powers === 'focus' ? ' how high a path may start,' : ''} what the ordinary people are called.${input.table.powers === 'gift' ? ' Powers here are personal; if the setting also has powers that many people share and train (a sense, a fighting art, an energy many practise), write up to four as disciplines, and mark any that cannot be taught. Otherwise the list of disciplines is empty.' : ''} Name the money of this world (or say it has none). Where some beings are far beyond others, ten times over or more (gods, kaiju, mecha, a superhuman among ordinary people), give the world power scales; most worlds have none. If other peoples live here that a character could belong to, describe up to three, each as one to three traits from these lists (the number is what the trait costs or gives back; an ancestry may cost at most 3).\nAdvantages: ${traitNames('advantage')}.\nDrawbacks: ${traitNames('disadvantage')}.`,
+  rules: (input) => `STEP 3 OF 7: the rules for this world. Say how capable a starting character is and${input.table.powers === 'focus' ? ' how high a path may start,' : ''} what the ordinary people are called.${input.table.powers === 'gift' ? ' Powers here are personal; if the setting also has powers that many people share and train (a sense, a fighting art, an energy many practise), write up to four as disciplines, and mark any that cannot be taught. Otherwise the list of disciplines is empty.' : ''} Name the money of this world (or say it has none). Where some beings are far beyond others, ten times over or more (gods, kaiju, mecha, a superhuman among ordinary people), give the world power scales; most worlds have none. If other peoples live here that a character could belong to, describe up to three, each as one to three traits from these lists (the number is what the trait costs or gives back; an ancestry may cost at most 3).\nAdvantages: ${traitNames('advantage')}.\nDrawbacks: ${traitNames('disadvantage')}.${libraryAsk(input.table.powers)}`,
   glossary: () => 'STEP 4 OF 7: what the narrator must always know. Write the short description of the world that will be in front of the narrator on every turn, and name the powers the protagonist will deal with. Then copy out any laws the player’s text states, word for word.',
   start: () => 'STEP 5 OF 7: the starting area. Inside the place where the story begins, lay out eight to twelve places where the first sessions will be played, with the ways between them, and say where the first scene opens. A way that leads out of the starting place to another place on the map may be given too, by that place’s id.',
   people: (input) => `STEP 6 OF 7: the people. Twelve to sixteen named people around the protagonist and the starting area, each in a place that exists, each wanting something. Name each one the way step 1 says the people of their place are named, no two alike. Their card is who they are and how they talk; how they look goes in "look" (and, for those at the protagonist's side or described by the player, in "appearance"): where the player described someone's looks, keep to it. ${NO_AGES_IN_TEXT} Include people who could become friends, rivals${input.table.romance ? ', loves (18 or over)' : ''} and enemies.${input.table.powers === 'focus' ? ' Two or three of them practise a path and could teach it to someone they came to trust: abilities are learned from people.' : ''}${input.table.powers === 'gift' ? ' Powers here are personal: give a power of their own to those the setting would give one (as many or as few as it has), and fill "power" for each of them; the game puts it on their card, so do not repeat it there. If the world has disciplines, two or three people practise one: fill "discipline" with its id, including someone who could teach it to the protagonist one day. Where a discipline is what gets through a power that turns blows aside (as Haki gets through a body of smoke), the most dangerous fighters practise it.' : ''}${input.table.companions > 0 ? ` At most ${input.table.companions} may start at the protagonist’s side; it is fine if none does.` : ' Nobody starts at the protagonist’s side.'} Then up to five groups of unnamed people who fill the places.`,
   seeds: (input) => 'STEP 7 OF 7: how it begins. Title the first story and its first chapter, say what the protagonist is trying to do as it opens and how the first scene opens, and plant five to seven situations near the starting place for the story to find. The world goes on without the protagonist: for each situation say what people would say once it has ended with nobody stepping in, and where a situation or a stage of what is in motion takes a named person away, say who and where to.' + (input.table.powers === 'gift' ? ' Powers here are personal: also place up to two items of power where the story can find them, each bound up with one of these situations or carried by a named person. Most worlds are better with one or two than with none, and the player should have to earn them.' : ''),
 };
+
+/**
+ * What the rules step asks of a world of paths or schools besides (decision 123): its own words for the library, and
+ * abilities of its own. The library is listed with what each ability does, since its words are what is rewritten.
+ */
+function libraryAsk(powers: PowersMode): string {
+  if (!hasLibrary(powers)) return '';
+  const lines = allAbilities().map((a) => `[${a.id}] ${a.name} (${a.path} ${a.tier}${a.combat ? `; in a fight: ${a.combat.type}` : ''}): ${a.text}`);
+  return [
+    '',
+    `THIS WORLD'S POWERS. ${powers === 'focus' ? 'Powers here are six paths, each a domain of abilities' : 'Powers here are three schools, the White (light), the Black (dark) and the Elemental (fire, water, air, earth)'}, and under every world lies the same library of abilities: what this world changes is what they are called and how they are described.`,
+    `Name each path as this world's people would name that kind of power, with a line on what it is here. A path is a domain, not only an element: fire is energy and destruction; water healing, the body and change; air movement, sound and the senses; earth protection, endurance and matter; light perception, illusion and cleansing; dark shadow, fear and decay.${powers === 'extreme' ? ' Name the three schools the same way.' : ''} A setting you know keeps its own names for its powers where it has them.`,
+    'Rename every ability below and say in one line what it does in this world’s terms: its people’s words, its tone, its craft, faith or machines. Keep what it does and how far it reaches: only the words change (a dart of flame can become a burst of gunfire or a hurled curse, never something that does more).',
+    // Six is SIGNATURES_MAX, which the cleaner holds it to.
+    'Then give the world three to six abilities of its own that the library lacks and the setting calls for, each in the path whose domain it belongs to. A tier is how far it reaches, and it does that and no more. Give at least one a beginner could use (tier 1 or 2) and one great one (tier 3 or 4).',
+    'THE LIBRARY',
+    ...lines,
+  ].join('\n');
+}
 
 type Msg = MessageParams['messages'][number];
 const user = (text: string, cache = false): Msg => ({ role: 'user', content: [{ type: 'text', text, ...(cache ? { cache_control: { type: 'ephemeral' as const } } : {}) }] });
@@ -598,7 +651,11 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
   const powers = world.rules.powers === 'focus';
   const points = POWER_LEVELS[level];
   const ancestries = (world.ancestries ?? []).map((a) => `[${a.id}] ${a.name}${a.advantages.length + a.disadvantages.length ? ` (${[...a.advantages, ...a.disadvantages].join(', ')})` : ''}`).join('; ');
-  const abilities = allAbilities().filter((a) => a.tier <= STARTING_TIER).map((a) => `[${a.id}] ${a.name}, ${a.path} ${a.tier}`).join('; ');
+  // The world's library (decision 123): its names for paths, schools and abilities, and its own abilities among those a hero may start with.
+  const lib = libraryFor(world.library);
+  const abilities = allAbilities(lib).filter((a) => a.tier <= STARTING_TIER).map((a) => `[${a.id}] ${a.name}, ${a.path} ${a.tier}${a.signature ? ', of this world' : ''}`).join('; ');
+  const pathNames = PATHS.filter((k) => lib.paths[k]).map((k) => `${k} is ${lib.paths[k]!.name}`).join(', ');
+  const schoolNames = SCHOOL_IDS.filter((k) => lib.schools[k]).map((k) => `the ${SCHOOLS[k].name} is ${lib.schools[k]!.name}`).join(', ');
   const text = [
     `THE WORLD: ${world.name}`,
     world.core,
@@ -613,8 +670,8 @@ export function characterRequest(world: World, input: Pick<BuildInput, 'premise'
     'PROPOSE THIS CHARACTER, by these rules:',
     `- A ${levelName(level)} has ${points.points} points. Drawbacks give points back, up to ${points.disadvantages}.`,
     '- Each attribute (strength, skill, resistance, armor, firepower) runs from 0 to 5 and costs 1 point a level. 0 is an ordinary person.',
-    powers ? `- Each path costs 1 point a level and may start no higher than ${world.rules.pathCap}. For each level in a path the character may know one ability of that path, of a tier no higher than the path.`
-      : world.rules.powers === 'extreme' ? '- Powers here are schools, bought as advantages: the White School (light), the Black School (dark) and the Elemental School (fire, water, air, earth). Owning one is commanding everything in it. No paths, and no abilities to list.'
+    powers ? `- Each path costs 1 point a level and may start no higher than ${world.rules.pathCap}. For each level in a path the character may know one ability of that path, of a tier no higher than the path.${pathNames ? ` What this world calls the paths: ${pathNames}.` : ''}`
+      : world.rules.powers === 'extreme' ? `- Powers here are schools, bought as advantages: the White School (light), the Black School (dark) and the Elemental School (fire, water, air, earth). Owning one is commanding everything in it. No paths, and no abilities to list.${schoolNames ? ` What this world calls them: ${schoolNames}; write the advantage as the list below names it.` : ''}`
         : world.rules.powers === 'gift' ? `- Powers here are personal. If the premise gives the character a power, write it as "gift": its name, what it is, its weakness or price, a rank from 1 to ${GIFT_RANK_START} that costs 1 point a level, one or two kinds of thing it does in a fight, and at most one signature move for each rank (tier 1 or 2, never above the rank). The rank is how far the power reaches: 1 arm’s length, 2 one person or a room, 3 several people or a building. What the power does all the time in a fight belongs in the attributes and not in a move: a hardened body is armor, a blast thrown from afar is firepower, great strength is strength. Say under reasons, in "paths", why the power is written as it is. If the premise gives them no power, "gift" is null. No paths, and no abilities to list.`
           : '- This world has no powers: no paths, no abilities.',
     ...(world.rules.powers === 'gift'
@@ -841,7 +898,7 @@ export function estimateBuild(models: ModelChoice, withQuestions: boolean, from?
   // the conversation is cached where it can be, but its first steps are shorter than the smallest
   // piece the service will cache, so the saving is real only for the last steps and is not counted on.
   const FIXED = 600; // the instructions and the brief
-  const ASK = 90; // one step's request
+  const ASK = 90; // one step's request, beside what a world of paths or schools adds to it
   let read = 0;
   let before = FIXED;
   let out = 0;
@@ -851,8 +908,9 @@ export function estimateBuild(models: ModelChoice, withQuestions: boolean, from?
   for (const s of BUILD_STEPS) {
     if (s.id === from) counting = true;
     const tokens = stepTokens(s.id, powers);
-    if (counting) { read += before + ASK; out += tokens; steps += 1; }
-    before += ASK + tokens;
+    const ask = ASK + (hasLibrary(powers) ? LIBRARY_ASK[s.id] ?? 0 : 0);
+    if (counting) { read += before + ask; out += tokens; steps += 1; }
+    before += ask + tokens;
   }
   if (withQuestions) { read += FIXED + ASK; out += 250; }
   const thinking = m.thinkingOff ? 0 : (steps + (withQuestions ? 1 : 0)) * 500;

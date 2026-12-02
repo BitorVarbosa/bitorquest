@@ -294,4 +294,10 @@ export default {
   // Decisions 116 to 122 (2026-12-01).
   'Say a little more: the narrator is given this with every turn, and needs a few sentences at least.': 'Diga um pouco mais: o narrador recebe isto a cada turno, e precisa de pelo menos algumas frases.',
   'Destiny point spent: a critical blow': 'Ponto de destino gasto: um golpe crítico',
+  // Decision 123: what the checks mended in a world's own words for its powers.
+  '{n} ability kept its usual name.': '{n} técnica manteve o nome de sempre.',
+  '{n} abilities kept their usual names.': '{n} técnicas mantiveram os nomes de sempre.',
+  '{n} path kept its usual name.': '{n} caminho manteve o nome de sempre.',
+  '{n} paths kept their usual names.': '{n} caminhos mantiveram os nomes de sempre.',
+  'Abilities of the world’s own that were incomplete, or more than six, were left out.': 'Técnicas próprias do mundo que vieram incompletas, ou além de seis, ficaram de fora.',
 } satisfies Record<string, string>;

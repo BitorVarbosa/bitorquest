@@ -1,7 +1,7 @@
 // Powers in play: using what is known, trying what is not, being taught, learning, and the Extreme mode.
 import { describe, expect, it } from 'vitest';
 import {
-  ABILITIES, EXTREME_COST, XP_TO_LEARN, abilityCost, blankDraft, canAttempt, canImprovise, canLearn, canUseAbility, check, commandOf,
+  ABILITIES, EXTREME_COST, XP_TO_LEARN, abilityCost, blankDraft, canAttempt, canImprovise, canLearn, canUseAbility, check, commandOf, libraryFor,
   fixedDice, learnDifficulty, repair, schoolsOf, teachingStage, traitsFor, type Sheet,
 } from '../src/engine';
 import { lessonsFrom, protagonistCard, teachableHere, withinReach } from '../src/game/cards';
@@ -359,23 +359,26 @@ describe('the Extreme mode, in play', () => {
     expect(me.sheet.advantages).toContain('Elemental School');
     expect(me.sheet.paths).toEqual({});
     expect(commandOf(me.sheet, 'extreme')).toHaveLength(24);
-    expect(protagonistCard(s.story)).toContain('Powers: Elemental School (broad and showy; the engine says what each use costs).');
+    // The demo world names its schools and abilities (decision 123), and has three of its own in the Elemental paths.
+    expect(commandOf(me.sheet, 'extreme', libraryFor(s.story.world.library))).toHaveLength(27);
+    expect(protagonistCard(s.story)).toContain('Powers: The Four Crafts (broad and showy; the engine says what each use costs).');
     expect(protagonistCard(s.story)).not.toContain('Abilities');
     const energy = me.sheet.energy;
     h.referee.push({ ...REF, kind: 'ability', ability: 'firedart' });
     await s.submit('I throw a dart of flame at the lamp bracket.');
     expect(me.sheet.energy).toBe(energy - 3);
-    expect(s.lastTurn!.engineNote).toContain('ability: Robin uses Firedart');
+    expect(s.lastTurn!.engineNote).toContain('ability: Robin uses Slag Dart (A dart of white-hot slag at someone within a stone’s throw.)');
     expect(s.lastTurn!.beats.some((b) => b.type === 'check')).toBe(false); // a known ability is not a test
     const asked = text(h.requests[0]!);
-    expect(asked).toContain('[firedart] Firedart (3 energy)');
-    expect(asked).toContain('[wildfire] Wildfire (10 energy)');
-    expect(asked).toContain('SCHOOLS Elemental School (fire, water, air, earth)');
+    expect(asked).toContain('[firedart] Slag Dart (3 energy)');
+    expect(asked).toContain('[wildfire] Firedamp (10 energy)');
+    expect(asked).toContain('[roof_fall] Roof-Fall (6 energy)');
+    expect(asked).toContain('SCHOOLS The Four Crafts ([fire] Forgecraft, [water] Fen-Lore, [air] Draughtcraft, [earth] Lodecraft)');
     expect(asked).not.toContain('NOT LEARNED');
     // Another school's ability: no.
     h.referee.push({ ...REF, kind: 'ability', ability: 'glimmer' });
     await s.submit('I make a light.');
-    expect(s.notice).toBe('Glimmer belongs to a school you do not have.');
+    expect(s.notice).toBe('Lamp Flash belongs to a school you do not have.');
   });
 
   it('an effect of one’s own is a medium test at the mode’s cost, and learning is not part of this mode', async () => {
@@ -408,7 +411,10 @@ describe('the Extreme mode, in play', () => {
     expect(c, 'the fight began').toBeTruthy();
     const hero = Object.values(c.fighters).find((f) => f.isProtagonist)!;
     expect(hero.abilities).toContain('firedart');
-    expect(hero.abilities).toHaveLength(24);
+    // The school's twenty-four, and the world's own three of its paths: each carried with its world name.
+    expect(hero.abilities).toHaveLength(27);
+    expect(hero.own!.roof_fall).toMatchObject({ name: 'Roof-Fall', named: true, signature: true, combat: { type: 'damage', value: 6 } });
+    expect(hero.costs!.roof_fall).toBe(6);
     expect(hero.costs!.firedart).toBe(3);
     expect(hero.costs!.wildfire).toBe(10);
     if (s.combat?.awaiting === 'action') {
@@ -423,9 +429,10 @@ describe('the Extreme mode, in play', () => {
 describe('teachers in built worlds', () => {
   it('a word from the builder becomes the abilities someone can teach, in a world of paths only', async () => {
     const focus = await demoTemplate();
-    expect(focus.world.people.osk!.teaches).toEqual(ABILITIES.stoneskin && ['stoneskin', 'sure_footing', 'hold_fast', 'stone_ward', 'shape_stone', 'unyielding']);
+    // A master of earth teaches every earth ability, the world's own among them (decision 123), lowest tier first.
+    expect(focus.world.people.osk!.teaches).toEqual(ABILITIES.stoneskin && ['sure_footing', 'stoneskin', 'seam_sense', 'stone_ward', 'hold_fast', 'roof_fall', 'shape_stone', 'unyielding']);
     expect(focus.world.people.osk!.kind).toBe('mentorship');
-    expect(focus.world.people.wren!.teaches).toEqual(['dusk_eyes', 'glimmer']);
+    expect(focus.world.people.wren!.teaches).toEqual(['glimmer', 'dusk_eyes']); // by tier, then by the world's names: Lamp Flash, Pit Eyes
     expect(focus.world.people.bram!.teaches).toBeUndefined();
     expect(checkWorld(focus.world)).toEqual([]);
     const off = await demoTemplate({ powers: 'off' });
@@ -438,7 +445,7 @@ describe('teachers in built worlds', () => {
     s.story.world.people.osk!.placeId = 'long_table';
     s.story.protagonist.xp = 3;
     rolls(s.story, 1);
-    await s.submit('I ask Osk to teach me Sure Footing.');
+    await s.submit('I ask Osk to teach me Ladder Feet.');
     expect(s.story.protagonist.found).toEqual([{ id: 'sure_footing', by: 'osk' }]); // a mentor gives the first lesson to anyone
     expect(s.learn('sure_footing')).toMatchObject({ passed: true });
     expect(s.story.protagonist.sheet.abilities).toEqual(['stoneskin', 'sure_footing']);

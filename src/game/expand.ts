@@ -161,7 +161,7 @@ export function personOf(p: ExpandOut['people'][number], ids: Ids, where: (id: u
     values: (Array.isArray(p.values) ? p.values : []).map((v) => word(v, 28)).filter(Boolean).slice(0, 4), valuesKnown: [],
     grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 },
     fight: fightStats(FIGHTERS.includes(p.fighter) ? p.fighter : 'no', !!p.fights_at_range), aliases: [],
-    ...(p.craft && (PATHS as readonly string[]).includes(p.craft.path) && p.craft.mastery in MASTERY && teachesOf(p.craft, world.rules.powers).length ? { teaches: teachesOf(p.craft, world.rules.powers) } : {}),
+    ...(p.craft && (PATHS as readonly string[]).includes(p.craft.path) && p.craft.mastery in MASTERY && teachesOf(p.craft, world.rules.powers, world.library).length ? { teaches: teachesOf(p.craft, world.rules.powers, world.library) } : {}),
     // A power of their own, in a world of gifts: its tier is the code's to set, from how able they are.
     ...(world.rules.powers === 'gift' && personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no') ? { power: personPower(p.power, FIGHTERS.includes(p.fighter) ? p.fighter : 'no')! } : {}),
     // Their power scale, in a world with scales (decision 112).

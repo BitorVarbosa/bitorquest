@@ -6,11 +6,11 @@
 // returns, and a character proposed by the world builder is passed through `repair`, so that nothing
 // illegal reaches a story however it was made.
 import { t } from '../i18n';
-import { ABILITIES, STARTING_TIER } from './abilities';
+import { BASE_LIBRARY, STARTING_TIER, abilityName, pathLabel, type Library } from './abilities';
 import { GIFT_KINDS_MAX, GIFT_RANK_START, STAGGER_FROM_TIER, WARD_RANK, cleanGift, isGiftKind, type GiftLimits } from './gift';
 import { POWER_LEVELS, SKILL_COST, type PowerLevel } from './sheet';
 import { traitDef, traitDetail, traitInfo } from './traits';
-import { ATTRIBUTES, PATHS, SKILLS, maxEnergy, maxHp, pathName, traitKey, type Attribute, type Gift, type Path, type PowersMode, type Sheet, type SkillName } from './types';
+import { ATTRIBUTES, PATHS, SKILLS, maxEnergy, maxHp, traitKey, type Attribute, type Gift, type Path, type PowersMode, type Sheet, type SkillName } from './types';
 
 /**
  * What a gift may be when a story starts: no rank above 3, one move for each rank, and none above
@@ -39,6 +39,8 @@ export interface CreationRules {
   /** No path may start higher than this. */
   pathCap: number;
   ancestries: Ancestry[];
+  /** The world's library (decision 123): its words for the paths and abilities, and its own abilities. Absent: the library as it is. */
+  library?: Library;
 }
 
 /** A character being made: the choices only. Hit points, energy and totals follow from them. */
@@ -132,6 +134,7 @@ export function sheetOf(d: CharacterDraft, rules: CreationRules): Sheet {
 
 /** Check a draft against the rules of its world. Everything the editor shows about points and problems comes from here. */
 export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
+  const lib = rules.library ?? BASE_LIBRARY;
   const problems: Problem[] = [];
   const level = POWER_LEVELS[rules.level];
   const a = ancestryOf(d, rules);
@@ -151,11 +154,11 @@ export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
   let paths = 0;
   for (const k of PATHS) {
     const v = d.paths[k] ?? 0;
-    if (!Number.isInteger(v) || v < 0) problems.push({ area: 'paths', text: t('{name} must be a whole number.', { name: pathName(k) }) });
+    if (!Number.isInteger(v) || v < 0) problems.push({ area: 'paths', text: t('{name} must be a whole number.', { name: pathLabel(k, lib) }) });
     else if (rules.powers === 'off' && v > 0) problems.push({ area: 'paths', text: t('This world has no powers: paths stay at 0.') });
     else if (rules.powers === 'extreme' && v > 0) problems.push({ area: 'paths', text: t('In this world powers are schools, bought as advantages: paths stay at 0.') });
     else if (rules.powers === 'gift' && v > 0) problems.push({ area: 'paths', text: t('In this world a power is one of your own: paths stay at 0.') });
-    else if (v > rules.pathCap) problems.push({ area: 'paths', text: t('{name} cannot start higher than {cap} in this world.', { name: pathName(k), cap: rules.pathCap }) });
+    else if (v > rules.pathCap) problems.push({ area: 'paths', text: t('{name} cannot start higher than {cap} in this world.', { name: pathLabel(k, lib), cap: rules.pathCap }) });
     paths += Math.max(0, v || 0);
   }
 
@@ -199,13 +202,13 @@ export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
   const abilityRoom = rules.powers === 'focus' ? paths : 0;
   const known = new Set<string>();
   for (const id of d.abilities) {
-    const ab = ABILITIES[id];
+    const ab = lib.byId[id];
     if (!ab) { problems.push({ area: 'abilities', text: t('“{id}” is not an ability the game knows.', { id }) }); continue; }
-    if (known.has(id)) { problems.push({ area: 'abilities', text: t('{name} is listed twice.', { name: t(ab.name) }) }); continue; }
+    if (known.has(id)) { problems.push({ area: 'abilities', text: t('{name} is listed twice.', { name: abilityName(ab) }) }); continue; }
     known.add(id);
     const focus = d.paths[ab.path] ?? 0;
-    if (focus < ab.tier) problems.push({ area: 'abilities', text: t('{name} needs {path} {tier}; you have {path} {focus}.', { name: t(ab.name), path: pathName(ab.path), tier: ab.tier, focus }) });
-    else if (ab.tier > STARTING_TIER) problems.push({ area: 'abilities', text: t('{name} is not common knowledge: it has to be found in the story.', { name: t(ab.name) }) });
+    if (focus < ab.tier) problems.push({ area: 'abilities', text: t('{name} needs {path} {tier}; you have {path} {focus}.', { name: abilityName(ab), path: pathLabel(ab.path, lib), tier: ab.tier, focus }) });
+    else if (ab.tier > STARTING_TIER) problems.push({ area: 'abilities', text: t('{name} is not common knowledge: it has to be found in the story.', { name: abilityName(ab) }) });
   }
   if (d.abilities.length > abilityRoom) {
     problems.push({
@@ -302,6 +305,7 @@ export function blankDraft(rules: CreationRules): CharacterDraft {
 export function repair(input: CharacterDraft, rules: CreationRules): { draft: CharacterDraft; changes: string[] } {
   const changes: string[] = [];
   const d: CharacterDraft = structuredClone(input);
+  const lib = rules.library ?? BASE_LIBRARY;
   const clamp = (v: unknown, hi: number) => Math.max(0, Math.min(hi, Number.isFinite(v) ? Math.round(v as number) : 0));
 
   if (!rules.ancestries.some((x) => x.id === d.ancestry)) d.ancestry = (rules.ancestries[0] ?? PLAIN_ANCESTRY).id;
@@ -315,9 +319,9 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
     const was = d.paths[k] ?? 0;
     const v = clamp(was, pathTop);
     if (v !== was) {
-      changes.push(rules.powers === 'off' ? t('{name} was removed: this world has no powers.', { name: pathName(k) })
-        : rules.powers === 'gift' ? t('{name} was removed: in this world a power is one of your own.', { name: pathName(k) })
-          : t('{name} was lowered to {value}, the most this world allows at the start.', { name: pathName(k), value: v }));
+      changes.push(rules.powers === 'off' ? t('{name} was removed: this world has no powers.', { name: pathLabel(k, lib) })
+        : rules.powers === 'gift' ? t('{name} was removed: in this world a power is one of your own.', { name: pathLabel(k, lib) })
+          : t('{name} was lowered to {value}, the most this world allows at the start.', { name: pathLabel(k, lib), value: v }));
     }
     if (v > 0) d.paths[k] = v; else delete d.paths[k];
   }
@@ -383,7 +387,7 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
   // Abilities: known to the game, common knowledge, within the character's Focus, and no more than there is room for.
   const room = rules.powers === 'focus' ? PATHS.reduce((sum, k) => sum + (d.paths[k] ?? 0), 0) : 0;
   const abilities = [...new Set(d.abilities)].filter((id) => {
-    const ab = ABILITIES[id];
+    const ab = lib.byId[id];
     return !!ab && ab.tier <= STARTING_TIER && (d.paths[ab.path] ?? 0) >= ab.tier;
   }).slice(0, room);
   if (abilities.length !== d.abilities.length) changes.push(t('Abilities that cannot be known at the start were removed.'));
@@ -403,8 +407,8 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
       const top = [...PATHS].sort((x, y) => (d.paths[y] ?? 0) - (d.paths[x] ?? 0))[0]!;
       d.paths[top] = (d.paths[top] ?? 0) - 1;
       if (!d.paths[top]) delete d.paths[top];
-      d.abilities = d.abilities.filter((id) => (d.paths[ABILITIES[id]!.path] ?? 0) >= ABILITIES[id]!.tier).slice(0, PATHS.reduce((sum, k) => sum + (d.paths[k] ?? 0), 0));
-      changes.push(t('{name} was lowered to fit the points.', { name: pathName(top) }));
+      d.abilities = d.abilities.filter((id) => (d.paths[lib.byId[id]!.path] ?? 0) >= lib.byId[id]!.tier).slice(0, PATHS.reduce((sum, k) => sum + (d.paths[k] ?? 0), 0));
+      changes.push(t('{name} was lowered to fit the points.', { name: pathLabel(top, lib) }));
     } else if (d.gift && d.gift.rank > (d.gift.kinds.includes('ward') ? WARD_RANK : 1)) {
       // The power itself is what the player asked for: it is lowered, never taken away, and a ward never below the rank it works from.
       d.gift = cleanGift({ ...d.gift, rank: d.gift.rank - 1 }, GIFT_AT_START);

@@ -233,7 +233,9 @@ valem, digam o que disserem estes campos.
   atrás continua aí, se você quiser usar).
 - **Poderes**, definidos pelo mundo: nenhum; Foco (seis caminhos, técnicas aprendidas uma a uma, com
   quem as ensina ou ousando tentar); Extremo (escolas inteiras de poder, amplas e caras); ou Dom (um
-  poder só seu, descrito com as suas palavras).
+  poder só seu, descrito com as suas palavras). Um mundo de caminhos ou de escolas dá a eles nomes
+  próprios, renomeia cada técnica para combinar, e tem algumas técnicas que nenhum outro mundo tem:
+  elas vêm marcadas "Deste mundo" nas telas do personagem.
 - **Um poder só seu**, num mundo de Dom. Diga o que ele é ao descrever o seu personagem ("comi uma
   fruta que deixou o meu corpo de borracha") e o construtor o propõe: um nome, o que ele abrange, o
   limite dele, um nível e algumas técnicas. O que ele faz o tempo todo é simplesmente verdade na

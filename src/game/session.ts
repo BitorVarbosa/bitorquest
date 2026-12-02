@@ -10,14 +10,14 @@
 //
 // No React and no browser storage in here: the interface and the headless playtest drive the same code.
 import {
-  ABILITIES, GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel,
+  GIFT_TEXT, GIFT_WORKED_MAX, PATHS, STAGES, XP_TO_LEARN, act, addMinutes, applyBond, canAttempt, canImprovise, canLearn, canStagger, canUseAbility, clockLabel, commandOf, condition, conditionLabel, durationLabel, libraryFor,
   GIFT_IN_PLAY, XP_TO_AWAKEN, canKeep, canRaiseGift, cleanGift, forgetMove, keepMove, raiseGift,
   OWN_POWER, hasPower, isTakingKind, movePower, powerById, powersOf, splitMoveKey, withPower, type HeldPower, type TakingKind,
   criticalTest, hazardDamage, scaleTest, testTarget, type Hazard,
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
   isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
   canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
-  type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type FightAim, type GiftKind, type NewCombatant, type Path, type Power, type Rng,
+  type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type FightAim, type GiftKind, type Library, type NewCombatant, type Path, type Power, type Rng,
 } from '../engine';
 import { listOf, m, tl, tln, type Lang } from '../i18n';
 import { Unusable, slug } from './builder';
@@ -634,6 +634,12 @@ export class Session {
   private get lang(): Lang { return this.story.settings.language === 'pt' ? 'pt' : 'en'; }
   /** A word of the rules (an ability, a stage of a bond, a path) in the story's language. */
   private rule(word: string): string { return tl(this.lang, word); }
+  /** The world's library (decision 123): its words for its paths and abilities, and its own abilities. */
+  private get lib(): Library { return libraryFor(this.story.world.library); }
+  /** A path as the player reads it: the world's name for it, or the rules' word in the story's language. */
+  private pathWord(path: Path): string { return this.lib.paths[path]?.name ?? this.rule(path); }
+  /** A path as the narrator is told it: the world's name for it, or its own. */
+  private pathTold(path: Path): string { return this.lib.paths[path]?.name ?? path; }
   private person(id: string): Person | undefined { return Object.hasOwn(this.story.world.people, id) ? this.story.world.people[id] : undefined; }
   private name(id: string): string { return id === YOU ? this.story.protagonist.name : (this.person(id)?.name ?? id); }
 
@@ -818,13 +824,13 @@ export class Session {
     const story = this.story;
     const p = story.protagonist;
     const found = p.found ?? [];
-    const ability = ABILITIES[id];
+    const ability = this.lib.byId[id];
     const entry = found.find((f) => f.id === id);
-    if (!this.canChange || this.combat || story.over || !ability || !entry || canLearn(p.sheet, found, id, p.xp, XP_TO_LEARN)) return null;
+    if (!this.canChange || this.combat || story.over || !ability || !entry || canLearn(p.sheet, found, id, p.xp, XP_TO_LEARN, this.lib)) return null;
     return this.between(() => {
       p.xp -= XP_TO_LEARN;
       // A plain roll: no table style softens it, because nothing in the story hangs on it.
-      const label = tl(this.lang, 'learn {ability}', { ability: this.rule(ability.name) });
+      const label = tl(this.lang, 'learn {ability}', { ability: this.powerName(ability) });
       const result = runTest(p.sheet, { attribute: 'skill', skill: null, difficulty: learnDifficulty(entry), label }, 'brutal', this.rng);
       story.rolls.push({ n: story.totals.turns, clock: { ...story.clock }, placeId: this.scene.placeId, result, label, who: '', byYou: true });
       if (result.passed) {
@@ -1207,7 +1213,7 @@ export class Session {
       checkLabel: null,
       cast: cast.map((p) => ({ id: p.id, name: p.name, inParty: p.inParty, count: p.count, hostile: /hostile/i.test(p.attitude) })),
       exits: exitsFrom(this.story, scene.placeId).map((e) => ({ id: e.place.id, name: e.place.name })),
-      abilities: commandOf(this.story.protagonist.sheet, this.story.world.rules.powers).map((a) => ({ id: a.id, name: a.name })),
+      abilities: commandOf(this.story.protagonist.sheet, this.story.world.rules.powers, this.lib).map((a) => ({ id: a.id, name: a.name })),
       attemptable: withinReach(this.story).map((a) => ({ id: a.id, name: a.name })),
       teachable: [
         ...teachableHere(this.story, scene.placeId).map((t) => ({ id: t.ability.id, name: t.ability.name, by: t.teacher.id })),
@@ -1367,16 +1373,16 @@ export class Session {
 
   // ---------- Powers ----------
 
-  /** A power as the player reads its name: a move's is their own words; an ability's is the rules', in the story's language. */
-  private powerName(pw: Pick<Power, 'name' | 'own'>): string {
-    return pw.own ? pw.name : this.rule(pw.name);
+  /** A power as the player reads its name: a move's is their own words, and so is an ability the world named (decision 123); the library's is the rules', in the story's language. */
+  private powerName(pw: Pick<Power, 'name' | 'own' | 'named'>): string {
+    return pw.own || pw.named ? pw.name : this.rule(pw.name);
   }
 
   /** Something the protagonist can use, by id: a library ability, or in a world of gifts one of their moves. */
   private heroPower(id: string): Power | undefined {
     const mode = this.story.world.rules.powers;
     // In a world of gifts there is no library: an id that is not a move (a power's own id, say) is nothing.
-    return powerOf(this.story.protagonist.sheet, id, mode) ?? (mode === 'gift' ? undefined : ABILITIES[id]);
+    return powerOf(this.story.protagonist.sheet, id, mode, this.lib) ?? (mode === 'gift' ? undefined : this.lib.byId[id]);
   }
 
   /** What the player is told when a power cannot be used. `name` is already in the story's language. */
@@ -1396,7 +1402,7 @@ export class Session {
   /** The same for an effect of the player's own invention. `path` is null in a world of gifts. */
   private cannotImprovise(reason: string, path: Path | null): string {
     if (!path) return this.cannotUse(reason, tl(this.lang, 'a new use of your power'));
-    const pathWord = this.rule(path);
+    const pathWord = this.pathWord(path);
     return reason === 'focus' ? tl(this.lang, 'That is more than your {path} can do yet.', { path: pathWord })
       : reason === 'not_learned' ? tl(this.lang, 'You have no command of {path}.', { path: pathWord })
         : this.cannotUse(reason, tl(this.lang, 'An effect of {path}', { path: pathWord }));
@@ -1456,8 +1462,8 @@ export class Session {
     // copy or a theft) is settled by the rules for powers: refused, tried, or used, and no fight begins with it.
     if (r.kind === 'ability') {
       const im = r.improvise ? this.readImprovise(r.improvise, r.ability) : null;
-      const known = !im && r.ability ? powerOf(p.sheet, r.ability, mode) : undefined;
-      const usable = im ? !im.taking && canImprovise(p.sheet, im.path, im.tier, mode, im.power?.id).ok : !!known && canUseAbility(p.sheet, known.id, mode).ok;
+      const known = !im && r.ability ? powerOf(p.sheet, r.ability, mode, this.lib) : undefined;
+      const usable = im ? !im.taking && canImprovise(p.sheet, im.path, im.tier, mode, im.power?.id).ok : !!known && canUseAbility(p.sheet, known.id, mode, this.lib).ok;
       if (!usable) return null;
     }
     const effect = r.kind !== 'ability' ? undefined
@@ -1563,7 +1569,7 @@ export class Session {
     if (effect.type === 'stagger' && target && !canStagger(target)) { this.notice = tl(this.lang, '{name} cannot be made to lose another action so soon.', { name: target.name }); return null; }
 
     const gift = mode === 'gift' ? power?.gift : undefined;
-    const pathWord = path ? this.rule(path) : '';
+    const pathWord = path ? this.pathWord(path) : '';
     const label = gift ? tl(this.lang, 'a new use of {power}', { power: gift.name }) : tl(this.lang, 'shape {path}', { path: pathWord });
     const result = runTest(p.sheet, { attribute: 'skill', skill: null, difficulty: can.difficulty, label }, 'brutal', this.rng);
     beats.push({ type: 'check', result, opposedBy: null });
@@ -1576,7 +1582,7 @@ export class Session {
     }
     beats.push({ type: 'notes', notes });
     return {
-      type: 'effect', name: gift ? `a new use of their own power (${gift.name})` : `an effect of ${path} of their own making`,
+      type: 'effect', name: gift ? `a new use of their own power (${gift.name})` : `an effect of ${path ? this.pathTold(path) : 'their power'} of their own making`,
       cost: can.cost, effect, ...(effect.needsTarget && target ? { target: target.id } : {}), worked: result.passed,
     };
   }
@@ -1697,9 +1703,9 @@ export class Session {
       beats.push({ type: 'notes', notes: [{ kind: 'info', text: tl(this.lang, 'You ate {item}. {power} is your own power now, at rank 1.', { item: eating.name, power: p.sheet.gift!.name }) }] });
     }
     // An ability of the library or, in a world of gifts, a move of the character's own.
-    const known = r.ability ? powerOf(p.sheet, r.ability, mode) : undefined;
+    const known = r.ability ? powerOf(p.sheet, r.ability, mode, this.lib) : undefined;
     if (r.kind === 'ability' && known) {
-      const can = canUseAbility(p.sheet, known.id, mode);
+      const can = canUseAbility(p.sheet, known.id, mode, this.lib);
       const ability = this.powerName(known);
       if (can.ok) {
         // (Turned on someone who can fight, a power that acts on them there has already begun the fight: fightIn.)
@@ -1716,7 +1722,7 @@ export class Session {
           : tl(this.lang, '{ability} · {cost} energy', { ability, cost: can.cost }) }] });
       } else if (can.reason === 'not_learned' && mode === 'focus') {
         // Not learned, but within reach: an attempt. Harder, dearer, and the energy is spent either way.
-        const attempt = canAttempt(p.sheet, known.id);
+        const attempt = canAttempt(p.sheet, known.id, this.lib);
         if (!attempt.ok) { this.notice = attempt.reason === 'focus' ? tl(this.lang, 'You have not learned {ability}, and it needs more Focus than you have to try it.', { ability }) : cannot(attempt.reason, ability); return 'answered'; }
         p.sheet.energy -= attempt.cost;
         lines.push(`attempt: ${p.name} tries ${known.name}, which they have never learned (${known.text}) The check below says whether it works. If it does, it works as described; if not, the effort is spent and it fizzles or goes a little wrong.`);
@@ -1766,12 +1772,12 @@ export class Session {
       p.sheet.energy -= can.cost;
       lines.push(gift
         ? `improvised: ${p.name} uses their own power (${gift.name}) in a way that is new to them, as the player described. Its reach is ${tier} of 4 (${REACH[tier]}): keep it within that. The check below says whether it works.`
-        : `improvised: ${p.name} shapes ${path} into an effect of their own, as the player described. Its reach is ${tier} of 4 (${REACH[tier]}): keep it within that. The check below says whether it works.`);
-      const pathWord = path ? this.rule(path) : '';
+        : `improvised: ${p.name} shapes ${path ? this.pathTold(path) : 'their power'} into an effect of their own, as the player described. Its reach is ${tier} of 4 (${REACH[tier]}): keep it within that. The check below says whether it works.`);
+      const pathWord = path ? this.pathWord(path) : '';
       // The label goes to the narrator in English; the roll is shown with it in the story's language.
       const result = gift
         ? this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `a new use of ${gift.name}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'a new use of {power}', { power: gift.name }))
-        : this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `shape ${path}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'shape {path}', { path: pathWord }));
+        : this.rollCheck({ attribute: 'skill', skill: null, difficulty: can.difficulty, label: `shape ${path ? this.pathTold(path) : 'power'}`, opposed_by: null, hazard: r.check?.hazard ?? null }, scene, beats, lines, hints, tl(this.lang, 'shape {path}', { path: pathWord }));
       rolled = true;
       const notes: Note[] = [{ kind: 'info', text: gift
         ? tl(this.lang, 'A new use of your power (reach {tier}) · {cost} energy', { tier, cost: can.cost })
@@ -1791,7 +1797,7 @@ export class Session {
     // Asking someone to teach an ability. Whether they will is a matter of how well they know the protagonist.
     if (r.kind === 'learn' && known && mode === 'focus') {
       const teacher = teachableHere(story, scene.placeId, 99).find((t) => t.ability.id === known.id)?.teacher;
-      const ability = this.rule(known.name);
+      const ability = this.powerName(known);
       if (p.sheet.abilities.includes(known.id)) { this.notice = tl(this.lang, 'You already know {ability}.', { ability }); return 'answered'; }
       if ((p.found ?? []).some((f) => f.id === known.id)) { this.notice = tl(this.lang, 'You have already been shown {ability}. Learn it on the Character screen.', { ability }); return 'answered'; }
       if (teacher) {

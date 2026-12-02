@@ -6,7 +6,7 @@
 // those words), a few hundred times each, and puts the result into words that match the "Fights:" word on
 // every card. The dice are its own, seeded from the hero's numbers: never the story's (decisions 27 and
 // 48), and the same sheet always gives the same words. Worked out again only when the numbers change.
-import { WARD_RANK, abilityCost, commandOf, fightsAtRange, makeRng, maxEnergy, maxHp, winChance, type NewCombatant, type Sheet } from '../engine';
+import { WARD_RANK, abilityCost, commandOf, fightsAtRange, libraryFor, makeRng, maxEnergy, maxHp, winChance, type NewCombatant, type Sheet } from '../engine';
 import { SCALE_STEP, type Scale } from './scales';
 import { fightStats, type FighterLevel } from './world';
 import type { Story, World } from './types';
@@ -28,10 +28,11 @@ export function heroFighter(story: Story, full = false): NewCombatant {
  * A sheet as a fighter: the protagonist in play, or a hero still being made (decision 121). Its fields are in the order
  * STANDING's dice are seeded from, so the same sheet always gives the same words.
  */
-function sheetFighter(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>, scale: Scale | undefined, name: string, hp: number, energy: number): NewCombatant {
+function sheetFighter(s: Sheet, world: Pick<World, 'rules' | 'disciplines' | 'library'>, scale: Scale | undefined, name: string, hp: number, energy: number): NewCombatant {
   const mode = world.rules.powers;
-  const command = commandOf(s, mode);
-  const moves = command.filter((a) => a.own);
+  const command = commandOf(s, mode, libraryFor(world.library));
+  // The moves of a gift, and the abilities as this world knows them (its own among them): what each one is goes with the fighter.
+  const moves = command.filter((a) => a.own || a.named);
   const ward = wardOf(s, world);
   return {
     id: HERO_FIGHTER, name, side: 'you', isProtagonist: true, strength: s.strength, skill: s.skill, armor: s.armor, firepower: s.firepower,
@@ -40,7 +41,7 @@ function sheetFighter(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>, sca
     hp, hpMax: maxHp(s), quick: s.advantages.includes('Quick Reflexes'), energy,
     abilities: command.map((a) => a.id),
     costs: Object.fromEntries(command.map((a) => [a.id, abilityCost(a, mode)])),
-    // The moves of a gift are not in the library: the fighter carries what each one is.
+    // Looked up before the library, so a fight uses the world's names and its own abilities.
     ...(moves.length ? { own: Object.fromEntries(moves.map((a) => [a.id, a])) } : {}),
     // Their power scale (decision 112), their ward if their power has one, and the disciplines they practise (a way through someone else's).
     ...(scale ? { scale: SCALE_STEP[scale] } : {}),
@@ -68,7 +69,7 @@ function wardOf(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>): { throug
  * fighter of their own scale, at full health, played as STANDING plays a hero in play, with the chance of winning each
  * and its words. What the player sees beside the level they choose: how much stronger they are than people here.
  */
-export function measureSheet(s: Sheet, world: Pick<World, 'rules' | 'disciplines'>, scale?: Scale): { level: (typeof MEASURED)[number]; chance: number; words: string }[] {
+export function measureSheet(s: Sheet, world: Pick<World, 'rules' | 'disciplines' | 'library'>, scale?: Scale): { level: (typeof MEASURED)[number]; chance: number; words: string }[] {
   const hero = sheetFighter(s, world, scale && scale !== 'ordinary' ? scale : undefined, '', maxHp(s), maxEnergy(s));
   const key = JSON.stringify(hero, (k, v) => (k === 'name' ? undefined : v));
   return MEASURED.map((level) => {

@@ -4,7 +4,7 @@
 // only a fight adds a row, for its fighters.
 // PC: rail | people | story | character, journal and ways out.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { ATTRIBUTES, PATHS, SCHOOLS, abilityById, conditionLabel, isUp, maxEnergy, maxHp, schoolsOf, stageName, traitInfo, type Combat, type Combatant } from '../../engine';
+import { ATTRIBUTES, PATHS, abilityById, abilityName, conditionLabel, isUp, libraryFor, maxEnergy, maxHp, pathLabel, schoolLabel, schoolsOf, stageName, traitInfo, traitLabel, type Combat, type Combatant } from '../../engine';
 import { castOf, exitsFrom } from '../../game/cards';
 import { SERVICE_NAME } from '../../game/llm/models';
 import { fightersForDisplay, type Blocker, type Session } from '../../game/session';
@@ -15,7 +15,7 @@ import type { GameEvent, Person, Story, Turn } from '../../game/types';
 import { m, t, tn } from '../../i18n';
 import { useApp } from '../app';
 import { Dock, NARRATOR, type Rolling } from '../components/PlayDock';
-import { AsideView, AskCard, LiveTurn, TurnView, Waiting, attributeName, condClass, condText, pathName, type Pickable } from '../components/PlayLog';
+import { AsideView, AskCard, LiveTurn, TurnView, Waiting, attributeName, condClass, condText, type Pickable } from '../components/PlayLog';
 import { EndCard, FactSheet, PassageBar, TakeBar, type Picked } from '../components/Tools';
 import { href, useRoute } from '../router';
 import { Nav, StoryMenu, TopBar, useShell } from '../Shell';
@@ -483,6 +483,8 @@ function Fate({ session }: { session: Session }) {
 }
 
 function ContextPane({ story }: { story: Story }) {
+  // The world's names for its paths, schools and abilities (decision 123).
+  const lib = libraryFor(story.world.library);
   const p = story.protagonist;
   const s = p.sheet;
   const scene = story.scenes[story.scenes.length - 1]!;
@@ -512,14 +514,14 @@ function ContextPane({ story }: { story: Story }) {
           {ATTRIBUTES.map((k) => <div key={k}><dt>{attributeName(k)}</dt><dd className={s[k] === 0 ? 'zero' : ''}>{s[k]}</dd></div>)}
         </dl>
         <dl className="facts">
-          {PATHS.some((k) => (s.paths[k] ?? 0) > 0) && <div><dt>{t('Paths')}</dt><dd>{PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => <span key={k} className="tag">{pathName(k)} <b>{s.paths[k]}</b></span>)}</dd></div>}
+          {PATHS.some((k) => (s.paths[k] ?? 0) > 0) && <div><dt>{t('Paths')}</dt><dd>{PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => <span key={k} className="tag">{pathLabel(k, lib)} <b>{s.paths[k]}</b></span>)}</dd></div>}
           {story.world.rules.powers === 'gift'
             // A power of one's own and its moves: the player's words, shown as written.
             ? s.gift && <div><dt>{t('Power')}</dt><dd><span className="tag"><b>{s.gift.name}</b> {s.gift.rank}</span>{s.gift.moves.map((mv) => <span key={mv.id} className="tag">{mv.name} {mv.tier}</span>)}</dd></div>
             : story.world.rules.powers === 'extreme'
-            ? schoolsOf(s).length > 0 && <div><dt>{t('Schools')}</dt><dd>{schoolsOf(s).map((id) => <span key={id} className="tag"><b>{t(SCHOOLS[id].name)}</b></span>)}</dd></div>
-            : s.abilities.length > 0 && <div><dt>{t('Abilities')}</dt><dd>{s.abilities.map((id) => abilityById(id)).filter((x) => !!x).map((ab) => <span key={ab.id} className="tag"><b>{t(ab.name)}</b> {pathName(ab.path)} {ab.tier}</span>)}</dd></div>}
-          {s.advantages.length > 0 && <div><dt>{t('Advantages')}</dt><dd className="list">{s.advantages.map((x) => <span key={x} title={t(traitInfo(x, 'advantage').summary)}>{t(x)}</span>)}</dd></div>}
+            ? schoolsOf(s).length > 0 && <div><dt>{t('Schools')}</dt><dd>{schoolsOf(s).map((id) => <span key={id} className="tag"><b>{schoolLabel(id, lib)}</b></span>)}</dd></div>
+            : s.abilities.length > 0 && <div><dt>{t('Abilities')}</dt><dd>{s.abilities.map((id) => abilityById(id, lib)).filter((x) => !!x).map((ab) => <span key={ab.id} className="tag"><b>{abilityName(ab)}</b> {pathLabel(ab.path, lib)} {ab.tier}</span>)}</dd></div>}
+          {s.advantages.length > 0 && <div><dt>{t('Advantages')}</dt><dd className="list">{s.advantages.map((x) => <span key={x} title={t(traitInfo(x, 'advantage').summary)}>{traitLabel(x, lib)}</span>)}</dd></div>}
           {s.skills.length > 0 && <div><dt>{t('Skills')}</dt><dd className="list">{s.skills.map((x) => <span key={x}>{t(x)}</span>)}</dd></div>}
         </dl>
       </section>

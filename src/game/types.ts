@@ -2,7 +2,7 @@
 // Plain JSON-serialisable data throughout. A story in memory is its present state plus the transcript
 // of the scene being played and the one before it; the transcripts of older scenes are kept in storage
 // (SceneArchive) and are read back only to rewind into them or to export the story.
-import type { Ancestry, Art, AttackEvent, BondTier, Clock, Combat, CombatEvent, EffectKind, Found, Gift, PowerLevel, PowersMode, Sheet, TableStyle, TestResult, Worked } from '../engine';
+import type { Ancestry, Art, AttackEvent, BondTier, Clock, Combat, CombatEvent, EffectKind, Found, Gift, PowerLevel, PowersMode, Sheet, TableStyle, TestResult, Worked, WorldLibrary } from '../engine';
 import type { Undo } from './patch';
 import type { Scale } from './scales';
 
@@ -310,6 +310,11 @@ export interface World {
   };
   /** The peoples a character of this world can belong to. The first is the common one, with no traits. A world with none has only that. */
   ancestries?: Ancestry[];
+  /**
+   * In a world of paths or schools: its own words for its powers (decision 123), what it calls the paths and the
+   * schools, the library's abilities as they are known here, and abilities of its own. Absent: the library as it is.
+   */
+  library?: WorldLibrary;
   /** In a world of gifts: the powers that are taught here, or awaken (four at most). */
   disciplines?: Discipline[];
   /** In a world of gifts: the items of power waiting to be found (two at most). */

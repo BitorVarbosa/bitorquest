@@ -218,7 +218,9 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
   softened once a chapter), Brutal (what the dice say stands; going back is still there, if you choose to use it).
 - **Powers**, set by the world: none; Focus (six paths, abilities learned one at a time, from people
   who teach them or by daring to try); Extreme (whole schools of power, broad and costly); or Gift
-  (one power of your own, described in your words).
+  (one power of your own, described in your words). A world of paths or schools names them in its
+  own terms, renames every ability to fit, and has a few abilities no other world has: they are marked
+  "Of this world" on the character screens.
 - **A power of your own**, in a Gift world. Say what it is when you describe your character ("I ate
   a fruit that made my body rubber") and the builder proposes it: a name, what it covers, its limit,
   a rank, and a few moves. What it does all the time is simply true in the story. A **move** is yours

@@ -1,7 +1,7 @@
 // The dock under the story: the dice while they wait to be thrown, Continue while there is more to
 // read, otherwise the input. In a fight it holds the actions of a turn instead.
 import { useEffect, useRef, useState } from 'react';
-import { conditionLabel, isUp, type Combat, type Combatant, type Power, abilityById, abilityCost, commandOf, powersOf } from '../../engine';
+import { conditionLabel, isUp, type Combat, type Combatant, type Power, abilityById, abilityCost, abilityName, abilityText, commandOf, libraryFor, powersOf } from '../../engine';
 import { fightersForDisplay, type Session } from '../../game/session';
 import type { Person, Story } from '../../game/types';
 import { t } from '../../i18n';
@@ -147,7 +147,9 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   // this world: what the fight holds (a power borrowed during it included), not what the sheet says.
   // In a world of gifts, power by power, in the order the character holds them.
   const mode = session.story.world.rules.powers;
-  const command: Power[] = hero?.abilities ? hero.abilities.map((id) => hero.own?.[id] ?? abilityById(id)).filter((x): x is Power => !!x) : commandOf(p.sheet, mode);
+  // The world's library (decision 123): its names, and its own abilities.
+  const lib = libraryFor(session.story.world.library);
+  const command: Power[] = hero?.abilities ? hero.abilities.map((id) => hero.own?.[id] ?? abilityById(id, lib)).filter((x): x is Power => !!x) : commandOf(p.sheet, mode, lib);
   const order = powersOf(p.sheet).map((x) => x.id);
   const rankOf = (x: Power) => (x.of ? Math.max(0, order.indexOf(x.of)) : 0);
   const abilities = command.filter((x) => !!x.combat).sort((x, y) => rankOf(x) - rankOf(y) || abilityCost(x, mode) - abilityCost(y, mode));
@@ -219,15 +221,15 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
               const needs = ab!.combat!.needsTarget;
               const cost = hero?.costs?.[ab!.id] ?? abilityCost(ab!, mode);
               const cannot = energy < cost || (needs && !target);
-              // A move of one's own power is the player's words: shown as written, never looked up.
-              const words = ab!.own ? ab!.text : t(ab!.text);
+              // A move of one's own power is the player's words, and an ability the world named is the world's: shown as written, never looked up.
+              const words = abilityText(ab!);
               const does = fightLine(ab!.combat!);
               // With moves of several powers, a small header names each power (its name is shown as written).
               const head = groups && (i === 0 || abilities[i - 1]!.of !== ab.of) ? <div className="pick-h" key={`h-${ab.of ?? ''}`}>{powerName(ab.of)}</div> : null;
               return [head,
                 <button key={ab!.id} className="row" disabled={cannot} onClick={() => { setSheet(null); void session.combatAct({ type: 'ability', ability: ab!.id, target: needs ? target?.id : undefined }); }}>
                   <span className="grow">
-                    <span className="row-t">{ab!.own ? ab!.name : t(ab!.name)}</span>
+                    <span className="row-t">{abilityName(ab!)}</span>
                     {words && <span className="row-s">{words}</span>}
                     {/* What it does here, in the rules' own words: a player's line for a move need not say. */}
                     <span className="row-s">{does[0]!.toUpperCase() + does.slice(1)}.{needs && target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{energy < cost ? ` ${t('Not enough energy.')}` : ''}</span>

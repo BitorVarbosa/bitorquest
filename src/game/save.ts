@@ -12,7 +12,7 @@
 //
 // A story file (export) is the story plus the transcripts kept beside it, so it is complete in itself.
 // The API key is not part of a story and never appears in a file.
-import { GIFT_IN_PLAY, cleanArts, cleanGift } from '../engine';
+import { GIFT_IN_PLAY, cleanArts, cleanGift, cleanWorldLibrary } from '../engine';
 import { t } from '../i18n';
 import { buildPacket } from './cards';
 import { tidyDetails } from './details';
@@ -180,6 +180,11 @@ export function upgrade(raw: unknown): Loaded {
     if (isObject(story.world) && story.world.laws !== undefined) {
       const laws = cleanLaws(story.world.laws);
       if (laws.length) story.world.laws = laws; else delete story.world.laws;
+    }
+    // A world's words for its powers (decision 123) reach the narrator and the referee as written: held to their shapes.
+    if (isObject(story.world) && story.world.library !== undefined) {
+      const library = cleanWorldLibrary(story.world.library);
+      if (library) story.world.library = library; else delete story.world.library;
     }
     // What the narrator is always told of the world can be the player's own words (decision 117): held to its length on every read.
     if (isObject(story.world) && typeof story.world.core === 'string' && story.world.core.length > CORE_MAX) story.world.core = cleanCore(story.world.core);

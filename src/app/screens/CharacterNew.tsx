@@ -7,6 +7,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import {
   ATTRIBUTES, GIFT_AT_START, GIFT_RANK_MAX, GIFT_RANK_START, GIFT_TEXT, PATHS, POWER_LEVELS, SKILLS, SKILL_INFO, STARTING_TIER, abilitiesOf, ancestryCost, ancestryOf, blankDraft, check, fightEffect, has, nextMoveId, traitsFor,
   isEffectKind, levelName, sheetOf, traitDef, traitDetail, traitInfo,
+  BASE_LIBRARY, abilityName, abilityText, schoolOfTrait, traitLabel, type Library,
   type Ability, type Ancestry, type Attribute, type CharacterCheck, type CharacterDraft, type CreationRules, type Gift, type GiftMove, type Path, type PowersMode, type ProblemArea, type Sheet,
   type PowerLevel, type SkillName, type TableStyle, type TraitDef, type TraitKind,
 } from '../../engine';
@@ -56,7 +57,8 @@ const STYLES: { id: TableStyle; name: string; text: string; n: number }[] = [
   { id: 'adventure', name: m('Adventure'), text: m('A death test is softened once a chapter. {n} destiny points a chapter.'), n: DESTINY_BY_STYLE.adventure },
   { id: 'brutal', name: m('Brutal'), text: m('Death is permanent. No destiny points. Going back is still there, to use or not.'), n: 0 },
 ];
-const ABILITY_BY_ID = new Map<string, Ability>(PATHS.flatMap((p) => abilitiesOf(p)).map((ab) => [ab.id, ab]));
+/** A path as the player reads it: the world's name and line for it (decision 123), or the rules' own in the interface language. */
+const pathInfo = (k: Path, lib: Library): { name: string; text: string } => ({ name: lib.paths[k]?.name ?? t(PATH_INFO[k].name), text: lib.paths[k]?.text || t(PATH_INFO[k].text) });
 
 const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 const points = (n: number): string => tn(n, '{n} point', '{n} points');
@@ -93,7 +95,8 @@ function LevelChoice({ value, world, onChange, id }: { value: PowerLevel; world:
 const pointsB = (n: number): ReactNode => rich(tn(n, '<b>{n}</b> point', '<b>{n}</b> points'));
 const defName = (written: string): string => traitDef(written)?.name.toLowerCase() ?? '';
 /** A trait as written on a sheet: only the part before the colon is the rules' own text; the detail is the player's. */
-const traitName = (name: string): string => { const i = name.indexOf(': '); return i < 0 ? t(name) : `${t(name.slice(0, i))}: ${name.slice(i + 2)}`; };
+/** A trait as written on the sheet, in the interface language; a school of power by the world's name for it (decision 123). */
+const traitName = (name: string, lib?: Library): string => { const i = name.indexOf(': '); return i < 0 ? traitLabel(name, lib) : `${t(name.slice(0, i))}: ${name.slice(i + 2)}`; };
 
 type View = 'ask' | 'proposing' | 'proposed' | 'edit';
 type Carried = { name: string; text: string };
@@ -121,6 +124,8 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const worldLevel = useMemo(() => creationRules(template.world).level, [template]);
   const [heroLevel, setHeroLevel] = useState<PowerLevel>(worldLevel);
   const rules = useMemo(() => creationRules(template.world, heroLevel), [template, heroLevel]);
+  // The world's library (decision 123): its names for the paths and abilities, and its own abilities.
+  const lib = rules.library ?? BASE_LIBRARY;
   const [view, setView] = useState<View>(auto === 'empty' ? 'edit' : auto === 'propose' ? 'proposing' : 'ask');
   // A world from the library can be begun as it was built for its first hero, or as a stranger (decision 108),
   // which is what a world already played starts at. The sample world is already a stranger's.
@@ -371,13 +376,13 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   const focus = rules.powers === 'focus';
   const pathsUp = PATHS.filter((k) => (draft.paths[k] ?? 0) > 0);
   const pathsDown = PATHS.filter((k) => (draft.paths[k] ?? 0) === 0);
-  const known = draft.abilities.map((id) => ABILITY_BY_ID.get(id)).filter((ab): ab is Ability => !!ab);
+  const known = draft.abilities.map((id) => lib.byId[id]).filter((ab): ab is Ability => !!ab);
 
   const setPath = (k: Path, v: number) => set((d) => {
     if (v > 0) d.paths[k] = v; else delete d.paths[k];
     // An ability needs its path: what can no longer be known is let go, as is anything beyond one for each level.
     const room = PATHS.reduce((sum, p) => sum + (d.paths[p] ?? 0), 0);
-    d.abilities = d.abilities.filter((id) => { const ab = ABILITY_BY_ID.get(id); return !!ab && (d.paths[ab.path] ?? 0) >= ab.tier; }).slice(0, room);
+    d.abilities = d.abilities.filter((id) => { const ab = lib.byId[id]; return !!ab && (d.paths[ab.path] ?? 0) >= ab.tier; }).slice(0, room);
   });
   const setGift = (fn: (g: Gift) => void) => set((d) => { if (d.gift) fn(d.gift); });
   const setAncestry = (id: string) => set((d) => {
@@ -640,20 +645,20 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
               <div className="card card-flush">
                 {editing ? PATHS.map((k) => (
                   <div key={k} className="row cn-trait">
-                    <div className="grow"><div className="row-t">{t(PATH_INFO[k].name)}</div><div className="row-s">{t(PATH_INFO[k].text)}</div></div>
-                    <Stepper label={t(PATH_INFO[k].name)} value={draft.paths[k] ?? 0} max={rules.pathCap} onChange={(v) => setPath(k, v)} />
+                    <div className="grow"><div className="row-t">{pathInfo(k, lib).name}</div><div className="row-s">{pathInfo(k, lib).text}</div></div>
+                    <Stepper label={pathInfo(k, lib).name} value={draft.paths[k] ?? 0} max={rules.pathCap} onChange={(v) => setPath(k, v)} />
                   </div>
                 )) : (
                   <>
                     {pathsUp.map((k) => (
                       <div key={k} className="row cn-trait">
-                        <div className="grow"><div className="row-t">{t(PATH_INFO[k].name)}</div><div className="row-s">{t(PATH_INFO[k].text)}</div></div>
+                        <div className="grow"><div className="row-t">{pathInfo(k, lib).name}</div><div className="row-s">{pathInfo(k, lib).text}</div></div>
                         <div className="row-end"><Pips value={draft.paths[k] ?? 0} limit={rules.pathCap} /><b className="cn-lv">{draft.paths[k]}</b></div>
                       </div>
                     ))}
                     {pathsDown.length > 0 && (
                       <div className="row cn-trait is-zero">
-                        <div className="grow"><div className="row-t">{pathsDown.map((k) => t(PATH_INFO[k].name)).join(', ')}</div><div className="row-s">{t('Left at 0. Paths can grow later, with experience.')}</div></div>
+                        <div className="grow"><div className="row-t">{pathsDown.map((k) => pathInfo(k, lib).name).join(', ')}</div><div className="row-s">{t('Left at 0. Paths can grow later, with experience.')}</div></div>
                         <div className="row-end"><Pips value={0} limit={rules.pathCap} /><b className="cn-lv zero">0</b></div>
                       </div>
                     )}
@@ -662,7 +667,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
               </div>
               {issues('paths')}
               {!editing && known.length > 0 && (
-                <div className="grid grid-2">{known.map((ab) => <AbilityCard key={ab.id} ab={ab} />)}</div>
+                <div className="grid grid-2">{known.map((ab) => <AbilityCard key={ab.id} ab={ab} lib={lib} />)}</div>
               )}
               {!editing && issues('abilities')}
             </section>
@@ -697,9 +702,9 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                 ? <p className="help">{t('Raise a path to choose a starting ability from it.')}</p>
                 : (
                   <div className="grid grid-2">
-                    {pathsUp.flatMap((k) => abilitiesOf(k).filter((ab) => ab.tier <= Math.min(draft.paths[k] ?? 0, STARTING_TIER))).map((ab) => {
+                    {pathsUp.flatMap((k) => abilitiesOf(k, lib).filter((ab) => ab.tier <= Math.min(draft.paths[k] ?? 0, STARTING_TIER))).map((ab) => {
                       const on = draft.abilities.includes(ab.id);
-                      return <AbilityCard key={ab.id} ab={ab} pick={{ on, full: !on && draft.abilities.length >= c.abilityRoom, toggle: () => toggleAbility(ab.id) }} />;
+                      return <AbilityCard key={ab.id} ab={ab} lib={lib} pick={{ on, full: !on && draft.abilities.length >= c.abilityRoom, toggle: () => toggleAbility(ab.id) }} />;
                     })}
                   </div>
                 )}
@@ -758,7 +763,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                       const info = traitInfo(w, kind);
                       return (
                         <div key={`g-${w}`} className="row cn-trait cn-given">
-                          <div className="grow"><div className="row-t">{traitName(info.written)}</div><div className="row-s">{t(info.summary)}</div></div>
+                          <div className="grow"><div className="row-t">{traitName(info.written, lib)}</div><div className="row-s">{t(info.summary)}</div></div>
                           <div className="row-end"><span className="tag">{t(ancestry.name)}</span></div>
                         </div>
                       );
@@ -770,7 +775,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                       if (!editing) {
                         return (
                           <div key={i} className="row cn-trait">
-                            <div className="grow"><div className="row-t">{traitName(info.written)}</div><div className="row-s">{t(info.summary)}</div></div>
+                            <div className="grow"><div className="row-t">{traitName(info.written, lib)}</div><div className="row-s">{t(info.summary)}</div></div>
                             <div className="row-end">{info.effect && <span className="tag tag-accent only-desktop">{t(info.effect)}</span>}{cost}</div>
                           </div>
                         );
@@ -779,9 +784,9 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                       const id = `cn-${kind}-${i}`;
                       return (
                         <div key={i} className="cn-opt">
-                          <button type="button" className="row cn-trait cn-opt-b" aria-pressed="true" aria-label={t('Remove {name}', { name: traitName(info.written) })} onClick={() => removeTrait(kind, i)}>
+                          <button type="button" className="row cn-trait cn-opt-b" aria-pressed="true" aria-label={t('Remove {name}', { name: traitName(info.written, lib) })} onClick={() => removeTrait(kind, i)}>
                             <span className="cn-box" aria-hidden="true"><Icon name="check" size={14} strong /></span>
-                            <span className="grow"><span className="row-t">{needs ? t(def.name) : traitName(info.written)}</span><span className="row-s">{t(info.summary)}</span></span>
+                            <span className="grow"><span className="row-t">{needs ? t(def.name) : traitName(info.written, lib)}</span><span className="row-s">{t(info.summary)}</span></span>
                             <span className="row-end">{cost}</span>
                           </button>
                           {needs && def && (
@@ -867,7 +872,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
 
       {adding && (
         <TraitPicker
-          powers={rules.powers} kind={adding} draft={draft} ancestry={ancestry} c={c} level={t(levelName(rules.level))}
+          powers={rules.powers} lib={lib} kind={adding} draft={draft} ancestry={ancestry} c={c} level={t(levelName(rules.level))}
           onAdd={addTrait} onRemove={(index) => removeTrait(adding, index)} onClose={() => setAdding(null)}
         />
       )}
@@ -877,7 +882,7 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
 
 /** What an ancestry brings, as a line: its traits as they are written on a sheet. */
 function brings(x: Ancestry): string {
-  return [...x.advantages, ...x.disadvantages].map(traitName).join(' · ');
+  return [...x.advantages, ...x.disadvantages].map((w) => traitName(w)).join(' · ');
 }
 
 /** Why a part of the proposal is as it is. */
@@ -971,16 +976,17 @@ function GiftEditor({ gift, setGift, remove, disciplines }: { gift: Gift; setGif
 }
 
 /** An ability: its name, path and tier, what it costs and what it does. With `pick` it can be ticked. */
-function AbilityCard({ ab, pick }: { ab: Ability; pick?: { on: boolean; full: boolean; toggle: () => void } }) {
+function AbilityCard({ ab, lib, pick }: { ab: Ability; lib: Library; pick?: { on: boolean; full: boolean; toggle: () => void } }) {
   const body = (
     <>
       <div className="cn-abil-h">
         {pick && <span className="cn-box" aria-hidden="true"><Icon name="check" size={14} strong /></span>}
-        <h3 className="card-n">{t(ab.name)}</h3>
-        <span className="tag">{t(PATH_INFO[ab.path].name)} <b>{ab.tier}</b></span>
+        <h3 className="card-n">{abilityName(ab)}</h3>
+        <span className="tag">{pathInfo(ab.path, lib).name} <b>{ab.tier}</b></span>
         <span className="cn-abil-c"><Icon name="bolt" size={14} fill />{t('{cost} energy', { cost: ab.cost })}</span>
       </div>
-      <p className="cn-abil-d">{t(ab.text)}</p>
+      <p className="cn-abil-d">{abilityText(ab)}</p>
+      {ab.signature && <p className="cn-abil-d t-accent">{t('Of this world: no other world has it.')}</p>}
     </>
   );
   if (!pick) return <article className="card cn-abil">{body}</article>;
@@ -1088,8 +1094,8 @@ function Summary({ c, sheet, rules, world, scale }: { c: CharacterCheck; sheet: 
  * page: what changes a number first, then what the narrator plays. A trait that needs particulars
  * (whose patron, which fear) can be taken more than once; it is added and its field opens in the sheet.
  */
-function TraitPicker({ kind, powers, draft, ancestry, c, level, onAdd, onRemove, onClose }: {
-  kind: TraitKind; powers: PowersMode; draft: CharacterDraft; ancestry: Ancestry; c: CharacterCheck; level: string;
+function TraitPicker({ kind, powers, lib, draft, ancestry, c, level, onAdd, onRemove, onClose }: {
+  kind: TraitKind; powers: PowersMode; lib: Library; draft: CharacterDraft; ancestry: Ancestry; c: CharacterCheck; level: string;
   onAdd: (def: TraitDef) => void; onRemove: (index: number) => void; onClose: () => void;
 }) {
   const adv = kind === 'advantage';
@@ -1122,6 +1128,9 @@ function TraitPicker({ kind, powers, draft, ancestry, c, level, onAdd, onRemove,
               const clash = def.against && held.has(def.against) ? traitDef(def.against)?.name ?? def.against : null;
               const count = def.detail ? own.filter((w) => defName(w) === key).length : 0;
               const on = index >= 0;
+              // A school of power, by the world's name and line for it (decision 123).
+              const school = schoolOfTrait(def.name);
+              const named = school ? lib.schools[school] : undefined;
               return (
                 <button
                   key={def.name} type="button" className="row cn-trait cn-opt-b" aria-pressed={on} disabled={fromAncestry || (!!clash && !on)}
@@ -1129,7 +1138,8 @@ function TraitPicker({ kind, powers, draft, ancestry, c, level, onAdd, onRemove,
                 >
                   <span className="cn-box" aria-hidden="true"><Icon name={def.detail ? 'plus' : 'check'} size={14} strong /></span>
                   <span className="grow">
-                    <span className="row-t">{t(def.name)}{def.detail ? <span className="cn-detail-k"> · {t(def.detail).toLowerCase()}</span> : null}</span>
+                    <span className="row-t">{traitLabel(def.name, lib)}{def.detail ? <span className="cn-detail-k"> · {t(def.detail).toLowerCase()}</span> : null}</span>
+                    {named?.text && <span className="row-s">{named.text}</span>}
                     <span className="row-s">{fromAncestry ? t('Comes with being {name}.', { name: t(ancestry.name) }) : clash ? t('Cannot be true together with {clash}.', { clash: t(clash) }) : t(def.summary)}</span>
                     {def.effect && !fromAncestry && !clash && <span className="row-s t-accent">{t(def.effect)}</span>}
                     {count > 0 && <span className="row-s">{count === 1 ? t('Taken once. Take it again for someone or something else.') : t('Taken {n} times. Take it again for someone or something else.', { n: count })}</span>}

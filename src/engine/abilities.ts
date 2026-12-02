@@ -15,9 +15,12 @@
 //   Fire   energy and destruction        Earth  protection, endurance, matter
 //   Water  healing, the body, change     Light  perception, illusion, cleansing
 //   Air    movement, sound, the senses   Dark   shadow, fear, decay
-// A world may rename the paths and the abilities; the numbers stay as they are here.
-import { GIFT_RANK_MAX, OWN_POWER, movesOf, powerById, powersOf } from './gift';
-import { PATHS, has, type Difficulty, type Path, type PowersMode, type Sheet } from './types';
+// A world gives the library its own words (decision 123): what it calls the paths and the schools, each
+// ability renamed and described in its terms, and up to six abilities of its own, each a path, a tier and
+// one kind of effect. The numbers stay the engine's: here for the library, from the tier for the world's own.
+import { t } from '../i18n';
+import { GIFT_RANK_MAX, OWN_POWER, STAGGER_FROM_TIER, fightEffect, movesOf, powerById, powersOf } from './gift';
+import { EFFECT_KINDS, PATHS, has, pathName, traitKey, type Difficulty, type EffectKind, type Path, type PowersMode, type Sheet } from './types';
 
 export type CombatEffect =
   | { type: 'guard'; value: number } // + value to your defence until your next turn
@@ -45,6 +48,13 @@ export interface Power {
   own?: true;
   /** For a move: the id of the power it belongs to among the character's powers ("own", or an art's). */
   of?: string;
+  /**
+   * Set when the name and text are a world's own words (decision 123), in the story's language already: shown as
+   * written, like a move's. Unlike a move, it is still an ability of its path, used and told as one.
+   */
+  named?: true;
+  /** Set for an ability of the world's own, which the library does not have. */
+  signature?: true;
 }
 
 /** An ability of the library: it belongs to a path. */
@@ -117,20 +127,181 @@ const LIST: Ability[] = [
   ability('hush', 'Hush', 'dark', 4, 'No sound leaves the room you stand in until you allow it.'),
 ];
 
+/** The library's abilities by id, in its own words. A world's are in its Library (libraryFor). */
 export const ABILITIES: Record<string, Ability> = Object.fromEntries(LIST.map((a) => [a.id, a]));
 
-export function abilityById(id: string): Ability | undefined {
-  return ABILITIES[id];
+// ---------- A world's library ----------
+
+/** What a world calls one of its paths or schools or abilities, and one line on what it is there. */
+export interface Named {
+  name: string;
+  text: string;
+}
+
+/** An ability of a world's own (decision 123): the model's words, a path, a tier by reach and one kind of effect. */
+export interface Signature {
+  id: string;
+  name: string;
+  path: Path;
+  /** 1 to 4: how far it reaches, which is also what it costs. */
+  tier: number;
+  /** What it does in a fight, at its tier; none for an effect told only in the story. */
+  fight: EffectKind | 'none';
+  text: string;
+}
+
+/**
+ * A world's own words for its powers, as kept with the world (decision 123). Everything is optional: a word
+ * that is missing is the library's. Only a world of paths or schools has one.
+ */
+export interface WorldLibrary {
+  paths?: Partial<Record<Path, Named>>;
+  /** Only where powers are schools. */
+  schools?: Partial<Record<SchoolId, Named>>;
+  /** The library's abilities as they are known here, by id. */
+  abilities?: Record<string, Named>;
+  /** Abilities of the world's own, six at most. */
+  signatures?: Signature[];
+}
+
+/** The abilities a world has, with its words for its paths and schools: the library as the world knows it, and its own beside it. */
+export interface Library {
+  readonly byId: Readonly<Record<string, Ability>>;
+  /** By path in the usual order, lowest tier first. */
+  readonly list: readonly Ability[];
+  readonly paths: Partial<Record<Path, Named>>;
+  readonly schools: Partial<Record<SchoolId, Named>>;
+}
+
+/** A world may give itself this many abilities of its own. */
+export const SIGNATURES_MAX = 6;
+/** How long a world's words may be: a path's or a school's name, an ability's name, and a line. */
+export const LIBRARY_WORDS = { path: 30, name: 40, text: 160 } as const;
+
+const byTierThenName = (a: Ability, b: Ability) => a.tier - b.tier || a.name.localeCompare(b.name);
+const inOrder = (list: Ability[]): Ability[] => PATHS.flatMap((p) => list.filter((a) => a.path === p).sort(byTierThenName));
+
+/** The library as it is, for a world that has no words of its own (and for the rules everywhere a world is not at hand). */
+export const BASE_LIBRARY: Library = { byId: ABILITIES, list: inOrder(LIST), paths: {}, schools: {} };
+
+/** An ability of a world's own as the engine uses it: it costs its tier, and does in a fight what its kind does at that tier. */
+function signatureAbility(s: Signature): Ability {
+  const combat = s.fight === 'none' ? undefined : fightEffect(s.fight, s.tier);
+  return { id: s.id, name: s.name, path: s.path, tier: s.tier, cost: s.tier, text: s.text, named: true, signature: true, ...(combat ? { combat } : {}) };
+}
+
+const libraries = new WeakMap<WorldLibrary, Library>();
+
+/** A world's library, from its words: the library renamed where the world renames it, and the world's own abilities with it. */
+export function libraryFor(words: WorldLibrary | null | undefined): Library {
+  if (!words) return BASE_LIBRARY;
+  const kept = libraries.get(words);
+  if (kept) return kept;
+  const renamed = LIST.map((a): Ability => {
+    const w = words.abilities?.[a.id];
+    return w ? { ...a, name: w.name, text: w.text, named: true } : a;
+  });
+  const own = (words.signatures ?? []).filter((s) => !ABILITIES[s.id]).map(signatureAbility);
+  const list = inOrder([...renamed, ...own]);
+  const lib: Library = { byId: Object.fromEntries(list.map((a) => [a.id, a])), list, paths: words.paths ?? {}, schools: words.schools ?? {} };
+  libraries.set(words, lib);
+  return lib;
+}
+
+/** A power's name as the player reads it: a world's or a move's own words as they are, the library's in the interface language. */
+export const abilityName = (p: Pick<Power, 'name' | 'own' | 'named'>): string => (p.own || p.named ? p.name : t(p.name));
+/** A power's line, the same way. */
+export const abilityText = (p: Pick<Power, 'text' | 'own' | 'named'>): string => (p.own || p.named ? p.text : t(p.text));
+
+/** What a world calls a path, as the player reads it. */
+export function pathLabel(path: Path, lib: Library = BASE_LIBRARY): string {
+  return lib.paths[path]?.name ?? pathName(path);
+}
+
+/** What a world calls a school, as the player reads it. */
+export function schoolLabel(id: SchoolId, lib: Library = BASE_LIBRARY): string {
+  return lib.schools[id]?.name ?? t(SCHOOLS[id].name);
+}
+
+/** The school a trait written on a sheet is, if it is one ("White School"). */
+export function schoolOfTrait(written: string): SchoolId | undefined {
+  const k = traitKey(written);
+  return SCHOOL_IDS.find((id) => SCHOOLS[id].name.toLowerCase() === k);
+}
+
+/** A trait as written on a sheet, as the player reads it: a school by the world's name for it, anything else in the interface language. */
+export function traitLabel(written: string, lib: Library = BASE_LIBRARY): string {
+  const school = schoolOfTrait(written);
+  return school && lib.schools[school] ? lib.schools[school]!.name : t(written);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const words = (v: unknown, max: number): string => {
+  if (typeof v !== 'string') return '';
+  const s = v.replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[,;:\s]+$/, '')}…`;
+};
+const named = (v: unknown, nameMax: number): Named | undefined => {
+  if (!isObj(v)) return undefined;
+  const name = words(v.name, nameMax);
+  return name ? { name, text: words(v.text, LIBRARY_WORDS.text) } : undefined;
+};
+
+/**
+ * A world's words held to what the rules allow, wherever they came from (a model, a file): names and lines cut to
+ * length; only paths, schools and abilities that exist; the world's own abilities with well-formed ids that no ability
+ * of the library has, a path, a tier from 1 to 4 (a stagger from the tier where one starts), six at most. Undefined
+ * when nothing is left.
+ */
+export function cleanWorldLibrary(raw: unknown): WorldLibrary | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: WorldLibrary = {};
+  const paths: Partial<Record<Path, Named>> = {};
+  if (isObj(raw.paths)) for (const p of PATHS) { const n = named(raw.paths[p], LIBRARY_WORDS.path); if (n) paths[p] = n; }
+  if (Object.keys(paths).length) out.paths = paths;
+  const schools: Partial<Record<SchoolId, Named>> = {};
+  if (isObj(raw.schools)) for (const id of SCHOOL_IDS) { const n = named(raw.schools[id], LIBRARY_WORDS.path); if (n) schools[id] = n; }
+  if (Object.keys(schools).length) out.schools = schools;
+  const abilities: Record<string, Named> = {};
+  // A name without its line would sit over the library's line in another language: both, or neither.
+  if (isObj(raw.abilities)) for (const a of LIST) { const n = named(raw.abilities[a.id], LIBRARY_WORDS.name); if (n?.text) abilities[a.id] = n; }
+  if (Object.keys(abilities).length) out.abilities = abilities;
+  const signatures: Signature[] = [];
+  const taken = new Set(Object.keys(ABILITIES));
+  for (const s of Array.isArray(raw.signatures) ? raw.signatures : []) {
+    if (!isObj(s) || signatures.length >= SIGNATURES_MAX) continue;
+    const name = words(s.name, LIBRARY_WORDS.name);
+    const text = words(s.text, LIBRARY_WORDS.text);
+    const path = PATHS.find((p) => p === s.path);
+    if (!name || !text || !path) continue;
+    const fight: Signature['fight'] = (EFFECT_KINDS as readonly unknown[]).includes(s.fight) ? s.fight as EffectKind : 'none';
+    let tier = Math.max(1, Math.min(4, Math.round(typeof s.tier === 'number' && Number.isFinite(s.tier) ? s.tier : 1)));
+    if (fight === 'stagger') tier = Math.max(tier, STAGGER_FROM_TIER);
+    const base = (typeof s.id === 'string' ? s.id : name).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'own';
+    let id = /^[a-z]/.test(base) ? base : `own_${base}`;
+    for (let i = 2; taken.has(id); i++) id = `${base}_${i}`;
+    taken.add(id);
+    signatures.push({ id, name, path, tier, fight, text });
+  }
+  if (signatures.length) out.signatures = signatures;
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function abilityById(id: string, lib: Library = BASE_LIBRARY): Ability | undefined {
+  return lib.byId[id];
 }
 
 /** The abilities of a path, lowest tier first. */
-export function abilitiesOf(path: Path): Ability[] {
-  return LIST.filter((a) => a.path === path).sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+export function abilitiesOf(path: Path, lib: Library = BASE_LIBRARY): Ability[] {
+  return lib.list.filter((a) => a.path === path);
 }
 
 /** Every ability, by path in the usual order, lowest tier first. */
-export function allAbilities(): Ability[] {
-  return PATHS.flatMap((p) => abilitiesOf(p));
+export function allAbilities(lib: Library = BASE_LIBRARY): Ability[] {
+  return [...lib.list];
 }
 
 /** The schools of the Extreme mode: the advantage that grants each, and the paths it covers. */
@@ -158,22 +329,25 @@ export function abilityCost(ability: Pick<Power, 'tier' | 'cost'>, mode: PowersM
   return mode === 'extreme' ? EXTREME_COST[Math.max(1, Math.min(4, ability.tier))]! : ability.cost;
 }
 
-/** The library abilities a character has at their command: the ones learned (Focus), or everything of the schools they own (Extreme). None in any other world. */
-export function libraryOf(sheet: Sheet, mode: PowersMode): Ability[] {
-  if (mode === 'extreme') { const owned = schoolsOf(sheet); return LIST.filter((a) => owned.includes(schoolFor(a.path))); }
-  if (mode === 'focus') return sheet.abilities.map((id) => ABILITIES[id]).filter((a): a is Ability => !!a);
+/**
+ * The library abilities a character has at their command: the ones learned (Focus), or everything of the schools they
+ * own (Extreme), the world's own among them. None in any other world. `lib`: the world's (libraryFor).
+ */
+export function libraryOf(sheet: Sheet, mode: PowersMode, lib: Library = BASE_LIBRARY): Ability[] {
+  if (mode === 'extreme') { const owned = schoolsOf(sheet); return lib.list.filter((a) => owned.includes(schoolFor(a.path))); }
+  if (mode === 'focus') return sheet.abilities.map((id) => lib.byId[id]).filter((a): a is Ability => !!a);
   return [];
 }
 
 /** Everything a character can use for energy in a world of this mode: library abilities, or the moves of their gift. */
-export function commandOf(sheet: Sheet, mode: PowersMode): Power[] {
-  return mode === 'gift' ? movesOf(sheet) : libraryOf(sheet, mode);
+export function commandOf(sheet: Sheet, mode: PowersMode, lib: Library = BASE_LIBRARY): Power[] {
+  return mode === 'gift' ? movesOf(sheet) : libraryOf(sheet, mode, lib);
 }
 
 /** One of those by its id, whether or not the character can use it now: a library ability, or in a world of gifts a move of theirs. */
-export function powerOf(sheet: Pick<Sheet, 'gift' | 'arts'>, id: string, mode: PowersMode): Power | undefined {
+export function powerOf(sheet: Pick<Sheet, 'gift' | 'arts'>, id: string, mode: PowersMode, lib: Library = BASE_LIBRARY): Power | undefined {
   if (mode === 'gift') return movesOf(sheet).find((m) => m.id === id);
-  return mode === 'off' ? undefined : ABILITIES[id];
+  return mode === 'off' ? undefined : lib.byId[id];
 }
 
 export type CannotUse =
@@ -187,7 +361,7 @@ export type CannotUse =
   | 'no_powers'; // this world has none
 
 /** Whether a character can use an ability right now, what it costs, and if not, why. */
-export function canUseAbility(sheet: Sheet, id: string, mode: PowersMode = 'focus'): { ok: true; ability: Power; cost: number } | { ok: false; reason: CannotUse } {
+export function canUseAbility(sheet: Sheet, id: string, mode: PowersMode = 'focus', lib: Library = BASE_LIBRARY): { ok: true; ability: Power; cost: number } | { ok: false; reason: CannotUse } {
   if (mode === 'gift') {
     // A move of one of the character's powers. The library does not exist here, whatever the id.
     if (powersOf(sheet).length === 0) return { ok: false, reason: 'no_gift' };
@@ -197,7 +371,7 @@ export function canUseAbility(sheet: Sheet, id: string, mode: PowersMode = 'focu
     if (sheet.energy < move.cost) return { ok: false, reason: 'energy' };
     return { ok: true, ability: move, cost: move.cost };
   }
-  const ability = ABILITIES[id];
+  const ability = lib.byId[id];
   if (!ability) return { ok: false, reason: 'unknown' };
   if (mode === 'off') return { ok: false, reason: 'no_powers' };
   const cost = abilityCost(ability, mode);
@@ -222,8 +396,8 @@ export const ATTEMPT_EXTRA = 1;
  * high enough for it. It is a hard Skill test and costs one energy more. A success works this once,
  * and the character has worked out how it is done: the ability is found, and can be learned.
  */
-export function canAttempt(sheet: Sheet, id: string): { ok: true; ability: Ability; cost: number; difficulty: Difficulty } | { ok: false; reason: CannotUse } {
-  const ability = ABILITIES[id];
+export function canAttempt(sheet: Sheet, id: string, lib: Library = BASE_LIBRARY): { ok: true; ability: Ability; cost: number; difficulty: Difficulty } | { ok: false; reason: CannotUse } {
+  const ability = lib.byId[id];
   if (!ability) return { ok: false, reason: 'unknown' };
   if ((sheet.paths[ability.path] ?? 0) < ability.tier) return { ok: false, reason: 'focus' };
   const cost = ability.cost + ATTEMPT_EXTRA;
@@ -285,8 +459,8 @@ export function teachingStage(tier: number, mentor: boolean): number {
 export type CannotLearn = 'unknown' | 'not_found' | 'known' | 'focus' | 'xp';
 
 /** Whether a found ability can be learned now: it takes Focus in its path at least its tier, and a point of experience. */
-export function canLearn(sheet: Sheet, found: Found[], id: string, xp: number, cost: number): CannotLearn | null {
-  const ability = ABILITIES[id];
+export function canLearn(sheet: Sheet, found: Found[], id: string, xp: number, cost: number, lib: Library = BASE_LIBRARY): CannotLearn | null {
+  const ability = lib.byId[id];
   if (!ability) return 'unknown';
   if (sheet.abilities.includes(id)) return 'known';
   if (!found.some((f) => f.id === id)) return 'not_found';

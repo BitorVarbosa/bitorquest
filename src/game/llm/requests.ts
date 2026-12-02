@@ -15,7 +15,7 @@
 // therefore re-reads everything before it from the cache and pays full price only for the newest few
 // hundred tokens. Old scenes are never sent: they arrive as a summary inside the next packet.
 import type Anthropic from '@anthropic-ai/sdk';
-import { PATHS, SCHOOLS, abilityCost, clockLabel, commandOf, isUp, maxEnergy, powersOf, schoolsOf, type ArtSource } from '../../engine';
+import { PATHS, SCHOOLS, abilityCost, clockLabel, commandOf, isUp, libraryFor, maxEnergy, powersOf, schoolsOf, type ArtSource } from '../../engine';
 
 /** How a power beyond the one by nature came to the character, in the referee's GIFT line. */
 const GIFT_SOURCE: Record<ArtSource, string> = { taught: 'learned', item: 'from an item they carry', borrowed: 'borrowed for this scene' };
@@ -202,11 +202,13 @@ export function refereeRequest(
   const tail = dest ? 900 : 400;
   const cast = castOf(story, scene.placeId).map((id) => story.world.people[id]).filter((x): x is Person => !!x);
   const mode = story.world.rules.powers;
-  const abilities = commandOf(s, mode).map((a) => `[${a.id}] ${a.name} (${abilityCost(a, mode)} energy)`);
+  // The world's names for its paths, schools and abilities (decision 123); a path keeps its id beside its name, since an invented effect is answered by it.
+  const lib = libraryFor(story.world.library);
+  const abilities = commandOf(s, mode, lib).map((a) => `[${a.id}] ${a.name} (${abilityCost(a, mode)} energy)`);
   // What is beyond the list: abilities within reach that are not learned, what the character's powers cover, and what someone here could teach.
   const reach = withinReach(story).map((a) => `[${a.id}] ${a.name} (${a.path} ${a.tier})`);
-  const cover = mode === 'focus' ? PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => `${k} ${s.paths[k]}`).join(', ')
-    : mode === 'extreme' ? schoolsOf(s).map((id) => `${SCHOOLS[id].name} (${SCHOOLS[id].paths.join(', ')})`).join('; ') : '';
+  const cover = mode === 'focus' ? PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => `${lib.paths[k] ? `[${k}] ${lib.paths[k]!.name}` : k} ${s.paths[k]}`).join(', ')
+    : mode === 'extreme' ? schoolsOf(s).map((id) => `${lib.schools[id]?.name ?? SCHOOLS[id].name} (${SCHOOLS[id].paths.map((k) => (lib.paths[k] ? `[${k}] ${lib.paths[k]!.name}` : k)).join(', ')})`).join('; ') : '';
   const taught = [
     ...teachableHere(story, scene.placeId).map((t) => `[${t.ability.id}] ${t.ability.name} by [${t.teacher.id}]`),
     // A world of gifts: disciplines someone here practises and could teach.

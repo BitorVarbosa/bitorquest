@@ -100,6 +100,68 @@ const rules = (h: ArchitectHints): StepOut['rules'] => ({
     { id: 'penny', name: 'copper pennies', one: 'copper penny', text: 'Small change: ten to the mark.', worth: 'small', of: 'mark' },
     { id: 'scrip', name: 'Company scrip', one: 'Company scrip', text: 'Paper the Ashford Company pays its miners in; only Company stores take it.', worth: 'common', of: null },
   ],
+  // Where powers are paths or schools, the Vale's own words for them, and three abilities of its own (decision 123).
+  ...(h.input.table.powers === 'focus' || h.input.table.powers === 'extreme' ? VALE_LIBRARY(h.input.table.powers === 'extreme') : { path_names: [], school_names: [], ability_names: [], own_abilities: [] }),
+});
+
+/** The Cinder Vale's words for the library: a mining valley's crafts, every ability renamed, and three of its own. */
+const VALE_LIBRARY = (schools: boolean): Pick<StepOut['rules'], 'path_names' | 'school_names' | 'ability_names' | 'own_abilities'> => ({
+  path_names: [
+    { path: 'fire', name: 'Forgecraft', text: 'Heat and the breaking of things, as smiths and blasting crews know them.' },
+    { path: 'water', name: 'Fen-Lore', text: 'Mending and the body, as the fenborn teach it.' },
+    { path: 'air', name: 'Draughtcraft', text: 'The breath of the tunnels: quiet feet, carried sound, sharp ears.' },
+    { path: 'earth', name: 'Lodecraft', text: 'The miner’s art: rock, endurance and holding fast.' },
+    { path: 'light', name: 'Lampcraft', text: 'The lamp’s gifts: seeing true, false lights, burning sickness out.' },
+    { path: 'dark', name: 'Deepcraft', text: 'What the deep workings teach: shadow, dread and rot.' },
+  ],
+  school_names: schools ? [
+    { school: 'white', name: 'The Lamp', text: 'Lampcraft whole, as the abbey keeps it.' },
+    { school: 'black', name: 'The Deep', text: 'Deepcraft whole, which the abbey will not name.' },
+    { school: 'elemental', name: 'The Four Crafts', text: 'Forge, fen, draught and lode, as one.' },
+  ] : [],
+  ability_names: [
+    { id: 'hearthwarm', name: 'Banked Coals', text: 'Keep a coal-fire warmth around you and whoever stands close, for an hour.' },
+    { id: 'spark', name: 'Flint-Snap', text: 'A snap of sparks from your fingers: it lights a wick, startles a mule, stings bare skin.' },
+    { id: 'firedart', name: 'Slag Dart', text: 'A dart of white-hot slag at someone within a stone’s throw.' },
+    { id: 'quench', name: 'Draw the Heat', text: 'Pull the heat out of a hearth-sized fire until it dies, or out of metal until it can be held.' },
+    { id: 'furnace_breath', name: 'Bellows Roar', text: 'A roar of forge-fire in front of you that leaves scorched ground behind.' },
+    { id: 'wildfire', name: 'Firedamp', text: 'Wake a blaze that runs where you point it, through a room or along a gallery, until it is put out.' },
+    { id: 'clearwater', name: 'Sweeten', text: 'Make a cupful of pit water, or a plate of doubtful food, safe.' },
+    { id: 'mend', name: 'Fen Poultice', text: 'Close a cut and ease a bruise, yours or someone’s you touch.' },
+    { id: 'mistcloak', name: 'Marsh Mist', text: 'Raise a mist thick enough to hide a room or a stretch of road for a few minutes.' },
+    { id: 'second_wind', name: 'Second Breath', text: 'Knit torn flesh and bring breath back to someone flagging.' },
+    { id: 'knit_bone', name: 'Bonesetting', text: 'Set and heal a wound that would otherwise take weeks.' },
+    { id: 'borrowed_face', name: 'Changeling Face', text: 'Wear the face and build of someone you have studied, for an hour.' },
+    { id: 'featherstep', name: 'Soft Boots', text: 'Move without sound or weight for a moment.' },
+    { id: 'whisper', name: 'Tunnel Whisper', text: 'Send a few words to one person you can see, unheard by anyone else.' },
+    { id: 'gale_push', name: 'Blast Draught', text: 'A gust like a blasting charge’s that shoves one opponent back, or clears smoke and dust from the air.' },
+    { id: 'windcallers_ear', name: 'Shaft Ear', text: 'Hear a conversation carried up a shaft or down the wind.' },
+    { id: 'long_step', name: 'Long Stride', text: 'Cross a gap, a street or a stream in one stride.' },
+    { id: 'stormcall', name: 'Weather Call', text: 'Call wind and rain over the place where you stand: it comes within the hour and stays a while.' },
+    { id: 'stoneskin', name: 'Rock Hide', text: 'Harden your skin like seam-rock against the next blows.' },
+    { id: 'sure_footing', name: 'Ladder Feet', text: 'Keep your feet on ice, a ledge or a swaying ladder as if on a floor.' },
+    { id: 'hold_fast', name: 'Rooted', text: 'Root someone’s feet to the ground for a moment.' },
+    { id: 'stone_ward', name: 'Pit Prop', text: 'Raise a ridge of earth or stone to stand behind.' },
+    { id: 'shape_stone', name: 'Soft Rock', text: 'Soften stone or packed earth and work it by hand: a hole through a wall, a step, a seal.' },
+    { id: 'unyielding', name: 'Bedrock', text: 'For a few minutes nothing moves you and little hurts you.' },
+    { id: 'dusk_eyes', name: 'Pit Eyes', text: 'See in the dark as at dusk, for an hour.' },
+    { id: 'glimmer', name: 'Lamp Flash', text: 'A small light, or a flash that dazzles someone looking at it.' },
+    { id: 'false_image', name: 'Will-o’-Lamp', text: 'A silent image the size of a person, convincing at a glance.' },
+    { id: 'lantern_veil', name: 'Shuttered Lamp', text: 'Fold the light around something small so that a passing glance slides over it.' },
+    { id: 'cleanse', name: 'Burn Clean', text: 'Burn a poison, a rot or a lung-fever out of a body.' },
+    { id: 'daybreak', name: 'Noon Underground', text: 'A burst of light as bright as noon that blinds those facing it and shows what was hidden.' },
+    { id: 'chill', name: 'Cold Seam', text: 'A touch of the deep’s cold dread: one person’s hand is less sure for a moment.' },
+    { id: 'deepen_shadow', name: 'Coal Shadow', text: 'Thicken the shadows where you stand, enough to be overlooked.' },
+    { id: 'dread', name: 'The Deep’s Look', text: 'Fear takes hold of one person, who loses the moment to it.' },
+    { id: 'rot', name: 'Old Timber', text: 'Age wood, rope, leather or iron under your hand until it gives.' },
+    { id: 'wither', name: 'Blackdamp', text: 'Strength drains out of someone you can see, as if they breathed bad air.' },
+    { id: 'hush', name: 'Deep Hush', text: 'No sound leaves the room you stand in until you allow it.' },
+  ],
+  own_abilities: [
+    { id: 'seam_sense', name: 'Seam-Sense', path: 'earth', tier: 1, fight: 'none', text: 'Feel where ore, a hollow or a weak roof runs through the rock, a stone’s throw around you.' },
+    { id: 'canarys_warning', name: 'Canary’s Warning', path: 'air', tier: 2, fight: 'guard', text: 'Smell bad air and danger a moment before they arrive, and be out of their way.' },
+    { id: 'roof_fall', name: 'Roof-Fall', path: 'earth', tier: 3, fight: 'damage', text: 'Bring a stretch of tunnel roof or wall down on whoever stands beneath it.' },
+  ],
 });
 
 const DISCIPLINES: StepOut['rules']['disciplines'] = [

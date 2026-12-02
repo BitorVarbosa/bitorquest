@@ -433,4 +433,6 @@ export default {
   'an even fight': 'uma luta equilibrada',
   'usually too much for you': 'costuma ser demais para você',
   'far beyond you': 'muito além de você',
+  // Decision 123: a world's own abilities.
+  'Of this world: no other world has it.': 'Deste mundo: nenhum outro mundo a tem.',
 } satisfies Record<string, string>;

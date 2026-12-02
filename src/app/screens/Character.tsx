@@ -4,6 +4,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import {
   ATTRIBUTES, EXTREME_SKILL_FACTOR, GIFT_RANK_MAX, GIFT_TEXT, PATHS, SCHOOLS, SKILLS, SKILL_INFO, XP_PER_LEVEL, XP_TO_AWAKEN, XP_TO_LEARN, abilityById, abilityCost, canKeep, canLearn, canRaiseAttribute, canRaiseGift, canRaisePath,
   canUseAbility, fightEffect, learnDifficulty, libraryOf, maxEnergy, maxHp, moveRoom, schoolsOf, testTarget, traitInfo,
+  abilityName, abilityText, libraryFor, schoolLabel, traitLabel, type Library,
   MOVES_MAX, OWN_POWER, POWERS_MAX, moveKey, movesHeld, powerById, powersOf,
   type Ability, type Attribute, type GiftKind, type Found, type HeldPower, type Path, type RaiseBlocked, type Sheet, type SkillName, type TestResult, type TraitKind, type Worked,
 } from '../../engine';
@@ -42,6 +43,8 @@ const PATH_INFO: Record<Path, { name: string; text: string }> = {
   light: { name: m('Light'), text: m('Light, sight and illusion.') },
   dark: { name: m('Dark'), text: m('Shadow, silence and fear.') },
 };
+/** A path as the player reads it: the world's name and line for it (decision 123), or the rules' own in the interface language. */
+const pathInfo = (k: Path, lib: Library): { name: string; text: string } => ({ name: lib.paths[k]?.name ?? t(PATH_INFO[k].name), text: lib.paths[k]?.text || t(PATH_INFO[k].text) });
 const ITEM_GROUPS: { kind: Item['kind']; label: string; icon: IconName }[] = [
   { kind: 'relic', label: m('Items of power'), icon: 'spark' },
   { kind: 'quest', label: m('Quest'), icon: 'flag' },
@@ -54,7 +57,8 @@ type TabId = (typeof TABS)[number]['id'];
 
 const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 /** A trait as written on a sheet: only the part before the colon is the rules' own text; the detail is the player's. */
-const traitName = (name: string): string => { const i = name.indexOf(': '); return i < 0 ? t(name) : `${t(name.slice(0, i))}: ${name.slice(i + 2)}`; };
+/** A trait as written on the sheet, in the interface language; a school of power by the world's name for it (decision 123). */
+const traitName = (name: string, lib?: Library): string => { const i = name.indexOf(': '); return i < 0 ? traitLabel(name, lib) : `${t(name.slice(0, i))}: ${name.slice(i + 2)}`; };
 
 /** The paths the character has first, then the rest in the usual order. */
 const pathsInOrder = (s: Sheet): Path[] => [...PATHS].sort((a, b) => (s.paths[b] ?? 0) - (s.paths[a] ?? 0));
@@ -120,7 +124,7 @@ function SkillRows({ names }: { names: SkillName[] }) {
  * Advantages or drawbacks. Each row says in one line what the trait is; pressing it opens what it
  * does in play and who applies it: the rules, with a number, or the narrator, in the story.
  */
-function TraitRows({ names, kind }: { names: string[]; kind: TraitKind }) {
+function TraitRows({ names, kind, lib }: { names: string[]; kind: TraitKind; lib?: Library }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <div className="card card-flush">
@@ -132,7 +136,7 @@ function TraitRows({ names, kind }: { names: string[]; kind: TraitKind }) {
           <div key={n} className={`chr-tr${isOpen ? ' is-open' : ''}`}>
             <button className="row chr-trait" aria-expanded={isOpen} aria-controls={id} onClick={() => setOpen(isOpen ? null : n)}>
               <span className="grow">
-                <span className="row-t">{traitName(info.written)}</span>
+                <span className="row-t">{traitName(info.written, lib)}</span>
                 <span className="row-s">{t(info.summary)}</span>
               </span>
               <span className="row-end">
@@ -162,6 +166,7 @@ function SheetTab({ session }: { session: Session }) {
   const story = session.story;
   const s = story.protagonist.sheet;
   const rules = story.world.rules;
+  const lib = libraryFor(story.world.library);
   const quick = s.advantages.includes('Quick Reflexes');
   const paths = pathsInOrder(s);
   const powers = powersOf(s);
@@ -181,7 +186,7 @@ function SheetTab({ session }: { session: Session }) {
           <section className="sec">
             <div className="sec-h"><h2>{t('Paths')}</h2><span className="t-xs t-2">{rules.pathCap < 5 ? t('No higher than {cap} in this story', { cap: rules.pathCap }) : t('Each from 0 to 5')}</span></div>
             <div className="card card-flush">
-              {paths.map((k) => <Trait key={k} name={t(PATH_INFO[k].name)} text={t(PATH_INFO[k].text)} value={s.paths[k] ?? 0} limit={rules.pathCap} dim={(s.paths[k] ?? 0) === 0} />)}
+              {paths.map((k) => <Trait key={k} name={pathInfo(k, lib).name} text={pathInfo(k, lib).text} value={s.paths[k] ?? 0} limit={rules.pathCap} dim={(s.paths[k] ?? 0) === 0} />)}
             </div>
           </section>
         )}
@@ -222,7 +227,7 @@ function SheetTab({ session }: { session: Session }) {
         {s.advantages.length > 0 && (
           <section className="sec">
             <div className="sec-h"><h2>{t('Advantages')}</h2><span className="t-xs t-2">{t('Press one to see what it does')}</span></div>
-            <TraitRows names={s.advantages} kind="advantage" />
+            <TraitRows names={s.advantages} kind="advantage" lib={lib} />
           </section>
         )}
 
@@ -243,16 +248,17 @@ function inFight(a: Ability): string | null {
 }
 
 /** One ability as a card: what it is, what a use costs here, what it does in a fight, and anything that stands in the way. */
-function AbilityCard({ ab, cost, why, children }: { ab: Ability; cost: number; why?: string | null; children?: ReactNode }) {
+function AbilityCard({ ab, lib, cost, why, children }: { ab: Ability; lib: Library; cost: number; why?: string | null; children?: ReactNode }) {
   const fight = inFight(ab);
   return (
     <article className="card chr-abil">
       <div className="chr-abil-h">
-        <h3 className="card-n">{t(ab.name)}</h3>
-        <span className="tag">{t(PATH_INFO[ab.path].name)} <b>{ab.tier}</b></span>
+        <h3 className="card-n">{abilityName(ab)}</h3>
+        <span className="tag">{pathInfo(ab.path, lib).name} <b>{ab.tier}</b></span>
         <span className="chr-abil-c"><Icon name="bolt" size={14} fill />{t('{cost} energy', { cost })}</span>
       </div>
-      <p className="chr-abil-d">{t(ab.text)}</p>
+      <p className="chr-abil-d">{abilityText(ab)}</p>
+      {ab.signature && <p className="chr-abil-f"><Icon name="spark" size={16} /><span>{t('Of this world: no other world has it.')}</span></p>}
       {fight && <p className="chr-abil-f"><Icon name="sword" size={16} /><span>{t('In a fight: {fight}', { fight })}</span></p>}
       {why && <p className="chr-abil-f"><Icon name="lock" size={16} /><span>{why}</span></p>}
       {children}
@@ -574,11 +580,13 @@ function AbilitiesTab({ session }: { session: Session }) {
   }
   if (mode === 'gift') return <GiftTab session={session} />;
 
-  const command = libraryOf(s, mode);
+  // The world's library (decision 123): its names, and its own abilities.
+  const lib = libraryFor(story.world.library);
+  const command = libraryOf(s, mode, lib);
   const why = (ab: Ability): string | null => {
-    const can = canUseAbility(s, ab.id, mode);
+    const can = canUseAbility(s, ab.id, mode, lib);
     if (can.ok) return null;
-    return can.reason === 'focus' ? t('Needs {path} {tier} · you have {path} {have}', { path: t(PATH_INFO[ab.path].name), tier: ab.tier, have: s.paths[ab.path] ?? 0 })
+    return can.reason === 'focus' ? t('Needs {path} {tier} · you have {path} {have}', { path: pathInfo(ab.path, lib).name, tier: ab.tier, have: s.paths[ab.path] ?? 0 })
       : can.reason === 'energy' ? t('Needs {cost} energy · you have {energy}', { cost: abilityCost(ab, mode), energy: s.energy })
         : can.reason === 'skill' ? t('Costs {cost}: more than five times your Skill of {skill}', { cost: abilityCost(ab, mode), skill: s.skill })
           : null;
@@ -601,22 +609,22 @@ function AbilitiesTab({ session }: { session: Session }) {
     const list = command.filter((ab) => ab.path === shown);
     return (
       <section className="sec">
-        <div className="sec-h"><h2>{t('Yours to command · {n}', { n: command.length })}</h2><span className="t-xs t-2">{schools.map((id) => t(SCHOOLS[id].name)).join(' · ')}</span></div>
+        <div className="sec-h"><h2>{t('Yours to command · {n}', { n: command.length })}</h2><span className="t-xs t-2">{schools.map((id) => schoolLabel(id, lib)).join(' · ')}</span></div>
         <p className="help">{t('A use costs 1, 3, 6 or 10 energy by its reach, and never more than five times your Skill ({max}). You can also shape effects of your own within a school: say what you do, and it is a Skill test at the same cost.', { max: s.skill * EXTREME_SKILL_FACTOR })}</p>
         {paths.length > 1 && (
           <div className="chips" role="group" aria-label={t('Path')}>
-            {paths.map((k) => <button key={k} type="button" className="chip" aria-pressed={k === shown} onClick={() => setPath(k)}><span>{t(PATH_INFO[k].name)}</span></button>)}
+            {paths.map((k) => <button key={k} type="button" className="chip" aria-pressed={k === shown} onClick={() => setPath(k)}><span>{pathInfo(k, lib).name}</span></button>)}
           </div>
         )}
         <div className="grid grid-3">
-          {list.map((ab) => <AbilityCard key={ab.id} ab={ab} cost={abilityCost(ab, mode)} why={why(ab)} />)}
+          {list.map((ab) => <AbilityCard key={ab.id} ab={ab} lib={lib} cost={abilityCost(ab, mode)} why={why(ab)} />)}
         </div>
       </section>
     );
   }
 
   // ----- Paths: what is known, and what has been found and is waiting to be learned -----
-  const found = (me.found ?? []).map((f) => ({ f, ab: abilityById(f.id) })).filter((x): x is { f: Found; ab: Ability } => !!x.ab);
+  const found = (me.found ?? []).map((f) => ({ f, ab: abilityById(f.id, lib) })).filter((x): x is { f: Found; ab: Ability } => !!x.ab);
   const learn = (id: string) => {
     const result = session.learn(id);
     if (result) setTried({ id, result });
@@ -628,12 +636,12 @@ function AbilitiesTab({ session }: { session: Session }) {
           <div className="sec-h"><h2>{t('Found, not learned · {n}', { n: found.length })}</h2><span className="t-xs t-2">{t('{xp} experience to spend', { xp: me.xp })}</span></div>
           <div className="grid grid-3">
             {found.map(({ f, ab }) => {
-              const blocked = canLearn(s, me.found ?? [], ab.id, me.xp, XP_TO_LEARN);
+              const blocked = canLearn(s, me.found ?? [], ab.id, me.xp, XP_TO_LEARN, lib);
               const target = testTarget(s, { attribute: 'skill', skill: null, difficulty: learnDifficulty(f) }).target;
               const teacher = f.by ? story.world.people[f.by]?.name : null;
               const last = tried?.id === ab.id ? tried.result : null;
               return (
-                <AbilityCard key={ab.id} ab={ab} cost={ab.cost}>
+                <AbilityCard key={ab.id} ab={ab} lib={lib} cost={ab.cost}>
                   <p className="chr-abil-f"><Icon name={teacher ? 'person' : 'spark'} size={16} /><span>{teacher ? t('Shown to you by {name}.', { name: teacher }) : t('Worked out by trying it.')}</span></p>
                   {last && (
                     <p className="chr-learn-r" role="status"><Die face={last.die ?? 1} small /><span><T text="You rolled <b>{die}</b>, needing {target} or less. Not this time: the experience is spent, and you can try again." vars={{ die: last.die ?? '', target: last.target }} /></span></p>
@@ -641,7 +649,7 @@ function AbilitiesTab({ session }: { session: Session }) {
                   <div className="chr-learn">
                     <button type="button" className="btn btn-soft btn-fit" disabled={!!blocked || !session.canChange || !!session.combat} onClick={() => learn(ab.id)}>{t('Learn · {n} experience', { n: XP_TO_LEARN })}</button>
                     <span className="t-sm t-2">
-                      {blocked === 'focus' ? t('Needs {path} {tier}; you have {path} {have}. Raise the path first.', { path: t(PATH_INFO[ab.path].name), tier: ab.tier, have: s.paths[ab.path] ?? 0 })
+                      {blocked === 'focus' ? t('Needs {path} {tier}; you have {path} {have}. Raise the path first.', { path: pathInfo(ab.path, lib).name, tier: ab.tier, have: s.paths[ab.path] ?? 0 })
                         : blocked === 'xp' ? t('No experience to spend yet.')
                           : f.by ? t('A Skill test: {n} or less on a die.', { n: Math.min(5, target) }) : t('A Skill test: {n} or less on a die (harder, with nobody to show you).', { n: Math.min(5, target) })}
                     </span>
@@ -653,7 +661,7 @@ function AbilitiesTab({ session }: { session: Session }) {
         </section>
       )}
       {tried?.result.passed && !found.some((x) => x.ab.id === tried.id) && (
-        <div className="alert alert-ok" role="status"><Icon name="ok-circle" /><div><b>{t('{name} learned', { name: t(abilityById(tried.id)?.name ?? '') })}</b><p>{t('You rolled {die}, needing {target} or less. It is yours to use from now on.', { die: tried.result.die ?? '', target: tried.result.target })}</p></div></div>
+        <div className="alert alert-ok" role="status"><Icon name="ok-circle" /><div><b>{t('{name} learned', { name: abilityName(abilityById(tried.id, lib) ?? { name: '' }) })}</b><p>{t('You rolled {die}, needing {target} or less. It is yours to use from now on.', { die: tried.result.die ?? '', target: tried.result.target })}</p></div></div>
       )}
       {command.length === 0 && found.length === 0 ? (
         <section className="empty">
@@ -665,7 +673,7 @@ function AbilitiesTab({ session }: { session: Session }) {
         <section className="sec">
           <div className="sec-h"><h2>{t('Known · {n}', { n: command.length })}</h2><span className="t-xs t-2">{t('Each use costs energy')}</span></div>
           <div className="grid grid-3">
-            {command.map((ab) => <AbilityCard key={ab.id} ab={ab} cost={abilityCost(ab, mode)} why={why(ab)} />)}
+            {command.map((ab) => <AbilityCard key={ab.id} ab={ab} lib={lib} cost={abilityCost(ab, mode)} why={why(ab)} />)}
           </div>
         </section>
       )}
@@ -831,6 +839,7 @@ function SpendDialog({ session, onClose }: { session: Session; onClose: () => vo
   const me = story.protagonist;
   const s = me.sheet;
   const rules = story.world.rules;
+  const lib = libraryFor(story.world.library);
   const [done, setDone] = useState<string | null>(null);
   const locked = session.combat ? t('Experience cannot be spent during a fight.') : waitProblem(session);
   // The order is fixed when the dialog opens, so a row never moves under the finger after a raise.
@@ -884,9 +893,9 @@ function SpendDialog({ session, onClose }: { session: Session; onClose: () => vo
           <div className="card card-flush">
             {paths.map((k) => (
               <RaiseRow
-                key={k} name={t(PATH_INFO[k].name)} text={t(PATH_INFO[k].text)} value={s.paths[k] ?? 0} limit={rules.pathCap} xp={me.xp}
+                key={k} name={pathInfo(k, lib).name} text={pathInfo(k, lib).text} value={s.paths[k] ?? 0} limit={rules.pathCap} xp={me.xp}
                 blocked={canRaisePath(s, k, me.xp, rules.pathCap)} locked={!!locked}
-                onRaise={() => { if (session.raisePath(k)) setDone(t('{name} is now {n}', { name: t(PATH_INFO[k].name), n: (s.paths[k] ?? 0) + 1 })); }}
+                onRaise={() => { if (session.raisePath(k)) setDone(t('{name} is now {n}', { name: pathInfo(k, lib).name, n: (s.paths[k] ?? 0) + 1 })); }}
               />
             ))}
           </div>

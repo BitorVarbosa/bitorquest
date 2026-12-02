@@ -4,7 +4,7 @@
 // A world built by the model and a world written by hand pass the same check before a story may
 // start in them. The model never writes a number the rules depend on: it says a person is "able" in
 // a fight, and the numbers for "able" are here.
-import { ABILITIES, EFFECT_KINDS, GIFT_KINDS_MAX, PATHS, PLAIN_ANCESTRY, POWERS_MODES, POWER_LEVELS, abilitiesOf, checkAncestry, fightEffect, type CombatEffect, type CreationRules, type Path, type PowerLevel, type TableStyle } from '../engine';
+import { EFFECT_KINDS, GIFT_KINDS_MAX, PATHS, PLAIN_ANCESTRY, POWERS_MODES, POWER_LEVELS, abilitiesOf, checkAncestry, fightEffect, libraryFor, type CombatEffect, type CreationRules, type Path, type PowerLevel, type TableStyle, type WorldLibrary } from '../engine';
 import { HEIGHT_MAX_CM, HEIGHT_MIN_CM, TEMPERAMENT_MAX, cleanBuild, cleanTemperament, parseHeight } from './details';
 import type { FightStats, PersonPower, World } from './types';
 
@@ -117,11 +117,14 @@ export function powerEffect(power: PersonPower): CombatEffect {
 export const MASTERY = { dabbler: 1, adept: 2, master: 4 } as const;
 export type Mastery = keyof typeof MASTERY;
 
-/** The abilities a person can teach, from the path they practise and how far they have come. Only a world of paths has teachers. */
-export function teachesOf(craft: { path: Path; mastery: Mastery } | null | undefined, powers: World['rules']['powers']): string[] {
+/**
+ * The abilities a person can teach, from the path they practise and how far they have come: the world's own of that
+ * path among them (decision 123). Only a world of paths has teachers.
+ */
+export function teachesOf(craft: { path: Path; mastery: Mastery } | null | undefined, powers: World['rules']['powers'], library?: WorldLibrary): string[] {
   if (powers !== 'focus' || !craft || !(PATHS as readonly string[]).includes(craft.path)) return [];
   const top = MASTERY[craft.mastery] ?? 1;
-  return abilitiesOf(craft.path).filter((a) => a.tier <= top).map((a) => a.id);
+  return abilitiesOf(craft.path, libraryFor(library)).filter((a) => a.tier <= top).map((a) => a.id);
 }
 
 /** Destiny points a chapter, by table style: generous, a few, none. */
@@ -167,7 +170,11 @@ export function cleanCore(raw: unknown): string {
  */
 export function creationRules(world: World, level?: PowerLevel): CreationRules {
   const ancestries = world.ancestries?.length ? world.ancestries : [PLAIN_ANCESTRY];
-  return { level: level && level in POWER_LEVELS ? level : world.rules.level ?? 'champion', powers: world.rules.powers, pathCap: world.rules.pathCap, ancestries };
+  return {
+    level: level && level in POWER_LEVELS ? level : world.rules.level ?? 'champion', powers: world.rules.powers, pathCap: world.rules.pathCap, ancestries,
+    // The world's words for its powers, and its own abilities (decision 123).
+    ...(world.library ? { library: libraryFor(world.library) } : {}),
+  };
 }
 
 export function countsOf(world: World): { regions: number; places: number; people: number } {
@@ -293,7 +300,7 @@ export function checkWorld(world: World): string[] {
     if (!places[p.placeId] && p.placeId !== 'nowhere') out.push(`${p.name} is at "${p.placeId}", which does not exist`);
     if (!(p.count >= 1)) out.push(`${p.name} has no number`);
     if (p.bond < 0 || p.bond > 100) out.push(`${p.name} has a bond outside 0 to 100`);
-    for (const id of p.teaches ?? []) if (!ABILITIES[id]) out.push(`${p.name} teaches "${id}", which is not an ability the game knows`);
+    for (const id of p.teaches ?? []) if (!libraryFor(world.library).byId[id]) out.push(`${p.name} teaches "${id}", which is not an ability the game knows`);
     // Age, height, build and temperament (details.ts): one person's, each in the shape its cleaner leaves it in.
     if (p.count > 1 && (p.born !== undefined || p.height !== undefined || p.build !== undefined || p.temperament !== undefined)) out.push(`${p.name} are a group, and a group has no age, height, build or temperament`);
     if (p.born !== undefined && !Number.isInteger(p.born)) out.push(`the birth day of ${p.name} is not a whole number`);

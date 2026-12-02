@@ -2,6 +2,7 @@
 //
 // A file from somewhere else is not trusted. It is read, its shape is checked, and the world in it
 // must pass the same check as every other world before it is put in the library.
+import { cleanWorldLibrary } from '../engine';
 import { t } from '../i18n';
 import { tidyDetails } from './details';
 import { cleanLaws } from './laws';
@@ -53,6 +54,8 @@ export function worldFromFile(file: string): WorldTemplate {
   // What reaches the narrator every turn is held to its length and shape: the core as a built world's is, the laws by laws.ts.
   w.core = (w.core as string).slice(0, 1500);
   if (w.laws !== undefined) { const laws = cleanLaws(w.laws); if (laws.length) w.laws = laws; else delete w.laws; }
+  // A world's words for its powers (decision 123) are shown and sent as written: held to their shapes and lengths.
+  if (w.library !== undefined) { const library = cleanWorldLibrary(w.library); if (library) w.library = library; else delete w.library; }
   // Power scales are read into fights, cards and the library's sheet: held to the ones there are, and to the world's highest.
   holdScales(w as unknown as World);
   // How strong most people are (decision 121) is one of three words, or not said.

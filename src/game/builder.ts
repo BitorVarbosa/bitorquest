@@ -10,7 +10,7 @@
 // is noted. The world that comes out has passed the same check as a hand-made one.
 //
 // No React and no browser storage in here: the interface and the tests drive the same code.
-import { PATHS, isEffectKind, type PowerLevel, traitDef, traitDetail, ancestryCost, type Ancestry } from '../engine';
+import { ABILITIES, PATHS, SCHOOL_IDS, cleanWorldLibrary, isEffectKind, type PowerLevel, type PowersMode, traitDef, traitDetail, ancestryCost, type Ancestry, type WorldLibrary } from '../engine';
 import { m, t, tn } from '../i18n';
 import { cleanDisciplines, cleanRelics } from './arts';
 import { APPEARANCE_MAX, LOOK_MAX, clip } from './cards';
@@ -200,7 +200,48 @@ function cleanRules(raw: StepOut['rules'], input: BuildInput): Cleaned<'rules'> 
   const money = Array.isArray(raw.money) ? cleanMoney(raw.money, slug) : null;
   // Power scales (decision 112), for a world where some are far beyond others; most have none.
   const scales = cleanScales(raw.scales);
-  return { data: { level, path_cap, common_folk: word(raw.common_folk, 30, 'Human'), ancestries, disciplines, money: (money ?? []).map((c) => ({ ...c, of: c.of ?? null })), scales: scales ?? null }, notes };
+  // A world of paths or schools: its own words for the library, and abilities of its own (decision 123).
+  const library = libraryOfStep(raw, input.table.powers);
+  if (library) {
+    const renamed = Object.keys(library.abilities ?? {}).length;
+    const lost = Object.keys(ABILITIES).length - renamed;
+    if (lost > 0) notes.push(tn(lost, '{n} ability kept its usual name.', '{n} abilities kept their usual names.'));
+    const paths = Object.keys(library.paths ?? {}).length;
+    if (paths < PATHS.length) notes.push(tn(PATHS.length - paths, '{n} path kept its usual name.', '{n} paths kept their usual names.'));
+    if ((library.signatures ?? []).length < (Array.isArray(raw.own_abilities) ? raw.own_abilities.length : 0)) notes.push(t('Abilities of the world’s own that were incomplete, or more than six, were left out.'));
+  }
+  return {
+    data: {
+      level, path_cap, common_folk: word(raw.common_folk, 30, 'Human'), ancestries, disciplines, money: (money ?? []).map((c) => ({ ...c, of: c.of ?? null })), scales: scales ?? null,
+      ...stepOfLibrary(library),
+    },
+    notes,
+  };
+}
+
+/**
+ * The library's words a rules step gave (decision 123), as the world keeps them: cleaned, and only for a world of paths
+ * or schools (the schools only where powers are schools). Undefined when it gave none, or the world has no library.
+ */
+export function libraryOfStep(raw: Partial<Pick<StepOut['rules'], 'path_names' | 'school_names' | 'ability_names' | 'own_abilities'>>, powers: PowersMode): WorldLibrary | undefined {
+  if (powers !== 'focus' && powers !== 'extreme') return undefined;
+  const list = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v.filter((x) => !!x && typeof x === 'object') : []);
+  return cleanWorldLibrary({
+    paths: Object.fromEntries(list(raw.path_names).map((p) => [p.path, { name: p.name, text: p.text }])),
+    ...(powers === 'extreme' ? { schools: Object.fromEntries(list(raw.school_names).map((s) => [s.school, { name: s.name, text: s.text }])) } : {}),
+    abilities: Object.fromEntries(list(raw.ability_names).map((a) => [a.id, { name: a.name, text: a.text }])),
+    signatures: list(raw.own_abilities),
+  });
+}
+
+/** A world's library in the rules step's own shape: what the step keeps, and reads again when the world is put together. */
+function stepOfLibrary(library: WorldLibrary | undefined): Pick<StepOut['rules'], 'path_names' | 'school_names' | 'ability_names' | 'own_abilities'> {
+  return {
+    path_names: PATHS.flatMap((path) => (library?.paths?.[path] ? [{ path, ...library.paths[path]! }] : [])),
+    school_names: SCHOOL_IDS.flatMap((school) => (library?.schools?.[school] ? [{ school, ...library.schools[school]! }] : [])),
+    ability_names: Object.entries(library?.abilities ?? {}).map(([id, w]) => ({ id, ...w })),
+    own_abilities: library?.signatures ?? [],
+  };
 }
 
 function cleanGlossary(raw: StepOut['glossary']): Cleaned<'glossary'> {
@@ -462,6 +503,8 @@ export function assemble(draft: WorldDraft): World {
 
   // The disciplines of a world of gifts (a draft kept by an earlier build has none).
   const disciplines = table.powers === 'gift' ? cleanDisciplines(ru.disciplines ?? []) : [];
+  // A world of paths or schools: its own words for the library, and its own abilities (decision 123; a draft kept by an earlier build has none).
+  const library = libraryOfStep(ru, table.powers);
   const people: Record<string, Person> = {};
   pe.people.forEach((p, i) => {
     const person: Person = {
@@ -481,7 +524,7 @@ export function assemble(draft: WorldDraft): World {
       ...(scaleIn({ rules: { scales: cleanScales(ru.scales) } as World['rules'] }, p.scale) ? { scale: scaleIn({ rules: { scales: cleanScales(ru.scales) } as World['rules'] }, p.scale)! } : {}),
       values: p.values, valuesKnown: [], grievance: null, pendingMoment: null, smallGains: { day: 0, points: 0 },
       fight: fightStats(p.fighter, p.fights_at_range), aliases: [],
-      ...(teachesOf(p.craft, table.powers).length ? { teaches: teachesOf(p.craft, table.powers) } : {}),
+      ...(teachesOf(p.craft, table.powers, library).length ? { teaches: teachesOf(p.craft, table.powers, library) } : {}),
       // The tier of a person's power is the code's to set, from how able they are in a fight.
       ...(table.powers === 'gift' && personPower(p.power, p.fighter) ? { power: personPower(p.power, p.fighter)! } : {}),
       // A discipline they practise (a draft kept by an earlier build has none).
@@ -530,7 +573,7 @@ export function assemble(draft: WorldDraft): World {
       ...(table.scales !== null && cleanScales(table.scales ?? ru.scales) ? { scales: cleanScales(table.scales ?? ru.scales)! } : {}),
       ...(table.people ? { people: table.people } : {}),
     },
-    ancestries, fronts, seeds, ...(disciplines.length ? { disciplines } : {}), ...(relics.length ? { relics } : {}),
+    ancestries, fronts, seeds, ...(library ? { library } : {}), ...(disciplines.length ? { disciplines } : {}), ...(relics.length ? { relics } : {}),
     // The money of the world (a draft kept by an earlier build says nothing of it, and the world has silver).
     ...(Array.isArray(ru.money) ? { money: cleanMoney(ru.money, slug) } : {}),
   };

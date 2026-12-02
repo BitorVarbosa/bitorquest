@@ -23,8 +23,6 @@ const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 const ATTRIBUTE_NAME: Record<string, string> = { strength: m('Strength'), skill: m('Skill'), resistance: m('Resistance'), armor: m('Armor'), firepower: m('Firepower') };
 const DIFFICULTY_NAME: Record<string, string> = { easy: m('Easy'), medium: m('Medium'), hard: m('Hard') };
 export const attributeName = (k: string): string => t(ATTRIBUTE_NAME[k] ?? cap(k));
-const PATH_NAME: Record<string, string> = { fire: m('Fire'), water: m('Water'), air: m('Air'), earth: m('Earth'), light: m('Light'), dark: m('Dark') };
-export const pathName = (k: string): string => t(PATH_NAME[k] ?? cap(k));
 const CONDITION_WORD: Record<string, string> = { Unhurt: m('Unhurt'), Hurt: m('Hurt'), 'Badly hurt': m('Badly hurt'), Down: m('Down'), Fled: m('Fled') };
 /** A condition as the engine words it ("Hurt", "3 of 4 standing"), in the interface language. */
 export function condText(label: string): string {

@@ -5,10 +5,11 @@
 // on their button, and the build says its price on its own. The build runs in the app, not in this
 // screen, so leaving the screen does not stop it, and a draft is saved after every step.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { POWER_LEVELS, levelName, type PowerLevel } from '../../engine';
+import { PATHS, POWER_LEVELS, SCHOOL_IDS, levelName, libraryFor, pathName, schoolLabel, type PowerLevel } from '../../engine';
 import { PEOPLE_LABEL, SCALE_LABEL, ScaleSeg, scalesBetween } from '../components/Scales';
 import { PEOPLE_NORMS, type PeopleNorm } from '../../game/world';
 import type { Scale } from '../../game/scales';
+import type { World } from '../../game/types';
 import { BUILD_STEPS, draftLaws, estimateBuild, type BuildInput, type StepId, type WorldBuilder } from '../../game/builder';
 import { docRead, estimateReading, type DocState } from '../../game/ingest';
 import { modelInfo } from '../../game/llm/models';
@@ -74,6 +75,48 @@ function blankInput(language: 'en' | 'pt'): BuildInput {
 }
 
 /** What a finished step made, in a line. */
+/**
+ * A world's own words for its powers (decision 123), at review: the paths (or the schools) as it names them, with the
+ * rules' name beside each, and its own abilities. The library's thirty-six, renamed, are seen when a hero is made.
+ */
+function WorldPowers({ world, acts }: { world: World; acts: ReactNode }) {
+  const lib = libraryFor(world.library);
+  const own = lib.list.filter((a) => a.signature);
+  const extreme = world.rules.powers === 'extreme';
+  const rows = extreme
+    ? SCHOOL_IDS.filter((id) => lib.schools[id]).map((id) => ({ id, name: lib.schools[id]!.name, text: lib.schools[id]!.text, rule: schoolLabel(id) }))
+    : PATHS.filter((k) => lib.paths[k]).map((k) => ({ id: k, name: lib.paths[k]!.name, text: lib.paths[k]!.text, rule: pathName(k) }));
+  return (
+    <section className="sec">
+      <div className="sec-h"><h2>{t('Powers of this world')}</h2>{acts}</div>
+      {rows.length > 0 && (
+        <div className="card card-flush">
+          {rows.map((r) => (
+            <div key={r.id} className="row">
+              <div className="grow"><div className="row-t">{r.name}</div>{r.text && <div className="row-s">{r.text}</div>}</div>
+              <div className="row-end"><span className="tag">{r.rule}</span></div>
+            </div>
+          ))}
+        </div>
+      )}
+      {own.length > 0 && (
+        <>
+          <h3 className="t-sm">{t('Abilities of its own · {n}', { n: own.length })}</h3>
+          <div className="card card-flush">
+            {own.map((a) => (
+              <div key={a.id} className="row">
+                <div className="grow"><div className="row-t">{a.name}</div><div className="row-s">{a.text}</div></div>
+                <div className="row-end"><span className="tag">{lib.paths[a.path]?.name ?? pathName(a.path)} <b>{a.tier}</b></span></div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="help">{t('Every ability of the paths has a name of its own here too: you will see them when you make a character.')}</p>
+    </section>
+  );
+}
+
 function madeBy(step: StepId, b: WorldBuilder): string {
   const s = b.draft.steps;
   switch (step) {
@@ -714,6 +757,8 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                     </dl>
                   </div>
                 </section>
+
+                {world.library && <WorldPowers world={world} acts={acts('rules')} />}
 
                 <section className="sec">
                   <div className="sec-h"><h2>{t('Hidden from you')}</h2>{acts('fronts')}</div>

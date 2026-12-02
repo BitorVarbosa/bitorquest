@@ -3,7 +3,7 @@
 // The whole point of this file is that its output has a FIXED size. A story that is 2,000 turns old
 // produces a packet the same size as one that is 20 turns old: every card has a budget, lists have a
 // maximum length, and older material only ever arrives as a short summary.
-import { ABILITIES, OWN_POWER, PATHS, POWERS_MAX, SCHOOLS, abilitiesOf, clockLabel, commandOf, maxEnergy, maxHp, powerById, powersOf, schoolsOf, stageName, storyTraits, type Ability, type Clock, type HeldPower } from '../engine';
+import { OWN_POWER, PATHS, POWERS_MAX, SCHOOLS, abilitiesOf, clockLabel, commandOf, libraryFor, maxEnergy, maxHp, powerById, powersOf, schoolsOf, stageName, storyTraits, type Ability, type Clock, type HeldPower } from '../engine';
 import { CHAPTERS_SENT, chaptersForPacket } from './chapters';
 import { BUILD_MAX, TEMPERAMENT_MAX, TEMPERAMENT_WORD_MAX, ageOf, bodyOf, heightLabel, kindShown, temperamentOf, type DetailsHolder } from './details';
 import { hasMoney, purseWords } from './money';
@@ -432,12 +432,14 @@ function carryingLine(story: Story): string {
 export function protagonistCard(story: Story, full = false): string {
   const p = story.protagonist;
   const s = p.sheet;
-  const paths = PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => `${cap(k)} ${s.paths[k]}`).join(' ');
+  // Paths, abilities and schools by the world's own names, where it has them (decision 123).
+  const lib = libraryFor(story.world.library);
+  const paths = PATHS.filter((k) => (s.paths[k] ?? 0) > 0).map((k) => `${lib.paths[k]?.name ?? cap(k)} ${s.paths[k]}`).join(', ');
   // In the Extreme mode the character commands whole schools: naming every ability would cost a hundred tokens a scene for nothing.
   // In a world of gifts the power has a line of its own (powerLine), and its moves are told when they are used.
   const mode = story.world.rules.powers;
-  const abilities = mode === 'focus' ? commandOf(s, mode).map((a) => a.name).join(', ') : '';
-  const schools = mode === 'extreme' ? schoolsOf(s).map((id) => SCHOOLS[id].name).join(', ') : '';
+  const abilities = mode === 'focus' ? commandOf(s, mode, lib).map((a) => a.name).join(', ') : '';
+  const schools = mode === 'extreme' ? schoolsOf(s).map((id) => lib.schools[id]?.name ?? SCHOOLS[id].name).join(', ') : '';
   const sheet = clip(
     `YOU ${p.name}, ${p.line}. Strength ${s.strength} Skill ${s.skill} Resistance ${s.resistance} Armor ${s.armor} Firepower ${s.firepower}. ` +
       `Hit points ${s.hp}/${maxHp(s)}, energy ${s.energy}/${maxEnergy(s)}, destiny ${p.destiny}.` +
@@ -528,7 +530,8 @@ export function lessonsFrom(story: Story, p: Person): Ability[] {
   if (story.world.rules.powers !== 'focus' || !p.teaches?.length) return [];
   const me = story.protagonist;
   const have = new Set([...me.sheet.abilities, ...(me.found ?? []).map((f) => f.id)]);
-  return p.teaches.filter((id) => !have.has(id)).map((id) => ABILITIES[id]).filter((a): a is Ability => !!a);
+  const lib = libraryFor(story.world.library);
+  return p.teaches.filter((id) => !have.has(id)).map((id) => lib.byId[id]).filter((a): a is Ability => !!a);
 }
 
 /** Everything someone in a place could teach the protagonist, with who teaches it. */
@@ -547,7 +550,8 @@ export function teachableHere(story: Story, placeId: string, max = 8): { ability
 export function withinReach(story: Story, max = 12): Ability[] {
   if (story.world.rules.powers !== 'focus') return [];
   const s = story.protagonist.sheet;
-  return PATHS.flatMap((k) => abilitiesOf(k).filter((a) => a.tier <= (s.paths[k] ?? 0) && !s.abilities.includes(a.id))).sort((a, b) => a.tier - b.tier).slice(0, max);
+  const lib = libraryFor(story.world.library);
+  return PATHS.flatMap((k) => abilitiesOf(k, lib).filter((a) => a.tier <= (s.paths[k] ?? 0) && !s.abilities.includes(a.id))).sort((a, b) => a.tier - b.tier).slice(0, max);
 }
 
 /** How many situations, things in motion and pieces of news one packet carries. */
