@@ -7,7 +7,7 @@ import { m, t } from '../../i18n';
 export const SCALE_LABEL: Record<Scale, string> = { small: m('Small'), ordinary: m('Ordinary'), superhuman: m('Superhuman'), titan: m('Titan'), godlike: m('Godlike') };
 
 /** How strong most people of a world are (decision 121), as the player reads it. */
-export const PEOPLE_LABEL: Record<PeopleNorm, string> = { ordinary: m('Most people here do not fight'), hardy: m('Most people here can hold their own'), martial: m('Most people here are trained fighters') };
+export const PEOPLE_LABEL: Record<PeopleNorm, string> = { ordinary: m('Most people here do not fight: about 2 to 4 points'), hardy: m('Most people here can hold their own: about 4 to 7 points'), martial: m('Most people here are trained fighters: about 7 to 11 points') };
 
 /** A choice of scale among `options`, as a row of buttons. */
 export function ScaleSeg({ value, options, onChange, label }: { value: Scale; options: readonly Scale[]; onChange: (scale: Scale) => void; label: string }) {

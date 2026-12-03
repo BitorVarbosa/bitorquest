@@ -41,7 +41,7 @@ import { applyUndo, undoOf, type Undo } from './patch';
 import { findMentions, recall, recallLine, threadsNamed, unknownNamedIn } from './search';
 import { currentScene, fallbackSummary, nextId, putAwayScenes, routeBetween, sceneTitle, startScene } from './story';
 import { HAGGLE, SELLING, addMoney, amountLabel, amountOf, currencyFor, exchanged, friendRate, hasMoney, isPrice, moneyOf, pay, payable, priceIn, type Price } from './money';
-import { CORE_MIN, cleanCore, fightStats, powerEffect } from './world';
+import { CORE_MIN, cleanCore, fightStats, heldTo, madeCeiling, powerEffect } from './world';
 import { heroFighter } from './standing';
 import { SCALE_FLOOR, SCALE_STEP, stepOf } from './scales';
 import { LAWS, cleanLaws, lawsOf } from './laws';
@@ -568,6 +568,12 @@ export class Session {
     const s = resolveSpeaker(story, a.name, scene.cast);
     if (s.kind === 'you') return null;
     let p: Person | null;
+    // Someone made for the scene fights no better than most people of the world, a ceiling that rises with the hero's
+    // experience (decision 124): a rival is a person of the world, known by name. The narrator is told when its word was lowered.
+    const level = heldTo(a.level, madeCeiling(story.world, story.protagonist.xpEarned));
+    const told = (who: Person) => {
+      if (level !== a.level) story.tellNext = [...(story.tellNext ?? []), `fight: ${who.name} fights as "${level}", not "${a.level}": whoever you bring into a fight by a label fights no better than "${level}" here for now. Tell them so.`];
+    };
     if (s.kind === 'person') {
       const here = scene.cast.includes(s.person.id);
       const made = !!scene.visitors?.[s.person.id]?.made;
@@ -576,7 +582,7 @@ export class Session {
       if (here && (s.strong || s.person.fight?.fights || made)) {
         p = s.person;
         // Made earlier in this scene (a speaker) and only now fighting: the word gives the numbers it lacked.
-        if (made && !p.fight) { p.fight = fightStats(a.level); p.attitude = 'hostile'; }
+        if (made && !p.fight) { p.fight = fightStats(level); p.attitude = 'hostile'; told(p); }
         return p;
       }
       // Someone of the world by name, elsewhere or out of fights: nobody is made under their name.
@@ -590,7 +596,7 @@ export class Session {
       scene.cast.push(p.id);
       delete p.unknown;
     }
-    if (!p.fight) { p.fight = fightStats(a.level); p.attitude = 'hostile'; if (a.count > 1) p.count = a.count; }
+    if (!p.fight) { p.fight = fightStats(level); p.attitude = 'hostile'; if (a.count > 1) p.count = a.count; told(p); }
     return p;
   }
 

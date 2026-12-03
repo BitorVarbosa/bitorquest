@@ -140,6 +140,29 @@ export type PeopleNorm = (typeof PEOPLE_NORMS)[number];
 export const isPeopleNorm = (x: unknown): x is PeopleNorm => typeof x === 'string' && (PEOPLE_NORMS as readonly string[]).includes(x);
 
 /** What each norm tells whoever writes people for a world: the builder, a place filled in, a start of one's own. */
+/**
+ * How strong someone the narrator brings in for a scene may fight (decision 124): a thug, an arena fighter, a beast
+ * called up by a "fight: @Label | word" line. Played (2026-12-01): a Legend in a world where most people do not fight met
+ * a slum arena fighter the narrator called "dangerous", about 11 points against the hero's 12. Such a person fights no
+ * better than most people of the world at first (a world that does not say: "able"), and the ceiling rises a word for
+ * every MADE_STEP_XP experience the hero has earned, so that a run of tournaments grows harder (the owner's ask), but
+ * never past "dangerous": anyone who could match the hero is a person of the world, known by name.
+ */
+export const MADE_START: Record<PeopleNorm | 'unsaid', Exclude<FighterLevel, 'no'>> = { ordinary: 'weak', hardy: 'able', martial: 'dangerous', unsaid: 'able' };
+export const MADE_STEP_XP = 30;
+const MADE_ORDER = ['weak', 'able', 'dangerous'] as const;
+
+/** The strongest a fighter the narrator brings in may be now (decision 124), by the world's people and the hero's experience. */
+export function madeCeiling(world: Pick<World, 'rules'>, xpEarned: number): Exclude<FighterLevel, 'no'> {
+  const start = MADE_ORDER.indexOf(MADE_START[world.rules.people ?? 'unsaid']);
+  return MADE_ORDER[Math.min(MADE_ORDER.length - 1, start + Math.floor(Math.max(0, xpEarned || 0) / MADE_STEP_XP))]!;
+}
+
+/** A word held to a ceiling: the lower of the two. */
+export function heldTo(level: Exclude<FighterLevel, 'no'>, ceiling: Exclude<FighterLevel, 'no'>): Exclude<FighterLevel, 'no'> {
+  return MADE_ORDER.indexOf(level) > MADE_ORDER.indexOf(ceiling) ? ceiling : level;
+}
+
 export const PEOPLE_NORM_RULE: Record<PeopleNorm, string> = {
   ordinary: 'MOST PEOPLE HERE do not fight: in a fight most are "no" or "weak"; trained fighters ("able") are few, and "dangerous" ones rare.',
   hardy: 'MOST PEOPLE HERE can hold their own: in a fight most are "weak" or "able"; "dangerous" fighters are uncommon.',

@@ -425,7 +425,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                     <Pick on={!input.table.people} label={t('From my description')} onClick={() => setTable({ people: undefined })} />
                     {PEOPLE_NORMS.map((x) => <Pick key={x} on={input.table.people === x} label={t(PEOPLE_CHOICE[x])} onClick={() => setTable({ people: x })} />)}
                   </div>
-                  <p className="help">{input.table.people ? `${t(PEOPLE_LABEL[input.table.people])}. ` : ''}{t('The builder writes people to fit, and your hero is measured against them when they are made.')}</p>
+                  <p className="help">{input.table.people ? `${t(PEOPLE_LABEL[input.table.people])}. ` : ''}{t('The builder writes people to fit. Fighters the story brings in by chance are no stronger than most people here at first, and grow as your hero earns experience; anyone stronger is a person of the world, known by name.')}</p>
                 </div>
                 <div className="f">
                   <span className="label" id="wn-scl">{t('Power scales')}</span>
@@ -440,7 +440,7 @@ export function WorldNew({ id, step }: { id: string | null; step: string | null 
                       <ScaleSeg label={t('The highest a new hero may choose')} value={input.table.scales.hero} options={scalesBetween('ordinary', input.table.scales.highest)} onChange={(hero) => setTable({ scales: { highest: input.table.scales!.highest, hero } })} />
                     </div>
                   )}
-                  <p className="help">{t('For gods, kaiju, mecha, or a superhuman among ordinary people: each scale is ten times the one before. Most worlds need none.')}</p>
+                  <p className="help">{t('For gods, kaiju, mecha, or a superhuman among ordinary people: each scale is ten times the one before. Most worlds need none.')} {t('Far above everyone, like One Punch Man? Points stop at a Legend; choose Up to Superhuman here and make your hero Superhuman, and ordinary people barely scratch you.')}</p>
                 </div>
               </div>
               <div className="card wn-set">

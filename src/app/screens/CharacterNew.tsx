@@ -71,7 +71,7 @@ const LEVELS: { id: PowerLevel; text: string }[] = [
   { id: 'legend', text: m('One of the strongest there are.') },
 ];
 /** What one against one with someone of each fight word is called on the sheet (decision 121), as the cards word it. */
-const MEASURED_LABEL = { weak: m('A weak fighter'), able: m('An able fighter'), dangerous: m('A dangerous fighter') } as const;
+const MEASURED_LABEL = { weak: m('A weak fighter, about 4 points'), able: m('An able fighter, about 7 points'), dangerous: m('A dangerous fighter, about 11 points') } as const;
 /** The words STANDING gives a chance of winning (standing.ts), as the sheet shows them in the player's language. */
 const STANDING_UI: Record<string, string> = { 'no match for you': m('no match for you'), 'a fight you usually win': m('a fight you usually win'), 'an even fight': m('an even fight'), 'usually too much for you': m('usually too much for you'), 'far beyond you': m('far beyond you') };
 

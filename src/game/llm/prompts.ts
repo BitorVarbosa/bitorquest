@@ -9,6 +9,7 @@ import { lawsForNarrator, lawsOf } from '../laws';
 import { cleanNotes, samplesOf } from '../telling';
 import { heroWard } from '../standing';
 import type { Story, StorySettings } from '../types';
+import { PEOPLE_NORM_RULE, madeCeiling } from '../world';
 
 export const NARRATION_WORDS: Record<StorySettings['narration'], { words: string; maxTokens: number }> = {
   short: { words: '70 to 110', maxTokens: 420 },
@@ -188,8 +189,11 @@ export function worldCore(story: Story): string {
   const factions = w.factions.map((f) => `${f.name}: ${f.standing}`).join('. ');
   // In a world of gifts, the powers that are taught (or awaken) here: anyone in the world may have one.
   const disciplines = w.rules.powers === 'gift' ? (w.disciplines ?? []).map((d) => `${d.name}${d.taught ? '' : ' (cannot be taught: it awakens, if ever)'}: ${d.text}${d.limit ? ` Limit: ${d.limit}` : ''}`) : [];
+  // How strong most people are, as the player set it, and how strong someone the narrator brings in may be now (decision
+  // 124). Only in a world that says: elsewhere the engine holds the narrator's word and says so when it lowers one.
+  const people = w.rules.people ? `${PEOPLE_NORM_RULE[w.rules.people]} Whoever you bring into a fight by a label fights no better than "${madeCeiling(w, story.protagonist.xpEarned)}" for now; anyone who could match ${story.protagonist.name} is a person of this world, known by name, who comes only as the story brings them.` : '';
   return `THE WORLD: ${w.name}
-${w.core}${w.earlierHero ? `\nSome texts of this world were written about an earlier hero, ${w.earlierHero}: ${story.protagonist.name} is not them, and is a stranger to everyone here.` : ''}${w.names ? `\nNAMES ${w.names}` : ''}${lawsOf(w).length ? `\n${lawsForNarrator(lawsOf(w))}` : ''}
+${w.core}${w.earlierHero ? `\nSome texts of this world were written about an earlier hero, ${w.earlierHero}: ${story.protagonist.name} is not them, and is a stranger to everyone here.` : ''}${w.names ? `\nNAMES ${w.names}` : ''}${lawsOf(w).length ? `\n${lawsForNarrator(lawsOf(w))}` : ''}${people ? `\n${people}` : ''}
 ${factions ? `How ${story.protagonist.name} stands with the powers here. ${factions}.` : ''}
 ${disciplines.length ? `DISCIPLINES, powers that many people here share and practise. ${disciplines.join(' · ')}` : ''}
 ${w.legends?.length ? `REMEMBERED HERE, from stories before this one: ${w.legends.join(' ')}` : ''}`.trim();

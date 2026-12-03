@@ -83,7 +83,13 @@ seu custa alguns centavos, uma vez só.
    história. Se quiser, defina também o **poder** do mundo: como um novo herói começa (Novato,
    Veterano, Campeão ou Lenda: 5, 7, 10 ou 12 pontos), quão fortes são a maioria das pessoas dali (não
    lutam, sabem se defender, ou são lutadores treinados) e as escalas de poder. O que ficar em "Pela
-   minha descrição" o construtor escolhe; o que você definir, ele segue. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
+   minha descrição" o construtor escolhe; o que você definir, ele segue. Os lutadores que a história
+   traz por acaso (um capanga, um lutador de arena, uma fera) não são mais fortes que a maioria das
+   pessoas dali no começo, e crescem conforme o seu herói ganha experiência; quem puder se igualar a
+   você é alguém do mundo, conhecido pelo nome. Em pontos: quem não luta tem cerca de 2, um lutador
+   fraco cerca de 4, um capaz cerca de 7, um perigoso cerca de 11. Muito acima de todos, como em One
+   Punch Man? Os pontos param na Lenda (12): dê escalas de poder ao mundo e faça o seu herói da escala
+   Sobre-humana. Página em branco? Comece por um dos mundos sugeridos, ou sorteie um. O construtor de mundos faz algumas perguntas, constrói o mundo em sete passos, com o
    preço à vista antes de qualquer gasto, e você lê o resultado antes de aceitar. Você também pode
    escrever as **leis** do mundo, o que é sempre verdade lá ("Não existe magia", "Os mortos continuam
    mortos"): o narrador as recebe palavra por palavra a cada turno de toda história ali. As leis da sua

@@ -75,7 +75,12 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    romance or without), and, if you like, the world's **power**: what a new hero starts as (Novice,
    Seasoned, Champion or Legend: 5, 7, 10 or 12 points), how strong most people here are (they do not
    fight, hold their own, or are trained fighters), and its power scales. Each one left to "From my
-   description" is the builder's to choose; each one you set, it keeps to. An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
+   description" is the builder's to choose; each one you set, it keeps to. Fighters the story brings in
+   by chance (a thug, an arena fighter, a beast) are no stronger than most people there at first, and
+   grow as your hero earns experience; anyone who could match you is someone of the world, known by
+   name. In points: someone who does not fight is about 2, a weak fighter about 4, an able one about 7,
+   a dangerous one about 11. Far above everyone, like One Punch Man? Points stop at a Legend (12): give
+   the world power scales and make your hero Superhuman. An empty page? Begin from one of the worlds offered, or roll one. The world builder asks a few questions, builds the world in seven steps with
    the price shown before anything is spent, and you read it through before accepting it. You can
    also write the world's **laws**, what is always true there ("There is no magic", "The dead stay
    dead"): the narrator is given them word for word with every turn of every story there. Laws in your

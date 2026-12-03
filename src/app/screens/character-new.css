@@ -133,3 +133,6 @@ textarea.cn-auto{field-sizing:content;min-height:84px}
 /* How the sheet measures up against people of the world, one against one (decision 121). */
 .cn-measure{display:flex;flex-direction:column;gap:var(--sp-1);margin-top:var(--sp-2)}
 .cn-measure .cn-tally b{font-weight:600}
+/* A long label (in Portuguese, or "about 11 points") pushes the verdict to a line of its own, whole and to the right. */
+.cn-measure .cn-tally li{flex-wrap:wrap;column-gap:var(--sp-2)}
+.cn-measure .cn-tally li>span:last-child{white-space:nowrap;margin-left:auto}
