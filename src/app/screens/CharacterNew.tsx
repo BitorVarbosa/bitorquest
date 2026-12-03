@@ -233,6 +233,9 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
   /** The trait just added that still needs its particulars: its field takes the cursor. */
   const [fresh, setFresh] = useState<string | null>(null);
   const [allChanges, setAllChanges] = useState(false);
+  // Special attacks (decision 126): the one being made or changed, by its place in the list (the end for a new one).
+  // With every other hook, above the asking view's early return: a hook below it crashed the screen on the way to the sheet.
+  const [specialAt, setSpecialAt] = useState<number | null>(null);
   /** Only the answer to the latest request counts: an earlier one that arrives late is dropped. */
   const ticket = useRef(0);
   const asked = useRef(false);
@@ -460,8 +463,6 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     if (def.detail) { setFresh(`${def.kind}:${listOf(draft, def.kind).length}`); setAdding(null); }
   };
   const describeTrait = (kind: TraitKind, index: number, def: TraitDef, detail: string) => set((d) => { listOf(d, kind)[index] = detail.trim() ? `${def.name}: ${detail}` : def.name; });
-  // Special attacks (decision 126): the one being made or changed, by its place in the list (the end for a new one).
-  const [specialAt, setSpecialAt] = useState<number | null>(null);
   const saveSpecial = (i: number, a: SpecialAttack) => { set((d) => { const list = d.attacks ?? (d.attacks = []); list[i] = { ...a, id: list[i]?.id ?? nextSpecialId(list), level: 1 }; }); setSpecialAt(null); };
   const removeSpecial = (i: number) => { set((d) => { d.attacks?.splice(i, 1); if (d.attacks?.length === 0) delete d.attacks; }); setSpecialAt(null); };
 
