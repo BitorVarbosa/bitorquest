@@ -54,6 +54,12 @@ export default {
   // Root.tsx
   'Not saved': 'Não salvo',
   'Export the story': 'Exportar a história',
+  // ScreenGuard.tsx (and 'Back to your stories', above)
+  'Something went wrong': 'Algo deu errado',
+  'This screen stopped working': 'Esta tela parou de funcionar',
+  'This is a fault in the app, not something you did. If reloading does not help, the message below is worth reporting.': 'É uma falha do aplicativo, não algo que você fez. Se recarregar não resolver, vale a pena relatar a mensagem abaixo.',
+  'Back to your worlds': 'Voltar aos seus mundos',
+  'Reload': 'Recarregar',
   // app.ts
   'Chapter {n}, “{title}” · Scene {scene} · {place}, {time}': 'Capítulo {n}, “{title}” · Cena {scene} · {place}, {time}',
   'This device has no room left to save the story. Free some space, or export the story to a file so it is not lost.': 'Este aparelho não tem mais espaço para salvar a história. Libere espaço ou exporte a história para um arquivo, para não perdê-la.',

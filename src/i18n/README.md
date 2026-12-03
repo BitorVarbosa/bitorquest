@@ -91,7 +91,7 @@ long as it says the same thing in both.
 |---|---|
 | `welcome.ts` | `app/screens/Welcome.tsx` |
 | `play.ts` | `app/screens/Play.tsx`, `app/components/*` |
-| `shell.ts` | `app/ui.tsx`, `app/Shell.tsx`, `app/Root.tsx`, `app/app.ts`, `app/documents.ts`, `app/pdf.ts`, `app/files.ts` |
+| `shell.ts` | `app/ui.tsx`, `app/Shell.tsx`, `app/Root.tsx`, `app/ScreenGuard.tsx`, `app/app.ts`, `app/documents.ts`, `app/pdf.ts`, `app/files.ts` |
 | `home.ts` | `app/screens/Home.tsx` |
 | `worlds.ts` | `app/screens/Worlds.tsx`, `app/screens/WorldNew.tsx` |
 | `character.ts` | `app/screens/CharacterNew.tsx`, `app/screens/Character.tsx` |

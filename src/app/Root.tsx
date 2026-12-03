@@ -1,10 +1,11 @@
 // Which screen is showing. No server and no build-time routes: the part of the address after "#" decides.
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { useApp } from './app';
 import { Backdrop } from './components/Backdrop';
 import { downloadStory } from './files';
-import { go, useRoute } from './router';
+import { go, useRoute, type Route } from './router';
+import { ScreenGuard } from './ScreenGuard';
 import { Character } from './screens/Character';
 import { CharacterNew } from './screens/CharacterNew';
 import { Home } from './screens/Home';
@@ -67,6 +68,12 @@ function Screen() {
 
   if (!a.ready || mustWelcome || (needsStory && !a.session)) return null;
 
+  // A screen that fails while it is drawn shows what went wrong in its place, instead of taking the page down with it.
+  return <ScreenGuard route={route}>{screenFor(route)}</ScreenGuard>;
+}
+
+/** The screen an address shows. */
+function screenFor(route: Route): ReactNode {
   switch (route.name) {
     case 'welcome': return <Welcome />;
     case 'play': return <Play />;
