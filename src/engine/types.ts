@@ -101,6 +101,31 @@ export interface Art {
   power: Gift;
 }
 
+/**
+ * What can be added to a special attack (decision 126), each with what it costs in points and in energy: see specials.ts.
+ * `wide` and `slow` are for attacks made with Firepower.
+ */
+export const SPECIAL_MODS = ['wide', 'slow', 'paralysing', 'piercing', 'dangerous', 'near_death', 'powerful', 'precise'] as const;
+export type SpecialMod = (typeof SPECIAL_MODS)[number];
+
+/**
+ * A special attack (decision 126): the character's Strength or Firepower raised for one blow, for energy, and what the
+ * player made of it. The rules see the numbers; what it looks like (a slash of fire, a thunder touch, a shot that turns
+ * in the air) is the player's, and changes nothing: the narrator is told it and shows it.
+ */
+export interface SpecialAttack {
+  /** Given by the engine (s1, s2, ...). */
+  id: string;
+  /** The player's words, shown as written, never translated. */
+  name: string;
+  /** What it looks like, in the player's words. May be empty. */
+  text: string;
+  base: 'strength' | 'firepower';
+  /** 1 to 5: +2 to Strength or Firepower for each. A story starts at 1; experience raises it. */
+  level: number;
+  mods: SpecialMod[];
+}
+
 export type Difficulty = 'easy' | 'medium' | 'hard';
 export type TableStyle = 'story' | 'adventure' | 'brutal';
 
@@ -124,6 +149,8 @@ export interface Sheet {
   gift?: Gift;
   /** In a world of gifts: powers beyond that one, gained in play (gift.ts). */
   arts?: Art[];
+  /** Special attacks (decision 126), in any world: bought as an advantage, one by one. */
+  attacks?: SpecialAttack[];
 }
 
 /**
@@ -149,6 +176,14 @@ export function maxHp(sheet: Pick<Sheet, 'resistance'> & Traits): number {
 /** Energy when rested: 5 x Resistance, 3 more with Deep Reserves, never less than 1. */
 export function maxEnergy(sheet: Pick<Sheet, 'resistance'> & Traits): number {
   return Math.max(1, 5 * sheet.resistance + (has(sheet.advantages, 'deep reserves') ? 3 : 0));
+}
+
+/**
+ * Near death (decision 126): still standing, at no more hit points than Resistance, and never more than 5. Someone of
+ * Resistance 0 never is. What a special attack made for that moment, and a second wind, wait for.
+ */
+export function isNearDeath(hp: number, resistance: number): boolean {
+  return resistance > 0 && hp > 0 && hp <= Math.min(5, resistance);
 }
 
 /** Whether someone attacks from a distance in a fight: when their Firepower is higher than their Strength. */

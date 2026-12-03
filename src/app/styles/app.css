@@ -101,6 +101,10 @@
 .pick .row-end{align-self:center;gap:var(--sp-1);font-weight:600;white-space:nowrap;color:var(--c-text)}
 .pick .row-end .i{color:var(--c-en)}
 .pick .row[disabled]{opacity:.5;pointer-events:none}
+/* A move with a choice to make (decision 126): how many blows, turns, or what it raises. */
+.pick .pick-move .seg{margin-top:var(--sp-2)}
+.pick .pick-move .seg button{min-height:38px}
+.pick .pick-move .seg button[disabled]{opacity:.4}
 /* A power's name over its moves, when the list holds moves of several powers. */
 .pick-h{padding:var(--sp-2) var(--sp-3) 2px;font-size:var(--fs-xs);font-weight:600;letter-spacing:.02em;color:var(--c-text-3);overflow-wrap:anywhere}
 

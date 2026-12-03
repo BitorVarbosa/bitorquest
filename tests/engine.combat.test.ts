@@ -847,29 +847,77 @@ describe('abilities in a fight', () => {
     });
   });
 
-  it('a dazzled opponent attacks at -2 once', () => {
+  // Decision 125: a guard or a dazzle the hero spends a turn on lasts until the fight ends, and the stronger holds.
+  it('a dazzle spent a turn on lasts the fight: the opponent attacks at -2 every time', () => {
     const rng = dice(6, 1, 4, 1, 4, 1);
     const { combat } = startCombat([hero({ energy: 1, abilities: ['glimmer'] }), bandit()], rng);
     const events = act(combat, { type: 'ability', ability: 'glimmer', target: 'foe' }, rng);
     expect(kinds(events)).toEqual(['ability', 'attack', 'round']);
-    expect(nth(events, 0)).toMatchObject({ ability: 'glimmer', target: 'foe', energyLeft: 0 });
+    expect(nth(events, 0)).toMatchObject({ ability: 'glimmer', target: 'foe', energyLeft: 0, did: { type: 'dazzle', value: 2, lasting: true } });
+    expect((nth(events, 0) as { effect: string }).effect).toBe('Bandit attacks at -2 until the fight ends');
     // 2+1+4 - 2 = 5 against 1+2+1 = 4.
     expect(nth(events, 1)).toMatchObject({ actor: 'foe', penalty: 2, attackTotal: 5, defenceTotal: 4, damage: 1 });
-    expect(fighter(combat, 'foe').dazzled).toBe(0);
+    expect(fighter(combat, 'foe')).toMatchObject({ dazzled: 0, hindered: 2 });
     const next = act(combat, { type: 'item', item: 'Water', heal: 0 }, rng);
-    expect(attacks(next)[0]).toMatchObject({ penalty: 0, attackTotal: 7, damage: 3 });
+    expect(attacks(next)[0]).toMatchObject({ penalty: 2, attackTotal: 5, damage: 1 });
     allUsed(rng);
   });
 
-  it('Featherstep guards until the next turn and costs 1 energy', () => {
-    const rng = dice(6, 1, 3, 3);
+  it('Featherstep guards for the rest of the fight and costs 1 energy', () => {
+    const rng = dice(6, 1, 3, 3, 3, 3);
     const { combat } = startCombat([hero({ energy: 2, abilities: ['featherstep'] }), bandit()], rng);
     const events = act(combat, { type: 'ability', ability: 'featherstep' }, rng);
     expect(kinds(events)).toEqual(['ability', 'attack', 'round']);
     expect(nth(events, 0)).toMatchObject({ ability: 'featherstep', energyLeft: 1 });
     expect(nth(events, 1)).toMatchObject({ guard: 2, defenceTotal: 8, damage: 0 });
-    expect(fighter(combat, 'hero').guard).toBe(0);
+    expect(fighter(combat, 'hero')).toMatchObject({ guard: 0, shield: 2 });
+    // Still there a round later, while the hero does something else.
+    expect(attacks(act(combat, { type: 'item', item: 'Water', heal: 0 }, rng))[0]).toMatchObject({ guard: 2, defenceTotal: 8 });
     allUsed(rng);
+  });
+
+  it('guards do not add up: a weaker one is refused before it is paid for, a stronger one takes over', () => {
+    const rng = dice(6, 1, 1, 1, 1, 1, 1, 1);
+    const { combat } = startCombat([hero({ energy: 9, abilities: ['stone_ward', 'featherstep', 'unyielding'] }), bandit()], rng);
+    act(combat, { type: 'ability', ability: 'stone_ward' }, rng);
+    expect(fighter(combat, 'hero').shield).toBe(4);
+    const before = structuredClone(combat);
+    expect(() => act(combat, { type: 'ability', ability: 'featherstep' }, rng)).toThrow(/guard as strong/);
+    expect(combat).toEqual(before);
+    act(combat, { type: 'ability', ability: 'unyielding' }, rng);
+    expect(fighter(combat, 'hero')).toMatchObject({ shield: 6, energy: 3 });
+  });
+
+  it('a dazzle no stronger than one that holds is refused; a guard that came with a blow still lasts a turn', () => {
+    const rng = dice(6, 1, 1, 1);
+    const { combat } = startCombat([hero({ energy: 9, abilities: ['false_image', 'glimmer'] }), bandit()], rng);
+    act(combat, { type: 'ability', ability: 'false_image', target: 'foe' }, rng);
+    expect(() => act(combat, { type: 'ability', ability: 'glimmer', target: 'foe' }, rng)).toThrow(/held back as much/);
+    // Someone's own power comes with their blow and lasts as it always did.
+    const guarded = startCombat([hero(), bandit({ power: { name: 'Set Feet', effect: { type: 'guard', value: 3 } } })], dice(6, 1));
+    act(guarded.combat, { type: 'defend' }, dice(1, 6));
+    expect(fighter(guarded.combat, 'foe')).toMatchObject({ guard: 3 });
+    expect(fighter(guarded.combat, 'foe').shield).toBeUndefined();
+  });
+
+  it('a stagger leaves its target defenceless until its next turn: only Armor defends, with no Skill and no die', () => {
+    // The order of action (hero 6+2, Mira 1+2, the bandit 1+1); Mira's attack die and the bandit's defence die.
+    const rng = dice(6, 1, 1, 1, 6);
+    const { combat } = startCombat([hero({ energy: 9, abilities: ['gale_push'] }), ally(), bandit({ hp: 30, armor: 1 })], rng);
+    expect(combat.order.indexOf('ally')).toBeLessThan(combat.order.indexOf('foe'));
+    // Mira acts before the bandit's lost turn: her blow finds it defenceless. 2+2+1 against Armor 1 alone, though its die was a 6.
+    const events = act(combat, { type: 'ability', ability: 'gale_push', target: 'foe' }, rng);
+    expect(kinds(events)).toEqual(['ability', 'attack', 'skip', 'round']);
+    expect(attacks(events)[0]).toMatchObject({ actor: 'ally', defenceless: true, defenceSkill: 0, defenceDie: 6, critDefence: false, armor: 1, defenceTotal: 1, damage: 4 });
+    expect(fighter(combat, 'foe').defenceless).toBeUndefined();
+  });
+
+  it('a lasting guard takes as much off damage that ignores defence', () => {
+    const target = makeCombatant(bandit({ hp: 20 }));
+    target.shield = 3;
+    const { combat } = startCombat([hero({ energy: 9, abilities: ['firedart'] }), target], dice(6, 1, 1, 1));
+    const events = act(combat, { type: 'ability', ability: 'firedart', target: 'foe' }, dice(1, 1));
+    expect(nth(events, 0)).toMatchObject({ did: { type: 'damage', value: 1 } });
   });
 
   it('energy exactly equal to the cost is enough', () => {
@@ -1338,10 +1386,11 @@ describe('several hundred whole fights', () => {
           must(e.attackDie >= 1 && e.attackDie <= 6 && e.defenceDie >= 1 && e.defenceDie <= 6, `${at}: dice out of range`);
           const base = a.ranged ? a.firepower : a.strength;
           must(e.critAttack === (e.attackDie === 6) && e.power === (e.critAttack ? 2 * base : base), `${at}: attack power ${e.power}`);
-          must(e.critDefence === (e.defenceDie === 6) && e.armor === (e.critDefence ? 2 * t.armor : t.armor), `${at}: armor ${e.armor}`);
+          must(e.critDefence === (!e.defenceless && e.defenceDie === 6) && e.armor === (e.critDefence ? 2 * t.armor : t.armor), `${at}: armor ${e.armor}`);
           must(e.groupBonus >= 0 && e.groupBonus <= 2, `${at}: group bonus ${e.groupBonus}`);
           must(e.attackTotal === Math.max(0, e.power + a.skill + e.attackDie + e.groupBonus - e.penalty), `${at}: attack total ${e.attackTotal}`);
-          must(e.defenceTotal === e.armor + t.skill + e.defenceDie + e.guard, `${at}: defence total ${e.defenceTotal}`);
+          // Defenceless after a stagger (decision 125): Armor and a lasting guard only.
+          must(e.defenceTotal === (e.defenceless ? e.armor + e.guard : e.armor + t.skill + e.defenceDie + e.guard), `${at}: defence total ${e.defenceTotal}`);
           must(e.damage === Math.max(0, e.attackTotal - e.defenceTotal), `${at}: damage ${e.damage}`);
           must(e.hpAfter === Math.max(0, e.hpBefore - e.damage), `${at}: hit points ${e.hpBefore} -> ${e.hpAfter}`);
           must(e.targetDown === (e.hpAfter === 0), `${at}: targetDown`);
@@ -1405,7 +1454,9 @@ describe('several hundred whole fights', () => {
           else if (n < 92) {
             const energy = heroOf().energy ?? 0;
             // What there is energy for; and nobody is made to lose an action twice running, so that is not tried.
-            const usable = KNOWN.filter((id) => (ABILITIES[id]?.cost ?? 99) <= energy && (ABILITIES[id]?.combat?.type !== 'stagger' || canStagger(target)));
+            // Nor a guard or a dazzle that would add nothing to one that lasts (decision 125): that is refused.
+            const adds = (id: string) => { const fx = ABILITIES[id]?.combat; return fx?.type === 'guard' ? fx.value > (heroOf().shield ?? 0) : fx?.type === 'dazzle' ? fx.value > (target.hindered ?? 0) : true; };
+            const usable = KNOWN.filter((id) => (ABILITIES[id]?.cost ?? 99) <= energy && (ABILITIES[id]?.combat?.type !== 'stagger' || canStagger(target)) && adds(id));
             const id = usable[pick(rng, usable.length)];
             if (id) action = { type: 'ability', ability: id, target: target.id };
           } else action = { type: 'flee' };

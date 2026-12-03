@@ -9,8 +9,9 @@ import { t } from '../i18n';
 import { BASE_LIBRARY, STARTING_TIER, abilityName, pathLabel, type Library } from './abilities';
 import { GIFT_KINDS_MAX, GIFT_RANK_START, STAGGER_FROM_TIER, WARD_RANK, cleanGift, isGiftKind, type GiftLimits } from './gift';
 import { POWER_LEVELS, SKILL_COST, type PowerLevel } from './sheet';
-import { traitDef, traitDetail, traitInfo } from './traits';
-import { ATTRIBUTES, PATHS, SKILLS, maxEnergy, maxHp, traitKey, type Attribute, type Gift, type Path, type PowersMode, type Sheet, type SkillName } from './types';
+import { SPECIALS_MAX, cleanSpecial, nextSpecialId, specialPoints, specialProblems } from './specials';
+import { traitAllowed, traitDef, traitDetail, traitInfo, type TraitDef } from './traits';
+import { ATTRIBUTES, PATHS, SKILLS, has, maxEnergy, maxHp, traitKey, type Attribute, type Gift, type Path, type PowersMode, type Sheet, type SkillName, type SpecialAttack } from './types';
 
 /**
  * What a gift may be when a story starts: no rank above 3, one move for each rank, and none above
@@ -60,6 +61,8 @@ export interface CharacterDraft {
   abilities: string[];
   /** In a world of gifts: the character's own power, or nothing for someone who has none. */
   gift?: Gift | null;
+  /** Special attacks (decision 126), at level 1: bought with points as advantages are. */
+  attacks?: SpecialAttack[];
 }
 
 export type ProblemArea = 'who' | 'points' | 'attributes' | 'paths' | 'abilities' | 'gift' | 'skills' | 'advantages' | 'disadvantages' | 'ancestry';
@@ -78,7 +81,8 @@ export interface CharacterCheck {
   fromDrawbacks: number;
   spent: number;
   left: number;
-  parts: { attributes: number; paths: number; gift: number; skills: number; advantages: number; ancestry: number };
+  /** `advantages` counts special attacks too (decision 126); `attacks` is their share of it. */
+  parts: { attributes: number; paths: number; gift: number; skills: number; advantages: number; attacks: number; ancestry: number };
   hp: number;
   energy: number;
   /** How many abilities the character may start with, and how many are chosen. */
@@ -126,6 +130,7 @@ export function sheetOf(d: CharacterDraft, rules: CreationRules): Sheet {
     disadvantages: merge(d.disadvantages, a.disadvantages),
     abilities: [...d.abilities],
     ...(rules.powers === 'gift' && d.gift ? { gift: structuredClone(d.gift) } : {}),
+    ...(d.attacks?.length ? { attacks: structuredClone(d.attacks) } : {}),
   };
   sheet.hp = maxHp(sheet);
   sheet.energy = maxEnergy(sheet);
@@ -238,7 +243,7 @@ export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
     for (const w of list) {
       const def = traitDef(w);
       if (!def || def.kind !== kind) { problems.push({ area, text: kind === 'advantage' ? t('“{name}” is not an advantage the game knows.', { name: w }) : t('“{name}” is not a drawback the game knows.', { name: w }) }); continue; }
-      if (def.only && def.only !== rules.powers) { problems.push({ area, text: t('{name} exists only in worlds where powers are schools.', { name: t(def.name) }) }); continue; }
+      if (!traitAllowed(def, rules.powers)) { problems.push({ area, text: onlyText(def) }); continue; }
       const key = def.name.toLowerCase();
       // A trait that takes particulars can be held more than once, for different ones ("Ally: Sela", "Ally: Hask").
       const slot = def.detail ? `${key}: ${traitDetail(w).toLowerCase()}` : key;
@@ -249,15 +254,21 @@ export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
     }
     return points;
   };
-  const advantages = tally(d.advantages, 'advantage', 'advantages');
+  const attacks = checkAttacks(d, problems);
+  const advantages = tally(d.advantages, 'advantage', 'advantages') + attacks;
   const drawbackPoints = tally(d.disadvantages, 'disadvantage', 'disadvantages');
   for (const w of [...d.advantages, ...d.disadvantages, ...a.advantages, ...a.disadvantages]) {
     const def = traitDef(w);
-    if (def?.against && def.kind === 'advantage' && [...held.keys()].some((k) => k === def.against || k.startsWith(`${def.against}:`))) {
+    // Said once for each pair: by the advantage, or by the first of two drawbacks (Compulsive Liar and Honest to a Fault).
+    const once = def?.kind === 'advantage' || (!!def?.against && traitDef(def.against)?.kind === 'disadvantage' && def.name.toLowerCase() < def.against);
+    if (def?.against && once && [...held.keys()].some((k) => k === def.against || k.startsWith(`${def.against}:`))) {
       const other = traitDef(def.against);
-      problems.push({ area: 'advantages', text: t('{name} and {other} cannot both be true.', { name: t(def.name), other: t(other?.name ?? def.against) }) });
+      problems.push({ area: def.kind === 'advantage' ? 'advantages' : 'disadvantages', text: t('{name} and {other} cannot both be true.', { name: t(def.name), other: t(other?.name ?? def.against) }) });
     }
   }
+
+  // Shots that run out need shots to begin with.
+  if (has(d.disadvantages, 'limited ammo') && d.attributes.firepower <= 0) problems.push({ area: 'disadvantages', text: t('Limited Ammo needs Firepower: with none, there are no shots to run out of.') });
 
   // ----- ancestry -----
   const known_ = rules.ancestries.some((x) => x.id === d.ancestry);
@@ -282,9 +293,33 @@ export function check(d: CharacterDraft, rules: CreationRules): CharacterCheck {
   const sheet = sheetOf(d, rules);
   return {
     budget, base: level.points, drawbackPoints, drawbackLimit: level.disadvantages, fromDrawbacks, spent, left: budget - spent,
-    parts: { attributes, paths, gift, skills, advantages, ancestry },
+    parts: { attributes, paths, gift, skills, advantages, attacks, ancestry },
     hp: maxHp(sheet), energy: maxEnergy(sheet), abilityRoom, problems, ok: problems.length === 0,
   };
+}
+
+/** Why a trait cannot be had in this world, in words. */
+function onlyText(def: Pick<TraitDef, 'name' | 'only'>): string {
+  return def.only === 'magic' ? t('{name} exists only in worlds with paths or schools of power.', { name: t(def.name) }) : t('{name} exists only in worlds where powers are schools.', { name: t(def.name) });
+}
+
+/** The special attacks of a draft (decision 126): what is wrong with them, and what they cost in points. */
+function checkAttacks(d: CharacterDraft, problems: Problem[]): number {
+  const list = d.attacks ?? [];
+  if (list.length > SPECIALS_MAX) problems.push({ area: 'advantages', text: t('You can have at most {n} special attacks.', { n: SPECIALS_MAX }) });
+  let points = 0;
+  for (const a of list) {
+    const name = a.name.trim() || t('A special attack');
+    for (const p of specialProblems(a, 1)) {
+      problems.push({ area: 'advantages', text: p === 'name' ? t('Give each special attack a name.')
+        : p === 'level' ? t('{name} starts at level 1: experience raises it.', { name })
+          : p === 'firepower' ? t('{name}: only an attack made with Firepower can be wide or slow.', { name })
+            : p === 'slow_precise' ? t('{name} cannot be both slow and precise.', { name })
+              : t('{name} has something the game does not know.', { name }) });
+    }
+    points += specialPoints({ level: 1, mods: a.mods });
+  }
+  return points;
 }
 
 /** An empty draft for a world: an ordinary person, nothing chosen. */
@@ -364,7 +399,7 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
     for (const w of list) {
       const def = traitDef(w);
       if (!def || def.kind !== kind) { changes.push(kind === 'advantage' ? t('“{name}” was dropped: the game has no such advantage.', { name: w }) : t('“{name}” was dropped: the game has no such drawback.', { name: w })); continue; }
-      if (def.only && def.only !== rules.powers) { changes.push(t('{name} was dropped: this world has no schools of power.', { name: t(def.name) })); continue; }
+      if (!traitAllowed(def, rules.powers)) { changes.push(def.only === 'magic' ? t('{name} was dropped: this world has no paths or schools of power.', { name: t(def.name) }) : t('{name} was dropped: this world has no schools of power.', { name: t(def.name) })); continue; }
       const key = def.name.toLowerCase();
       const slot = def.detail ? `${key}: ${traitDetail(w).toLowerCase()}` : key;
       if (seen.has(slot) || given.has(key)) continue;
@@ -383,6 +418,28 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
     if (def.against && keys().has(def.against)) { changes.push(t('{name} was dropped: it cannot be true together with {other}.', { name: t(def.name), other: t(traitDef(def.against)?.name ?? def.against) })); return false; }
     return true;
   });
+  // Of two drawbacks that cannot both be true, the later goes.
+  const given_ = new Set([...a.advantages, ...a.disadvantages].map((w) => traitDef(w)?.name.toLowerCase() ?? ''));
+  d.disadvantages = d.disadvantages.filter((w, i) => {
+    const def = traitDef(w)!;
+    if (!def.against || traitDef(def.against)?.kind !== 'disadvantage') return true;
+    const clash = given_.has(def.against) || d.disadvantages.slice(0, i).some((x) => traitDef(x)?.name.toLowerCase() === def.against);
+    if (clash) changes.push(t('{name} was dropped: it cannot be true together with {other}.', { name: t(def.name), other: t(traitDef(def.against)?.name ?? def.against) }));
+    return !clash;
+  });
+
+  // Special attacks (decision 126): legal ones, at level 1, three at most.
+  if (d.attacks?.length) {
+    const kept: SpecialAttack[] = [];
+    for (const raw of d.attacks.slice(0, SPECIALS_MAX)) { const a = cleanSpecial({ ...raw, level: 1 }, nextSpecialId(kept)); if (a) kept.push(a); }
+    if (kept.length !== d.attacks.length) changes.push(t('Special attacks that could not be used were left out.'));
+    d.attacks = kept;
+  }
+  // Shots that run out need shots to begin with.
+  if (has(d.disadvantages, 'limited ammo') && d.attributes.firepower <= 0) {
+    d.disadvantages = d.disadvantages.filter((w) => traitKey(w) !== 'limited ammo');
+    changes.push(t('Limited Ammo was dropped: there is no Firepower to run out of.'));
+  }
 
   // Abilities: known to the game, common knowledge, within the character's Focus, and no more than there is room for.
   const room = rules.powers === 'focus' ? PATHS.reduce((sum, k) => sum + (d.paths[k] ?? 0), 0) : 0;
@@ -397,7 +454,10 @@ export function repair(input: CharacterDraft, rules: CreationRules): { draft: Ch
   for (let guard = 0; guard < 60; guard++) {
     const c = check(d, rules);
     if (c.left >= 0) break;
-    if (d.advantages.length > 0) {
+    if (d.attacks?.length) {
+      // A special attack goes first: it is the dearest luxury there is.
+      changes.push(t('{name} was dropped to fit the points.', { name: d.attacks.pop()!.name }));
+    } else if (d.advantages.length > 0) {
       const dearest = [...d.advantages].sort((x, y) => traitInfo(y, 'advantage').points - traitInfo(x, 'advantage').points)[0]!;
       d.advantages = d.advantages.filter((w) => w !== dearest);
       changes.push(t('{name} was dropped to fit the points.', { name: t(dearest) }));

@@ -88,8 +88,12 @@ describe('the rules of powers', () => {
   });
 
   it('the schools are advantages of worlds that have them, and of no other', async () => {
-    expect(traitsFor('advantage', 'focus').some((t) => t.only)).toBe(false);
-    expect(traitsFor('advantage', 'extreme').filter((t) => t.only).map((t) => t.name)).toEqual(['White School', 'Black School', 'Elemental School']);
+    expect(traitsFor('advantage', 'focus').some((t) => t.only === 'extreme')).toBe(false);
+    expect(traitsFor('advantage', 'extreme').filter((t) => t.only === 'extreme').map((t) => t.name)).toEqual(['White School', 'Black School', 'Elemental School', 'Arcane']);
+    // Powers the narrator plays (decision 126) are for worlds of paths or schools, and no other.
+    expect(traitsFor('advantage', 'focus').some((t) => t.name === 'Flight')).toBe(true);
+    expect(traitsFor('advantage', 'off').some((t) => t.only)).toBe(false);
+    expect(traitsFor('advantage', 'gift').some((t) => t.only)).toBe(false);
     const focus = creationRules(lanternCoast);
     const draft = { ...blankDraft(focus), name: 'Ana', advantages: ['White School'] };
     expect(check(draft, focus).problems.map((p) => p.text)).toEqual(['White School exists only in worlds where powers are schools.']);

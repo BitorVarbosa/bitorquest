@@ -378,6 +378,8 @@ export default {
   'that ability needs a target': 'essa técnica precisa de um alvo',
   'that target cannot be attacked': 'esse alvo não pode ser atacado',
   'that target cannot lose another action so soon': 'esse alvo não pode perder outra ação tão cedo',
+  'you already have a guard as strong for this fight': 'você já tem uma guarda tão forte nesta luta',
+  'that target is already held back as much for this fight': 'esse alvo já está atrapalhado tanto quanto nesta luta',
   'your powers are sealed for now': 'os seus poderes estão selados por enquanto',
 
   // ----- A power of one's own (the Gift mode) -----

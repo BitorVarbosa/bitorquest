@@ -7,11 +7,13 @@ import { repairSpeech, splitSpeech, type SpeechContext } from './speech';
 /**
  * A paragraph of the story. Parts the speech repair made from a paragraph of prose (speech.ts) carry it
  * as `raw`; a narration part that introduces the line after it is its `lead`; a line whose speaker was
- * inferred from outside the reply (a "she" at its start) is a `guess`.
+ * inferred from outside the reply (a "she" at its start) is a `guess`. `mark`: the part of a fight round
+ * that begins with this paragraph ("[2]" in the reply, decision 125); the paragraphs after it belong to
+ * the same part until the next mark.
  */
 export type StoryPart =
-  | { type: 'narration'; text: string; lead?: true; raw?: string }
-  | { type: 'say'; tag: string; manner: string | null; text: string; segs?: string[]; guess?: true; raw?: string };
+  | { type: 'narration'; text: string; lead?: true; raw?: string; mark?: number }
+  | { type: 'say'; tag: string; manner: string | null; text: string; segs?: string[]; guess?: true; raw?: string; mark?: number };
 
 export interface Flags {
   minutes: number | null;
@@ -125,8 +127,30 @@ export function speechParts(text: string, segs?: string[]): { spoken: boolean; t
   return list.map((t, i) => ({ spoken: i % 2 === 0, text: t })).filter((x) => x.text);
 }
 
-/** The paragraphs of a story text: blank lines between them, and every spoken line starts one of its own. */
-const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n|\n(?=\*{0,2}@)/).map((p) => p.trim()).filter(Boolean);
+/** The paragraphs of a story text: blank lines between them, and every spoken line, and every part of a fight round, starts one of its own. */
+const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n|\n(?=\*{0,2}@)|\n(?=\*{0,2}\[\d{1,2}\])/).map((p) => p.trim()).filter(Boolean);
+
+/** The mark of a part of a fight round at the start of a paragraph, or of a line's words: "[2]", "**[2]**", "[2]:". */
+const MARK_LEAD = /^\*{0,2}\[(\d{1,2})\]\*{0,2}:?\s*/;
+/** The mark of a part inside a paragraph of narration, before the sentence it begins ("… misses. [2] Stitch …"). */
+const MARK_INSIDE = /\s+\*{0,2}\[(\d{1,2})\]\*{0,2}:?(?=\s)/g;
+
+/** A paragraph of narration cut where a mark begins a part inside it. Each piece carries the part it is in. */
+function atMarks(text: string, mark: number | undefined): { text: string; mark?: number }[] {
+  const out: { text: string; mark?: number }[] = [];
+  let from = 0;
+  let at = mark;
+  for (const m of text.matchAll(MARK_INSIDE)) {
+    out.push({ text: text.slice(from, m.index).trim(), ...(at !== undefined ? { mark: at } : {}) });
+    at = Number(m[1]);
+    from = m.index! + m[0].length;
+  }
+  out.push({ text: text.slice(from).trim(), ...(at !== undefined ? { mark: at } : {}) });
+  return out.filter((p) => p.text);
+}
+
+/** A reply without the marks of a fight round's parts at the start of its lines: what is sent back to the model as its own reply. */
+export const withoutMarks = (text: string): string => text.replace(/^\*{0,2}\[\d{1,2}\]\*{0,2}:?[ \t]*/gm, '');
 
 /**
  * The story text as narration and spoken lines. With a context (who is in the story, who spoke last),
@@ -134,16 +158,27 @@ const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n|\n(?=\*{0,2
  */
 export function parseStory(text: string, ctx?: SpeechContext): StoryPart[] {
   const parts: StoryPart[] = [];
+  // A fight round is told in parts, each begun by its mark (decision 125). The marks are read and taken
+  // out of the text; a mark alone on its line marks the paragraph after it.
+  let pending: number | undefined;
   for (const para of paragraphsOf(text)) {
-    const say = SAY.exec(plainTag(para));
+    const lead = MARK_LEAD.exec(para);
+    let mark = lead ? Number(lead[1]) : pending;
+    pending = undefined;
+    const body = lead ? para.slice(lead[0].length) : para;
+    if (!body.trim()) { pending = mark; continue; }
+    const say = SAY.exec(plainTag(body));
     if (say) {
-      const whole = say[3]!.replace(/\s*\n\s*/g, ' ').trim();
+      // A mark written after the speaker's tag ("@stitch: [2] …") marks the line all the same.
+      const inner = MARK_LEAD.exec(say[3]!);
+      if (inner) mark ??= Number(inner[1]);
+      const whole = (inner ? say[3]!.slice(inner[0].length) : say[3]!).replace(/\s*\n\s*/g, ' ').trim();
       const line = whole.replace(/^[“"]\s*/, '').replace(/\s*[”"]$/, '');
       const segs = splitSpeech(whole);
       // The manner is kept whole; the bubble shortens a long one when it draws it.
-      parts.push({ type: 'say', tag: say[1]!.trim(), manner: say[2]?.replace(/\s+/g, ' ').trim() || null, text: line, ...(segs.length > 1 ? { segs } : {}) });
+      parts.push({ type: 'say', tag: say[1]!.trim(), manner: say[2]?.replace(/\s+/g, ' ').trim() || null, text: line, ...(segs.length > 1 ? { segs } : {}), ...(mark !== undefined ? { mark } : {}) });
     } else {
-      parts.push({ type: 'narration', text: para.replace(/\s*\n\s*/g, ' ') });
+      for (const piece of atMarks(body.replace(/\s*\n\s*/g, ' '), mark)) parts.push({ type: 'narration', text: piece.text, ...(piece.mark !== undefined ? { mark: piece.mark } : {}) });
     }
   }
   return ctx ? repairSpeech(parts, ctx) : parts;

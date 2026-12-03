@@ -6,6 +6,8 @@ Every world with Focus or Extreme powers uses one library of 36 abilities, six f
 
 **What a use costs.** In a Focus world, a use costs its tier in energy, and the character’s path must be at least that tier. In an Extreme world it costs 1, 3, 6 or 10 energy by tier, and never more than five times the character’s Skill. There, the White School commands Light, the Black School Dark, and the Elemental School the other four. Abilities of tiers 1 and 2 can be known from the start; those of tiers 3 and 4 are found in the story.
 
+**How long it lasts.** Using an ability in a fight takes the turn. A defence, or a spoiled attack, lasts until the fight ends; two of the same kind do not add up, and the stronger holds. A stagger costs its target their next action, and until then only their Armor defends them: no Skill and no die (decision 125).
+
 | Tier | Reach | Energy in Focus | Energy in Extreme |
 |---|---|---|---|
 | 1 | A small trick within arm’s length, for moments | 1 | 1 |
@@ -31,7 +33,7 @@ Every world with Focus or Extreme powers uses one library of 36 abilities, six f
 | 1 | Mend | 3 hit points restored | Close a cut and ease a bruise, yours or someone’s you touch. |
 | 1 | Clearwater | — | Make a cupful of foul water, or a plate of doubtful food, safe. |
 | 2 | Second Wind | 5 hit points restored | Knit torn flesh and bring breath back to someone flagging. |
-| 2 | Mistcloak | +3 to your defence until your next turn | Raise a mist thick enough to hide a room or a stretch of road for a few minutes. |
+| 2 | Mistcloak | +3 to your defence for the rest of the fight | Raise a mist thick enough to hide a room or a stretch of road for a few minutes. |
 | 3 | Knit Bone | 8 hit points restored | Set and heal a wound that would otherwise take weeks. |
 | 4 | Borrowed Face | — | Wear the face and build of someone you have studied, for an hour. |
 
@@ -39,9 +41,9 @@ Every world with Focus or Extreme powers uses one library of 36 abilities, six f
 
 | Tier | Ability | In a fight | What it does |
 |---|---|---|---|
-| 1 | Featherstep | +2 to your defence until your next turn | Move without sound or weight for a moment. |
+| 1 | Featherstep | +2 to your defence for the rest of the fight | Move without sound or weight for a moment. |
 | 1 | Whisper | — | Send a few words to one person you can see, unheard by anyone else. |
-| 2 | Gale Push | The target loses its next action | A blast of wind that shoves one opponent back or clears smoke, sand or arrows from the air. |
+| 2 | Gale Push | The target loses its next action, and only Armor defends it until then | A blast of wind that shoves one opponent back or clears smoke, sand or arrows from the air. |
 | 2 | Windcaller’s Ear | — | Hear a conversation carried on the wind. |
 | 3 | Long Step | — | Cross a gap, a street or a river’s narrows in one stride. |
 | 4 | Stormcall | — | Call wind and rain over the place where you stand: it comes within the hour and stays a while. |
@@ -50,31 +52,31 @@ Every world with Focus or Extreme powers uses one library of 36 abilities, six f
 
 | Tier | Ability | In a fight | What it does |
 |---|---|---|---|
-| 1 | Stoneskin | +2 to your defence until your next turn | Harden your skin against the next blows. |
+| 1 | Stoneskin | +2 to your defence for the rest of the fight | Harden your skin against the next blows. |
 | 1 | Sure Footing | — | Keep your feet on ice, a ledge or a rolling deck as if on a floor. |
-| 2 | Hold Fast | The target loses its next action | Root someone’s feet to the ground for a moment. |
-| 2 | Stone Ward | +4 to your defence until your next turn | Raise a ridge of earth or stone to stand behind. |
+| 2 | Hold Fast | The target loses its next action, and only Armor defends it until then | Root someone’s feet to the ground for a moment. |
+| 2 | Stone Ward | +4 to your defence for the rest of the fight | Raise a ridge of earth or stone to stand behind. |
 | 3 | Shape Stone | — | Soften stone or packed earth and work it by hand: a hole through a wall, a step, a seal. |
-| 4 | Unyielding | +6 to your defence until your next turn | For a few minutes nothing moves you and little hurts you. |
+| 4 | Unyielding | +6 to your defence for the rest of the fight | For a few minutes nothing moves you and little hurts you. |
 
 ## Light: perception, illusion, cleansing
 
 | Tier | Ability | In a fight | What it does |
 |---|---|---|---|
-| 1 | Glimmer | The target’s next attack is at −2 | A small light, or a flash that dazzles someone looking at it. |
+| 1 | Glimmer | The target attacks at −2 for the rest of the fight | A small light, or a flash that dazzles someone looking at it. |
 | 1 | Dusk Eyes | — | See in the dark as at dusk, for an hour. |
 | 2 | Lantern Veil | — | Fold the light around something small so that a passing glance slides over it. |
-| 2 | False Image | The target’s next attack is at −3 | A silent image the size of a person, convincing at a glance. |
+| 2 | False Image | The target attacks at −3 for the rest of the fight | A silent image the size of a person, convincing at a glance. |
 | 3 | Cleanse | 6 hit points restored | Burn a poison, a rot or a fever out of a body. |
-| 4 | Daybreak | The target’s next attack is at −5 | A burst of light as bright as noon that blinds those facing it and shows what was hidden. |
+| 4 | Daybreak | The target attacks at −5 for the rest of the fight | A burst of light as bright as noon that blinds those facing it and shows what was hidden. |
 
 ## Dark: shadow, fear, decay
 
 | Tier | Ability | In a fight | What it does |
 |---|---|---|---|
-| 1 | Deepen Shadow | +2 to your defence until your next turn | Thicken the shadows where you stand, enough to be overlooked. |
-| 1 | Chill | The target’s next attack is at −2 | A touch of cold dread: one person’s hand is less sure for a moment. |
-| 2 | Dread | The target loses its next action | Fear takes hold of one person, who loses the moment to it. |
+| 1 | Deepen Shadow | +2 to your defence for the rest of the fight | Thicken the shadows where you stand, enough to be overlooked. |
+| 1 | Chill | The target attacks at −2 for the rest of the fight | A touch of cold dread: one person’s hand is less sure for a moment. |
+| 2 | Dread | The target loses its next action, and only Armor defends it until then | Fear takes hold of one person, who loses the moment to it. |
 | 2 | Rot | — | Age wood, rope, leather or iron under your hand until it gives. |
 | 3 | Wither | 6 damage that ignores defence | Strength drains out of someone you can see. |
 | 4 | Hush | — | No sound leaves the room you stand in until you allow it. |

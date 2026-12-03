@@ -344,6 +344,8 @@ button.row{width:100%}
 .die-unk{grid-template:none;padding:0;font-size:26px;font-weight:700;line-height:1;color:var(--c-pip)}
 .die-unk.die-foe{color:#f1f3f6}
 .die-unk.die-s{font-size:var(--fs-lg)}
+/* A defence die that does not count: the defender is defenceless (decision 125). */
+.die-off{opacity:.5}
 /* waiting for the player's hand */
 .die-ask{box-shadow:inset 0 0 0 1px var(--c-die-edge),inset 0 -3px 0 rgba(20,25,32,.1),0 2px 6px rgba(0,0,0,.3),0 0 0 3px var(--c-accent-fill)}
 

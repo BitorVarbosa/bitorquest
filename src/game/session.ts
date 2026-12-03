@@ -16,7 +16,7 @@ import {
   criticalTest, hazardDamage, scaleTest, testTarget, type Hazard,
   fightEffect, isEffectKind, learnDifficulty, powerOf, stageIndex, teachingStage,
   isUp, makeCombatant, maxEnergy, maxHp, resolveDown, rest, runTest, sceneExperience, slotOf, startCombat, winChance,
-  canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL,
+  canRaiseAttribute, canRaisePath, raiseAttribute, raisePath, XP_PER_LEVEL, canRaiseSpecial, has, raiseSpecial, traitDetail,
   type Attribute, type BondTier, type Combat, type CombatAction, type CombatEffect, type CombatEvent, type Combatant, type DownChoice, type EffectKind, type FightAim, type GiftKind, type Library, type NewCombatant, type Path, type Power, type Rng,
 } from '../engine';
 import { listOf, m, tl, tln, type Lang } from '../i18n';
@@ -410,8 +410,8 @@ export class Session {
     const l = this.live;
     if (!l || l.aside || l.kept) return null;
     const beats: Beat[] = l.beats ? [...l.beats] : [{ type: 'action', text: l.text, to: l.to }];
-    if (l.first) beats.push(...this.storyBeats(l.first));
-    return { n: this.story.totals.turns + 1, beats, groups: [0] };
+    // Placed as the finished turn will place it: a fight round's parts after their cards (decision 125).
+    return { n: this.story.totals.turns + 1, beats: l.first ? placeTelling(beats, this.storyBeats(l.first), l.first.map((p) => p.mark)) : beats, groups: [0] };
   }
   /**
    * The narrator's paragraphs as the log shows them: narration, and speech with the speaker looked up
@@ -852,6 +852,16 @@ export class Session {
     if (!this.canChange || this.combat || canRaiseAttribute(p.sheet, attribute, p.xp)) return false;
     this.between(() => {
       p.sheet = raiseAttribute(p.sheet, attribute);
+      p.xp -= XP_PER_LEVEL;
+    });
+    return true;
+  }
+  /** Spend 10 experience to raise a special attack a level (decision 126): +2 more to its blow, and an energy more a use. */
+  raiseSpecial(id: string): boolean {
+    const p = this.story.protagonist;
+    if (!this.canChange || this.combat || canRaiseSpecial(p.sheet, id, p.xp)) return false;
+    this.between(() => {
+      p.sheet = raiseSpecial(p.sheet, id);
       p.xp -= XP_PER_LEVEL;
     });
     return true;
@@ -2808,9 +2818,17 @@ export class Session {
     // the protagonist at full health, as decision 112 judged it, so that being hurt never makes a fight hopeless.
     const hopeless = odds < SCALE_FLOOR && foes.some((f) => (f.scale ?? 0) > (hero.scale ?? 0))
       && winChance([heroFighter(story, true), ...allies, ...foes], { state: (probe.state ^ 0x85ebca6b) >>> 0 }, 240) < SCALE_FLOOR;
+    // Harmless Appearance (decision 126): against people who have never fought them, the protagonist strikes a free blow
+    // before anyone moves, as the source's extra action before the first turn (unless a blow from hiding already does).
+    // After this fight, these people have fought them.
+    const people = foes.map((f) => this.person(f.id)).filter((x): x is Person => !!x);
+    const unsuspecting = has(story.protagonist.sheet.advantages, 'harmless appearance') && people.length > 0 && people.every((x) => !x.fought);
+    for (const x of people) x.fought = true;
+    const unseen = opts.opening && foes.some((f) => f.id === opts.opening) ? opts.opening : null;
+    const opening = unseen ? { by: YOU, target: unseen } : unsuspecting ? { by: YOU, target: foes[0]!.id, seen: true as const } : null;
     const { combat, events } = startCombat([hero, ...allies, ...foes].map(makeCombatant), this.rng, {
       ...(hopeless ? { first: YOU } : {}),
-      ...(opts.opening && foes.some((f) => f.id === opts.opening) ? { opening: { by: YOU, target: opts.opening } } : {}),
+      ...(opening ? { opening } : {}),
     });
     // What the protagonist's side fights for: as the player said, or down and not dead. Fighting to kill is no bout.
     combat.aim = opts.aim ?? 'spare';
@@ -2856,6 +2874,17 @@ export class Session {
       case 'item': return tl(l, 'I use {item}.', { item: action.item });
       case 'flee': return tl(l, 'I try to get away.');
       case 'yield': return tl(l, 'I yield.');
+      // Decision 126: a special attack by its name, and the other moves of advantages.
+      case 'special': {
+        const s = c.fighters[YOU]?.strikes?.find((x) => x.id === action.strike);
+        const name = s?.name ?? tl(l, 'a special attack');
+        return s?.mods.includes('wide') ? tl(l, 'I use {name} on all of them.', { name }) : tl(l, 'I use {name} on {target}.', { name, target: article(target, l) });
+      }
+      case 'flurry': return action.base === 'firepower'
+        ? tl(l, 'I shoot at {target} {n} times.', { target: article(target, l), n: action.blows })
+        : tl(l, 'I strike at {target} {n} times.', { target: article(target, l), n: action.blows });
+      case 'paralyse': return tl(l, 'I try to hold {target} still.', { target: article(target, l) });
+      case 'focus': return action.kind === 'charge' ? tl(l, 'I charge my shot.') : action.kind === 'rally' ? tl(l, 'I gather myself for a second wind.') : tl(l, 'I gather my hidden strength.');
     }
   }
 
@@ -2868,6 +2897,10 @@ export class Session {
     const foes = Object.values(c.fighters).filter((f) => f.side === 'foe' && isUp(f));
     const named = [...r.targets, ...((r as { fight?: RefereeOut['fight'] }).fight?.with ?? [])].map((id) => c.fighters[id]).find((f) => f && f.side === 'foe' && isUp(f));
     const target = named ?? foes[0];
+    // A special attack called by its name (decision 126), as the player gave it.
+    const lower = text.toLowerCase();
+    const special = c.fighters[YOU]?.strikes?.find((s) => s.name.trim().length > 2 && lower.includes(s.name.trim().toLowerCase()));
+    if (special && target) return { type: 'special', strike: special.id, target: target.id };
     if (r.kind === 'ability' && r.ability && this.heroPower(r.ability)?.combat) return { type: 'ability', ability: r.ability, target: target?.id };
     // An effect of the player's own: it does what its reach does in a fight, for energy and a test.
     if (r.kind === 'ability' && r.improvise) {
@@ -2897,6 +2930,8 @@ export class Session {
     if (!c) return false;
     const lead = scene.fightLead;
     let events: CombatEvent[] = lead ?? [];
+    // Immortal (decision 126): died, and comes back.
+    let revived = false;
     scene.fightLead = undefined;
     const fightNotes: Note[] = [];
     // What holds a power is the engine's to take or leave: nobody takes it in the telling.
@@ -2904,19 +2939,25 @@ export class Session {
     const keeps = kept.length ? ` They still have ${kept.join(' and ')}: whatever else is taken, that is not.` : '';
     try {
       if (sp.type === 'combat') {
-        const asked = sp.action;
+        let asked: CombatAction = sp.action;
+        // In a fury (decision 126), whatever was asked becomes a blow: at whoever it was aimed at, or the first one standing.
+        if (c.fighters[YOU]?.fury === 'raging' && asked.type !== 'attack') {
+          const aimed = 'target' in asked && asked.target && c.fighters[asked.target]?.side === 'foe' && isUp(c.fighters[asked.target]!) ? asked.target : undefined;
+          const at = aimed ?? Object.values(c.fighters).find((f) => f.side === 'foe' && isUp(f))?.id;
+          if (at) { asked = { type: 'attack', target: at }; lines.push(`${p.name} is in a fury and can only attack: whatever the player said, it is a blow.`); }
+        }
         if (asked.type === 'item') {
           const item = p.items.find((i) => i.id === asked.item || i.name === asked.item);
           if (item && item.qty > 0) { item.qty -= 1; if (item.qty === 0) p.items = p.items.filter((i) => i !== item); }
         }
         let a: CombatAction = asked;
         // A 6 on the attack die bought with a destiny point before the blow (decision 122): only with one left.
-        if (a.type === 'attack' && a.crit) {
+        if ((a.type === 'attack' || a.type === 'special') && a.crit) {
           if (p.destiny >= 1) {
             p.destiny -= 1;
             lines.push(`destiny: ${p.name} spends a destiny point on this blow, a critical: tell it as a blow that lands as well as it could.`);
             fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Destiny point spent: a critical blow'), tone: 'good' });
-          } else a = { type: 'attack', target: a.target };
+          } else a = a.type === 'attack' ? { type: 'attack', target: a.target } : { type: 'special', strike: a.strike, target: a.target };
         }
         events = [...events, ...act(c, a, this.rng)];
       } else if (sp.type === 'down') {
@@ -2931,7 +2972,12 @@ export class Session {
         else if (out.outcome === 'defeated') {
           lines.push(`${p.name} is defeated but alive${out.softened ? ' (the death test failed and was softened, as the Adventure style allows once per chapter)' : ''}: they come to later, captured, robbed or left for dead.${keeps} Tell how it ends here; the next scene picks up afterwards.`);
         }
-        if (out.outcome === 'dead') { lines.push(`${p.name} dies here. Tell the end of the story with dignity.`); story.over = 'dead'; }
+        // Immortal (decision 126): death is only a defeat. They come back once the danger has passed, with a hit point and an energy.
+        if (out.outcome === 'dead' && has(p.sheet.advantages, 'immortal')) {
+          lines.push(`${p.name} dies here, and does not stay dead: they are Immortal. Tell the death; then, once the danger has passed, they come back with barely a breath of life, captured, robbed or left for dead.${keeps} Tell how; the next scene picks up afterwards.`);
+          fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Immortal: death does not keep you. You come back with 1 hit point.'), tone: 'good' });
+          revived = true;
+        } else if (out.outcome === 'dead') { lines.push(`${p.name} dies here. Tell the end of the story with dignity.`); story.over = 'dead'; }
         if (out.die !== null) fightNotes.push({ kind: 'fight', text: tl(this.lang, 'Death test: rolled {die} against Resistance {resistance}', { die: out.die, resistance: p.sheet.resistance }), tone: out.outcome === 'dead' ? 'bad' : 'plain' });
       }
     } catch (err) {
@@ -2953,9 +2999,21 @@ export class Session {
           : `${p.name} fights to bring them down, not to kill: whoever ${p.name}'s side brings down is knocked out or gives up, alive.`);
       c.aimTold = aim;
     }
-    for (const ev of events) this.tellFight(ev, c, beats, fightNotes, told);
+    // Each card the player throws begins a part of the telling (decision 125): the narrator writes a short
+    // paragraph for each, and the log shows it once that card's dice have landed, never ahead of them.
+    let cards = 0;
+    for (const ev of events) {
+      const at = told.length;
+      const had = beats.length;
+      this.tellFight(ev, c, beats, fightNotes, told);
+      if (beats[had]?.type === 'attack') {
+        cards += 1;
+        if (cards > 1 && told[at] !== undefined) told[at] = `[${cards}] ${told[at]}`;
+      }
+    }
     const hero = c.fighters[YOU];
     if (hero) { p.sheet.hp = Math.max(0, hero.hp); p.sheet.energy = hero.energy ?? p.sheet.energy; }
+    if (revived) p.sheet.energy = Math.min(p.sheet.energy, 1);
 
     if (c.over) {
       const foes = Object.values(c.fighters).filter((f) => f.side === 'foe');
@@ -3028,8 +3086,11 @@ export class Session {
       told.push(`${p.name} is down at 0 hit points. Describe the fall and stop there: the player now chooses what happens.`);
     }
     if (fightNotes.length) beats.push({ type: 'notes', notes: fightNotes });
+    if (cards > 1 && told.length) told[0] = `[1] ${told[0]}`;
     lines.push(`fight, round ${c.round}: ${told.join(' ')}`);
-    lines.push('Tell this round in two to four sentences, whatever the number of fighters. No numbers.');
+    lines.push(cards > 1
+      ? `Tell this round in ${cards} short paragraphs, one for each mark, in order. Begin each with its mark, as [1], and tell in it only its own part, never what comes after it: the player reads it as soon as the dice of that part have been rolled. One to three sentences each, whatever the number of fighters. No numbers besides the marks.`
+      : 'Tell this round in two to four sentences, whatever the number of fighters. No numbers.');
     hints.fight = told;
     return true;
   }
@@ -3056,8 +3117,10 @@ export class Session {
         const many = (c.fighters[ev.actor]?.countMax ?? 1) > 1;
         const targets = (c.fighters[ev.target]?.countMax ?? 1) > 1;
         // A blow struck unseen comes before anyone moves (decision 113); it lands or misses as any blow does.
-        told.push(`${ev.surprise ? `Unseen, before anyone can move, ${nm(ev.actor)} ${many ? 'strike' : 'strikes'} first: ` : ''}${nm(ev.actor)} ${many ? 'attack' : 'attacks'} ${nm(ev.target)}: ${hit ? `${many ? 'hit' : 'hits'}${crit}; ${nm(ev.target)} ${targets ? `are now ${state(ev.target)}` : `is now ${ev.targetCondition.toLowerCase()}`}` : `${many ? 'miss' : 'misses'}${crit}`}.`);
+        if (ev.harmless) told.push(this.holdLine(ev, nm));
+        else told.push(`${ev.surprise ? `Unseen, before anyone can move, ${nm(ev.actor)} ${many ? 'strike' : 'strikes'} first: ` : ev.underestimated ? `Nobody took ${nm(ev.actor)} for a fighter, and before anyone can move ${nm(ev.actor)} strikes first: ` : ''}${this.blowLead(ev, nm, many)} ${nm(ev.target)}: ${hit ? `${many ? 'hit' : 'hits'}${crit}; ${nm(ev.target)} ${targets ? `are now ${state(ev.target)}` : `is now ${ev.targetCondition.toLowerCase()}`}` : `${many ? 'miss' : 'misses'}${crit}`}.${ev.hold ? ` ${ev.hold.held ? `It takes hold: ${nm(ev.target)} loses the next action and is defenceless until then, unless harmed.` : `${nm(ev.target)} shakes off its hold.`}` : ''}${ev.freed ? ` The harm frees ${nm(ev.target)}: they can move again.` : ''}`);
         if (ev.surprise) notes.push({ kind: 'fight', text: tl(l, 'Unseen: your first blow comes before anyone moves'), tone: 'good' });
+        if (ev.underestimated) notes.push({ kind: 'fight', text: tl(l, 'Harmless Appearance: your first blow comes before anyone moves'), tone: 'good' });
         if (byYou || onYou) {
           beats.push({ type: 'attack', event: ev, attacker: nm(ev.actor), target: nm(ev.target), byYou, onYou });
           story.rolls.push({ n: story.totals.turns + 1, clock: { ...story.clock }, placeId: this.scene.placeId, result: ev, label: byYou ? `attack on ${nm(ev.target)}` : `defence against ${nm(ev.actor)}`, who: nm(ev.actor), byYou });
@@ -3081,6 +3144,12 @@ export class Session {
       case 'power': {
         // Someone's own power, used just before their attack: the narrator is given what it is, the player what it did.
         const theirs = this.person(ev.actor)?.power;
+        // Shrugged off with Magic Resistance (decision 126): it did nothing.
+        if (ev.resisted !== undefined) {
+          told.push(`${nm(ev.actor)} turns a power of their own, ${ev.name}${theirs?.text ? ` (${theirs.text})` : ''}, on ${nm(ev.target ?? YOU)}, who shrugs it off.`);
+          notes.push({ kind: 'fight', text: tl(l, '{who} · {power} · you shrug it off (rolled {die})', { who: nm(ev.actor), power: ev.name, die: ev.resisted }), tone: 'good' });
+          break;
+        }
         told.push(`${nm(ev.actor)} uses a power of their own, ${ev.name}${theirs?.text ? ` (${theirs.text})` : ''}: ${ev.effect}.`);
         notes.push({ kind: 'fight', text: `${nm(ev.actor)} · ${ev.name} · ${this.effectWords(ev, undefined, c, nm(ev.actor))}`, tone: c.fighters[ev.actor]?.side === 'you' ? 'good' : 'bad' });
         break;
@@ -3103,13 +3172,61 @@ export class Session {
         notes.push({ kind: 'fight', text, tone: ev.actor === YOU ? (ev.success ? 'good' : 'bad') : 'good' });
         break;
       }
-      case 'skip': told.push(`${nm(ev.actor)} ${plural(ev.actor) ? 'are off balance and lose' : 'is off balance and loses'} the moment.`); notes.push({ kind: 'fight', text: plural(ev.actor) ? tl(l, '{who} lose the action', { who: nm(ev.actor) }) : tl(l, '{who} loses the action', { who: nm(ev.actor) }), tone: 'plain' }); break;
+      case 'skip':
+        if (ev.held) { told.push(`${nm(ev.actor)} ${plural(ev.actor) ? 'are' : 'is'} held still and cannot act.`); notes.push({ kind: 'fight', text: tl(l, '{who} · held still', { who: nm(ev.actor) }), tone: c.fighters[ev.actor]?.side === 'foe' ? 'good' : 'bad' }); break; }
+        told.push(`${nm(ev.actor)} ${plural(ev.actor) ? 'are off balance and lose' : 'is off balance and loses'} the moment.`); notes.push({ kind: 'fight', text: plural(ev.actor) ? tl(l, '{who} lose the action', { who: nm(ev.actor) }) : tl(l, '{who} loses the action', { who: nm(ev.actor) }), tone: 'plain' }); break;
+      // Decision 126: the moves of advantages, and the drawbacks that bite in a fight.
+      case 'focus':
+        told.push(`${nm(ev.actor)} spends the moment ${ev.kind === 'charge' ? 'charging a shot' : ev.kind === 'rally' ? 'gathering themselves for a second wind' : 'calling up a hidden strength'}, open to any blow until their next turn.`);
+        notes.push({ kind: 'fight', text: tl(l, 'Gathering yourself: only your Armor defends you until your next turn, and any harm breaks it'), tone: 'plain' });
+        break;
+      case 'focused': {
+        const stat = ev.stat ? tl(l, cap(ev.stat)) : '';
+        if (!ev.worked) { told.push(`${nm(ev.actor)} was hurt while gathering themselves, and it is lost.`); notes.push({ kind: 'fight', text: tl(l, 'Hurt while gathering yourself: it is lost'), tone: 'bad' }); break; }
+        told.push(ev.kind === 'charge' ? `${nm(ev.actor)}'s shot is charged, ready to be loosed.` : ev.kind === 'rally' ? `${nm(ev.actor)} finds a second wind and stands whole again.` : `${nm(ev.actor)}'s hidden power wakes: their ${ev.stat} grows.`);
+        notes.push({ kind: 'fight', text: ev.kind === 'charge' ? tl(l, 'Charged: your next shot goes with Firepower doubled') : ev.kind === 'rally' ? tl(l, 'Last Reserves · {n} hit points back', { n: ev.value ?? 0 }) : tl(l, 'Hidden power · +2 {stat} for this fight', { stat }), tone: 'good' });
+        break;
+      }
+      case 'regen': notes.push({ kind: 'fight', text: tl(l, 'Regeneration · +{n} hit points', { n: ev.healed }), tone: 'good' }); break;
+      case 'fury':
+        told.push(`${nm(ev.actor)} is hurt and flies into a fury: until the fight ends they can only attack, heedless of anything else.`);
+        notes.push({ kind: 'fight', text: tl(l, 'Fury (rolled {die}): until the fight ends you can only attack', { die: ev.die }), tone: 'bad' });
+        break;
+      case 'torment': {
+        const what = traitDetail(story.protagonist.sheet.disadvantages.find((w) => w.toLowerCase().startsWith('tormented')) ?? '');
+        told.push(`As the fight begins, what torments ${nm(ev.actor)}${what ? ` (${what})` : ''} comes for them: they are weaker in this fight, and their powers cost them more.`);
+        notes.push({ kind: 'fight', text: tl(l, 'It came (rolled {die}): −1 to everything, and double energy, this fight', { die: ev.die }), tone: 'bad' });
+        break;
+      }
+      case 'backlash': notes.push({ kind: 'fight', text: tl(l, 'Your power bites back · −1 hit point'), tone: 'bad' }); break;
       case 'down': if (ev.who !== YOU) { told.push(`${nm(ev.who)} ${plural(ev.who) ? 'are' : 'is'} down.`); notes.push({ kind: 'fight', text: plural(ev.who) ? tl(l, '{who} are down', { who: nm(ev.who) }) : tl(l, '{who} is down', { who: nm(ev.who) }), tone: c.fighters[ev.who]?.side === 'foe' ? 'good' : 'bad' }); } break;
       case 'initiative': told.push(`Order of action: ${ev.order.map((o) => nm(o.id)).join(', ')}.`); break;
       // Giving up the fight (decision 113): what it costs is told with the fight's end.
       case 'yield': told.push(`${nm(ev.actor)} yields.`); notes.push({ kind: 'fight', text: tl(l, 'You yield'), tone: 'bad' }); break;
       case 'round': case 'end': break;
     }
+  }
+
+  /** How a blow begins, for the narrator (decision 126): a special attack by its name and the player's words for it, a charged shot, one of several blows. */
+  private blowLead(ev: Extract<CombatEvent, { type: 'attack' }>, nm: (id: string) => string, many: boolean): string {
+    const who = nm(ev.actor);
+    if (ev.strike) {
+      const words = this.story.protagonist.sheet.attacks?.find((a) => a.id === ev.strike!.id)?.text.trim();
+      return `${who} uses ${ev.strike.name}, a special attack${words ? ` ("${words}")` : ''}, on`;
+    }
+    const kind = ev.charged ? ' with a charged shot' : '';
+    if (ev.flurry) return `${who} ${ev.flurry.n === 1 ? `begins a flurry of ${ev.flurry.of} ${ev.ranged ? 'shots' : 'blows'} at` : `${ev.ranged ? 'shoots' : 'strikes'} again (${ev.flurry.n} of ${ev.flurry.of}) at`}`;
+    return `${who} ${many ? 'attack' : 'attacks'}${kind}`;
+  }
+
+  /** An attempt to hold someone still (decision 126), for the narrator: it does no harm. */
+  private holdLine(ev: Extract<CombatEvent, { type: 'attack' }>, nm: (id: string) => string): string {
+    const who = nm(ev.actor);
+    const them = nm(ev.target);
+    if (!ev.landed) return `${who} tries to hold ${them} still, and misses.`;
+    return ev.hold?.held
+      ? `${who} tries to hold ${them} still, and it takes: ${them} cannot move for ${ev.hold.held} turns and is defenceless, until harm frees them.`
+      : `${who} tries to hold ${them} still; it lands, but ${them} resists it.`;
   }
 
   /**
@@ -3123,10 +3240,15 @@ export class Session {
     if (l === 'en' || !effect) return ev.effect;
     const target = ev.target ? c.fighters[ev.target]?.name : undefined;
     switch (effect.type) {
-      case 'guard': return by ? tl(l, '+{value} to {name}’s defence until their next turn', { value: effect.value, name: by }) : tl(l, '+{value} to defence until your next turn', { value: effect.value });
+      // Spent a turn on, it lasts the fight (decision 125); a weaker one than holds adds nothing.
+      case 'guard': return effect.lasting
+        ? (effect.value > 0 ? tl(l, '+{value} to defence until the fight ends', { value: effect.value }) : tl(l, 'A guard as strong already holds: this adds nothing'))
+        : by ? tl(l, '+{value} to {name}’s defence until their next turn', { value: effect.value, name: by }) : tl(l, '+{value} to defence until your next turn', { value: effect.value });
       case 'heal': return tl(l, '{value} hit points restored', { value: effect.value });
-      case 'stagger': return target ? tl(l, '{target} loses the next action', { target }) : ev.effect;
-      case 'dazzle': return target ? tl(l, '{target} attacks at -{value} next', { target, value: effect.value }) : ev.effect;
+      case 'stagger': return target ? (ev.target === YOU ? tl(l, 'You lose your next action, and until then only your Armor defends you') : tl(l, '{target} loses the next action, and until then only Armor defends them', { target })) : ev.effect;
+      case 'dazzle': return !target ? ev.effect : effect.lasting
+        ? (effect.value > 0 ? tl(l, '{target} attacks at -{value} until the fight ends', { target, value: effect.value }) : tl(l, '{target} is already held back as much: this adds nothing', { target }))
+        : tl(l, '{target} attacks at -{value} next', { target, value: effect.value });
       case 'damage': return target ? tl(l, '{value} damage to {target}', { target, value: effect.value }) : ev.effect;
       case 'seal': return ev.target === YOU
         ? tln(l, effect.turns, 'You cannot use a power on your next turn', 'You cannot use a power for your next {n} turns')
@@ -3191,7 +3313,8 @@ export class Session {
     {
       const parsed = parseReply(reply, this.speechContext(prepared.input));
       const telling = this.storyBeats(parsed.parts);
-      const beats = [...prepared.beats, ...telling];
+      // A fight round told in parts has each part right after the card it tells (decision 125); any other telling follows the engine's beats.
+      const beats = placeTelling(prepared.beats, telling, parsed.parts.map((p) => p.mark));
       // The story as the engine left it, before the telling: another take starts again from here.
       const told = JSON.stringify(story);
       this.told = told;
@@ -3446,7 +3569,7 @@ export class Session {
   private preparedFrom(turn: Turn, note: string, correction = ''): Prepared {
     const input: Input = { text: turn.input, to: turn.to };
     const prep = turn.prep!;
-    const beats = turn.beats.slice(0, prep.engine);
+    const beats = engineBeats(turn);
     const hints = { ...this.hints(input, this.scene), opening: prep.opening, take: (turn.takes?.length ?? 1) };
     const check = beats.find((b): b is Extract<Beat, { type: 'check' }> => b.type === 'check');
     if (check) { hints.outcome = check.result.outcome; hints.checkLabel = check.result.label; }
@@ -3544,7 +3667,7 @@ export class Session {
     this.notice = null;
     this.beforeJson = null;
     this.beforeStory = null;
-    this.live = { text: turn.input, to: turn.to, beats: turn.beats.slice(0, turn.prep!.engine) };
+    this.live = { text: turn.input, to: turn.to, beats: engineBeats(turn) };
     this.abort = new AbortController();
   }
 
@@ -4047,6 +4170,32 @@ export function groupBeats(beats: Beat[], paging: boolean): number[] {
     size += len;
   });
   return groups;
+}
+
+/**
+ * A turn's beats with the telling placed among the engine's (decision 125). A fight round told in parts
+ * has each part right after the card it tells (the k-th attack card, part k), so that each paragraph is
+ * read once that card's dice have landed: the narration of the player's blow before the next fighter's
+ * card is thrown, and so on. A paragraph before the first mark belongs to part 1; marks only go forward,
+ * and one past the last card stays with it. A telling without marks, or a turn with fewer than two
+ * cards, follows the engine's beats whole, as every telling did before.
+ */
+export function placeTelling(engine: readonly Beat[], telling: readonly Beat[], marks: readonly (number | undefined)[]): Beat[] {
+  const cards = engine.flatMap((b, i) => (b.type === 'attack' ? [i] : []));
+  if (cards.length < 2 || !marks.some((m) => m !== undefined)) return [...engine, ...telling];
+  const after: Beat[][] = engine.map(() => []);
+  let part = 1;
+  telling.forEach((b, i) => {
+    const m = marks[i];
+    if (m !== undefined && m > part) part = m;
+    after[cards[Math.min(part, cards.length) - 1]!]!.push(b);
+  });
+  return engine.flatMap((b, i) => [b, ...after[i]!]);
+}
+
+/** The engine's beats of a turn (the action, the dice, what the rules did), without the telling, wherever it was placed among them. */
+function engineBeats(turn: Turn): Beat[] {
+  return turn.beats.filter((b) => b.type !== 'narration' && b.type !== 'say').slice(0, turn.prep!.engine);
 }
 
 /** Which combatants to show first when there are many: whoever is up, the hurt before the unhurt. */

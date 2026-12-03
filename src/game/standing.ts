@@ -6,7 +6,7 @@
 // those words), a few hundred times each, and puts the result into words that match the "Fights:" word on
 // every card. The dice are its own, seeded from the hero's numbers: never the story's (decisions 27 and
 // 48), and the same sheet always gives the same words. Worked out again only when the numbers change.
-import { WARD_RANK, abilityCost, commandOf, fightsAtRange, libraryFor, makeRng, maxEnergy, maxHp, winChance, type NewCombatant, type Sheet } from '../engine';
+import { WARD_RANK, abilityCost, commandOf, fightsAtRange, has, libraryFor, makeRng, maxEnergy, maxHp, specialBonus, specialEnergy, winChance, type FightKit, type NewCombatant, type Sheet, type Strike } from '../engine';
 import { SCALE_STEP, type Scale } from './scales';
 import { fightStats, type FighterLevel } from './world';
 import type { Story, World } from './types';
@@ -47,6 +47,36 @@ function sheetFighter(s: Sheet, world: Pick<World, 'rules' | 'disciplines' | 'li
     ...(scale ? { scale: SCALE_STEP[scale] } : {}),
     ...(ward ? { ward } : {}),
     ...((s.arts ?? []).some((a) => a.source === 'taught') ? { trains: (s.arts ?? []).filter((a) => a.source === 'taught').map((a) => a.id) } : {}),
+    ...fightKit(s),
+  };
+}
+
+/**
+ * What a sheet brings to a fight beyond its numbers (decision 126): special attacks, the moves of advantages that work
+ * there, and the drawbacks that bite there. Only what the sheet has; nothing for an ordinary one.
+ */
+export function fightKit(s: Sheet): FightKit & Pick<NewCombatant, 'fury'> {
+  const a = s.advantages;
+  const d = s.disadvantages;
+  const focuses = ([['hidden power', 'hidden'], ['charged shot', 'charge'], ['last reserves', 'rally']] as const).filter(([k]) => has(a, k)).map(([, f]) => f);
+  const flurry = ([['multiple attack', 'strength'], ['multiple shot', 'firepower']] as const).filter(([k]) => has(a, k)).map(([, b]) => b);
+  const strikes: Strike[] = (s.attacks ?? []).map((x) => ({ id: x.id, name: x.name, base: x.base, bonus: specialBonus(x), cost: specialEnergy(x), mods: [...x.mods] }));
+  return {
+    resistance: s.resistance,
+    ...(strikes.length ? { strikes } : {}),
+    ...(flurry.length ? { flurry } : {}),
+    ...(has(a, 'paralysis') ? { paralysis: true as const } : {}),
+    ...(focuses.length ? { focuses } : {}),
+    ...(has(a, 'regeneration') ? { regen: 1 } : {}),
+    ...(has(a, 'magic resistance') ? { resists: true as const } : {}),
+    ...(has(a, 'acceleration') ? { fleet: true as const } : {}),
+    ...(has(d, 'fury') ? { fury: true as const } : {}),
+    // A name people know, for good or ill, gives the weak point away from the start.
+    ...(has(d, 'weak point') ? { weak: has(a, 'good name') || has(d, 'bad name') ? 'known' as const : 'hidden' as const } : {}),
+    ...(has(d, 'limited ammo') && s.firepower > 0 ? { ammo: 3 * s.firepower } : {}),
+    ...(has(d, 'vengeful power') ? { vengeful: true as const } : {}),
+    ...(has(d, 'tormented') ? { tormented: true as const } : {}),
+    ...(has(d, 'blind') ? { blind: true as const } : {}),
   };
 }
 

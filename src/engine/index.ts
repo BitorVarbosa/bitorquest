@@ -11,3 +11,4 @@ export * from './time';
 export * from './sheet';
 export * from './traits';
 export * from './character';
+export * from './specials';

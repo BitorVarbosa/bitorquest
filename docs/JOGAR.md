@@ -104,6 +104,11 @@ seu custa alguns centavos, uma vez só.
    mudar qualquer parte. Escolha antes, na mesma tela, **com que força você começa**: o nível do mundo
    é só o de costume, e a proposta é feita com os pontos que você escolheu. Abaixo dos seus números, a
    ficha diz como você se sairia um contra um com um lutador fraco, um capaz e um perigoso deste mundo.
+   Entre as vantagens, **Criar um ataque especial** dá a você um ataque só seu, até três: o nome e a
+   aparência são seus e não mudam nada nas regras, que veem só o que ele soma (+2 na Força ou no Poder
+   de Fogo num golpe, por energia) e o que você soma a ele, cada coisa com o seu preço: amplo, lento,
+   paralisante, penetrante, perigoso, perto da morte, poderoso ou preciso. Um corte de fogo e um toque
+   do trovão com as mesmas escolhas são o mesmo ataque.
    A história não começa sem a idade do seu
    personagem: se você começar com a ficha em branco, escreva-a. Se alguém começa a história ao seu
    lado, **Quem viaja com você** permite dizer como é, a idade, a altura, o físico e o temperamento,
@@ -230,6 +235,21 @@ valem, digam o que disserem estes campos.
   - **Escondido**, o seu primeiro golpe acerta antes que alguém se mexa, se você chegar perto sem ser
     visto; é um golpe como outro qualquer, e a defesa é rolada como sempre. Visto antes, a luta começa
     como qualquer outra.
+  - **Contada turno a turno.** A sua ação e a de todos os outros são um só pedido ao narrador, contado
+    em partes curtas: o parágrafo de cada cartão aparece quando os dados dele caem, nunca antes.
+  - **O que dura.** Uma guarda ou um ofuscamento em que você gasta um turno dura até o fim da luta
+    (dois do mesmo tipo não se somam: vale o mais forte). Atordoar custa ao alvo a próxima ação, e até
+    lá só a Armadura o defende. **Defender** ainda dura até o seu próximo turno.
+  - **Técnicas** suas, em **Técnicas** ao lado de Ataque: os seus ataques especiais, e o que as suas
+    vantagens dão: vários golpes ou tiros num turno (Ataque Múltiplo, Tiro Múltiplo, 1 de energia
+    cada), paralisar alguém (Paralisia, 2 de energia ou mais: um turno para cada), e um turno gasto se
+    concentrando, exposto a qualquer golpe, que rende no seu próximo turno se nada ferir você antes:
+    +2 numa característica pela luta (Poder Oculto), um tiro com o Poder de Fogo em dobro (Tiro
+    Carregável), ou todos os pontos de vida de volta perto da morte (Energia Extra). Outras funcionam
+    sozinhas: Regeneração, Resistência à Magia, Aparência Inofensiva (um primeiro golpe de graça contra
+    quem nunca lutou com você), Imortal (a morte é só uma derrota). As desvantagens também pesam: Fúria
+    (ferido, você pode perder a cabeça e só atacar), Ponto Fraco, Munição Limitada, Poder Vingativo,
+    Atormentado, Cego.
 - **Perigos.** Um teste contra algo que pode ferir você por si só, uma queda, fogo, uma armadilha ou
   veneno, custa pontos de vida quando dá errado: um dado, ou três para algo grave, menos a sua
   Armadura quando você se esquivava ou forçava passagem, metade no estilo História. Um perigo nunca
@@ -285,7 +305,7 @@ valem, digam o que disserem estes campos.
 - **Esforços que se somam.** Uma perseguição, uma busca, um assalto ou um debate pedem vários
   testes: sucessos suficientes vencem, falhas demais perdem. Uma faixa acima da caixa de texto
   mostra até onde chegou.
-- **Experiência** vem ao fim de cada cena. Dez pontos aumentam um atributo, um caminho ou o nível do
+- **Experiência** vem ao fim de cada cena. Dez pontos aumentam um atributo, um caminho, um ataque especial ou o nível do
   seu poder; um ponto, e um teste, aprendem uma técnica que alguém mostrou a você; um ponto guarda
   um uso novo do seu poder como técnica.
 

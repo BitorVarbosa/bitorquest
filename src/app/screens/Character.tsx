@@ -3,6 +3,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import {
   ATTRIBUTES, EXTREME_SKILL_FACTOR, GIFT_RANK_MAX, GIFT_TEXT, PATHS, SCHOOLS, SKILLS, SKILL_INFO, XP_PER_LEVEL, XP_TO_AWAKEN, XP_TO_LEARN, abilityById, abilityCost, canKeep, canLearn, canRaiseAttribute, canRaiseGift, canRaisePath,
+  SPECIAL_LEVEL_MAX, canRaiseSpecial, specialSummary,
   canUseAbility, fightEffect, learnDifficulty, libraryOf, maxEnergy, maxHp, moveRoom, schoolsOf, testTarget, traitInfo,
   abilityName, abilityText, libraryFor, schoolLabel, traitLabel, type Library,
   MOVES_MAX, OWN_POWER, POWERS_MAX, moveKey, movesHeld, powerById, powersOf,
@@ -228,6 +229,21 @@ function SheetTab({ session }: { session: Session }) {
           <section className="sec">
             <div className="sec-h"><h2>{t('Advantages')}</h2><span className="t-xs t-2">{t('Press one to see what it does')}</span></div>
             <TraitRows names={s.advantages} kind="advantage" lib={lib} />
+          </section>
+        )}
+
+        {/* Special attacks (decision 126): what each looks like is the player's; the rules see what it adds and costs. */}
+        {(s.attacks?.length ?? 0) > 0 && (
+          <section className="sec">
+            <div className="sec-h"><h2>{t('Special attacks')}</h2><span className="t-xs t-2">{t('Used from Moves in a fight')}</span></div>
+            <div className="card card-flush">
+              {s.attacks!.map((a) => (
+                <div key={a.id} className="row">
+                  <div className="grow"><div className="row-t">{a.name}</div>{a.text && <div className="row-s">{a.text}</div>}<div className="row-s t-accent">{specialSummary(a)}</div></div>
+                  <div className="row-end"><span className="tag">{t('Level {n}', { n: a.level })}</span></div>
+                </div>
+              ))}
+            </div>
           </section>
         )}
 
@@ -884,6 +900,24 @@ function SpendDialog({ session, onClose }: { session: Session; onClose: () => vo
             })}
           </div>
           <p className="help">{t('The power of an item you carry, and one borrowed from someone, are what they are: they cannot be raised.')}</p>
+        </section>
+      )}
+
+      {(s.attacks?.length ?? 0) > 0 && (
+        <section className="sec">
+          <div className="sec-h"><h3>{t('Special attacks')}</h3><span className="t-xs t-2">{t('Level from 1 to {max}', { max: SPECIAL_LEVEL_MAX })}</span></div>
+          <div className="card card-flush">
+            {s.attacks!.map((a) => {
+              const stop = canRaiseSpecial(s, a.id, me.xp);
+              return (
+                <RaiseRow
+                  key={a.id} name={a.name} text={t('Each level adds 2 more to its blow, and costs an energy more a use.')} value={a.level} limit={SPECIAL_LEVEL_MAX} top={SPECIAL_LEVEL_MAX} xp={me.xp}
+                  blocked={stop === 'none' ? null : stop} locked={!!locked}
+                  onRaise={() => { if (session.raiseSpecial(a.id)) setDone(t('{name} is now level {n}', { name: a.name, n: a.level + 1 })); }}
+                />
+              );
+            })}
+          </div>
         </section>
       )}
 

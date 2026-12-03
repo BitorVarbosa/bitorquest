@@ -568,7 +568,9 @@ export function repairSpeech(parts: StoryPart[], ctx: SpeechContext): StoryPart[
       for (const sentence of sentences(part.text)) { const who = subjectOf(r, sentence, true); if (who?.kind === 'name' && isPerson(r, who)) focus = { tag: who.tag, fromContext: false }; }
       continue;
     }
-    out.push(...fixed.parts);
+    // A paragraph that began a part of a fight round (decision 125): its first piece begins it.
+    const [head, ...rest] = fixed.parts;
+    out.push(...(head && part.mark !== undefined ? [{ ...head, mark: part.mark }, ...rest] : fixed.parts));
     focus = fixed.focus;
   }
   return out;

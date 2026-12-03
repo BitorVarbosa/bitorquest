@@ -370,3 +370,44 @@ describe('in the engine', () => {
     }
   });
 });
+
+describe('advantages in a story fight (decision 126)', () => {
+  it('Immortal: a failed death test under Brutal is a defeat, and the hero comes back with a hit point', async () => {
+    const h = rothHere({ style: 'brutal', strong: true });
+    const s = h.session;
+    s.story.protagonist.sheet.hp = 1;
+    s.story.protagonist.sheet.advantages.push('Immortal');
+    s.story.rng = fixedDice(6);
+    h.referee.push({ ...REF, fight: FIGHT(), kind: 'fight', targets: ['roth'] });
+    await s.submit('I attack Roth.');
+    for (let i = 0; i < 12 && s.combat?.awaiting === 'action'; i++) await s.combatAct({ type: 'defend' });
+    expect(s.combat?.awaiting).toBe('down');
+    await s.chooseDown('test');
+    expect(s.story.over).toBeUndefined();
+    expect(s.scene.combat!.over).toBe('lost');
+    expect(note(h)).toContain('does not stay dead: they are Immortal');
+    expect(notesOf(h)).toContain('Immortal: death does not keep you. You come back with 1 hit point.');
+    expect(s.story.protagonist.sheet.hp).toBe(1);
+    expect(s.story.protagonist.sheet.energy).toBeLessThanOrEqual(1);
+  });
+
+  it('Harmless Appearance: someone who has never fought the hero takes a free first blow, and only once', async () => {
+    const start = async (opts: { harmless: boolean; fought?: boolean }) => {
+      const h = rothHere({ strong: true });
+      const s = h.session;
+      if (opts.harmless) s.story.protagonist.sheet.advantages.push('Harmless Appearance');
+      if (opts.fought) s.story.world.people.roth!.fought = true;
+      s.story.rng = fixedDice(1);
+      h.referee.push({ ...REF, fight: FIGHT(), kind: 'fight', targets: ['roth'] });
+      await s.submit('I attack Roth.');
+      return h;
+    };
+    const free = 'Harmless Appearance: your first blow comes before anyone moves';
+    const caught = await start({ harmless: true });
+    expect(notesOf(caught)).toContain(free);
+    expect(note(caught)).toContain('Nobody took Aren for a fighter, and before anyone can move Aren strikes first');
+    expect(caught.session.story.world.people.roth!.fought).toBe(true);
+    expect(notesOf(await start({ harmless: false }))).not.toContain(free);
+    expect(notesOf(await start({ harmless: true, fought: true }))).not.toContain(free);
+  });
+});

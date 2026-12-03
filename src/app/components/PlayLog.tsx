@@ -1,5 +1,5 @@
 // The story log: what the player did, the dice, what the narrator wrote, and what the rules recorded.
-import type { CSSProperties, ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import type { AttackEvent, TestResult } from '../../engine';
 import { speechParts } from '../../game/llm/parse';
 import { shortManner } from '../../game/llm/speech';
@@ -112,20 +112,33 @@ export function ClashCard({ beat, table = STILL }: { beat: Extract<Beat, { type:
   const attackFace = thrown.shown[0] ?? null;
   const defenceFace = thrown.shown[1] ?? null;
   const hit = e.damage > 0;
-  // What each side brings before the dice. The engine records Strength and Armor already doubled when the die was a 6.
-  const power = e.critAttack ? e.power / 2 : e.power;
+  // What each side brings before the dice. The engine records Strength and Armor already multiplied: by 2 on a 6, and
+  // (decision 126) by 3 for a powerful special's critical, or by what a charged shot adds.
+  const times = e.times ?? (e.critAttack ? 2 : 1);
+  const power = e.power / times;
   const armor = e.critDefence ? e.armor / 2 : e.armor;
+  // A special attack's bonus is shown apart: Strength 3 + 2.
+  const bonus = e.strike?.bonus ?? 0;
+  const powerText = bonus ? `${power - bonus} + ${bonus}` : `${power}`;
+  const multiplied = (n: string) => (times === 2 ? t('{n} doubled', { n }) : t('{n} ×{times}', { n, times }));
+  const shownPower = settled && times > 1 ? multiplied(bonus ? `(${powerText})` : powerText) : powerText;
+  // A charged shot is doubled before the die is thrown.
+  const before = e.charged ? power * 2 : power;
   const die = (face: number | null): ReactNode => (face === null ? '?' : settled ? face : <Tick n={face} />);
   const total = (face: number | null, base: number, final: number): ReactNode => (settled ? final : face === null ? '?' : <Tick n={Math.max(0, base + face)} />);
   // An attack made at range is Firepower, not Strength.
-  const yourVars = { power: settled && e.critAttack ? t('{n} doubled', { n: power }) : power, skill: e.attackSkill, die: die(attackFace) };
-  const theirVars = { sum: `${(settled ? e.power : power) + e.attackSkill}${e.groupBonus ? ` + ${t('{n} for numbers', { n: e.groupBonus })}` : ''}`, die: die(attackFace) };
+  const yourVars = { power: shownPower, skill: e.attackSkill, die: die(attackFace) };
+  const theirVars = { sum: `${(settled ? e.power : before) + e.attackSkill}${e.groupBonus ? ` + ${t('{n} for numbers', { n: e.groupBonus })}` : ''}${e.edge ? ` + ${t('{n} weak point', { n: e.edge })}` : ''}`, die: die(attackFace) };
   const attackSum = beat.byYou
     ? <>{e.ranged ? <T text="Firepower {power} + Skill {skill} + die <b>{die}</b>" vars={yourVars} /> : <T text="Strength {power} + Skill {skill} + die <b>{die}</b>" vars={yourVars} />}{e.penalty ? ` − ${e.penalty}` : ''}</>
     : <>{e.ranged ? <T text="Firepower and Skill {sum} + die <b>{die}</b>" vars={theirVars} /> : <T text="Strength and Skill {sum} + die <b>{die}</b>" vars={theirVars} />}{e.penalty ? ` − ${t('{n} dazzled', { n: e.penalty })}` : ''}</>;
-  const defenceSum = beat.onYou
-    ? <><T text="Armor {armor} + Skill {skill} + die <b>{die}</b>" vars={{ armor: settled && e.critDefence ? t('{n} doubled', { n: armor }) : armor, skill: e.defenceSkill, die: die(defenceFace) }} />{e.guard ? ` + ${t('{n} guard', { n: e.guard })}` : ''}</>
-    : <T text="Armor and Skill {sum} + die <b>{die}</b>" vars={{ sum: (settled ? e.armor : armor) + e.defenceSkill + e.guard, die: die(defenceFace) }} />;
+  // Defenceless after a stagger (decision 125): only Armor, and a lasting guard; no Skill, and no die.
+  const open = !!e.defenceless;
+  const defenceSum = open
+    ? <>{t('Defenceless: Armor {armor} only', { armor: e.armor })}{e.guard ? ` + ${t('{n} guard', { n: e.guard })}` : ''}</>
+    : beat.onYou
+      ? <><T text="Armor {armor} + Skill {skill} + die <b>{die}</b>" vars={{ armor: settled && e.critDefence ? t('{n} doubled', { n: armor }) : armor, skill: e.defenceSkill, die: die(defenceFace) }} />{e.guard ? ` + ${t('{n} guard', { n: e.guard })}` : ''}</>
+      : <T text="Armor and Skill {sum} + die <b>{die}</b>" vars={{ sum: (settled ? e.armor : armor) + e.defenceSkill + e.guard, die: die(defenceFace) }} />;
   const condition = condText(e.targetCondition).toLowerCase();
   const press = ready ? table.onThrow : undefined;
   // The player's own die is the one that asks to be thrown: the attack die when they attack, the defence die when they are attacked.
@@ -135,8 +148,10 @@ export function ClashCard({ beat, table = STILL }: { beat: Extract<Beat, { type:
   return (
     <section className={`check clash${ready ? ' is-ready' : !settled ? ' is-rolling' : thrown.landed ? ` is-landed${!hit ? '' : beat.onYou ? ' is-bad' : beat.byYou ? ' is-good' : ''}` : ''}`} aria-label={t('Attack result')} data-dice="" data-throw={settled ? undefined : ''} onClick={press}>
       <header className="check-h">
-        <span className="check-k"><Icon name="sword" size={16} />{t('Attack · round {n}', { n: e.round })}</span>
-        {settled ? (
+        <span className="check-k"><Icon name="sword" size={16} />{e.harmless ? t('Hold · round {n}', { n: e.round }) : t('Attack · round {n}', { n: e.round })}{e.strike ? ` · ${e.strike.name}` : e.flurry ? ` · ${t('blow {n} of {of}', { n: e.flurry.n, of: e.flurry.of })}` : e.charged ? ` · ${t('charged shot')}` : ''}</span>
+        {settled && e.harmless ? (
+          <span className={`badge${e.hold?.held ? '' : ' badge-wait'}`}>{e.landed ? (e.hold?.held ? <><Icon name="check" size={14} strong />{t('Held · {n} turns', { n: e.hold.held })}</> : t('Resisted')) : t('Missed')}</span>
+        ) : settled ? (
           <span className={`badge${beat.onYou ? (hit ? ' badge-fail' : '') : hit ? '' : ' badge-wait'}`}>
             {beat.byYou ? (hit ? <><Icon name="check" size={14} strong />{t('Hit · {n} damage', { n: e.damage })}</> : t('Missed')) : hit ? t('{n} damage', { n: e.damage }) : <><Icon name="shield" size={14} strong />{t('Blocked')}</>}
           </span>
@@ -149,19 +164,26 @@ export function ClashCard({ beat, table = STILL }: { beat: Extract<Beat, { type:
         <div className="vs-row">
           <DieFace face={attackFace} foe={!beat.byYou} air={thrown.air} ask={ready && mine === 'attack'} onPress={press} label={dieLabel('attack', attackFace)} />
           <div><span className="vs-k">{beat.byYou ? t('Your attack') : t('Their attack')}</span><span className="vs-sum">{attackSum}</span></div>
-          <div className="stat"><span>{t('Attack')}</span><b>{total(attackFace, power + e.attackSkill + e.groupBonus - e.penalty, e.attackTotal)}</b></div>
+          <div className="stat"><span>{t('Attack')}</span><b>{total(attackFace, before + e.attackSkill + e.groupBonus + (e.edge ?? 0) - e.penalty, e.attackTotal)}</b></div>
         </div>
         <div className="vs-row">
-          <DieFace face={defenceFace} foe={!beat.onYou} air={thrown.air} ask={ready && mine === 'defence'} onPress={press} label={dieLabel('defence', defenceFace)} />
+          {open
+            ? <span className="die-seat"><span className={`die die-unk die-off${beat.onYou ? '' : ' die-foe'}`} role="img" aria-label={t('No defence die: defenceless')}>—</span></span>
+            : <DieFace face={defenceFace} foe={!beat.onYou} air={thrown.air} ask={ready && mine === 'defence'} onPress={press} label={dieLabel('defence', defenceFace)} />}
           <div><span className="vs-k">{beat.onYou ? t('Your defence') : t('Their defence')}</span><span className="vs-sum">{defenceSum}</span></div>
-          <div className="stat"><span>{t('Defence')}</span><b>{total(defenceFace, armor + e.defenceSkill + e.guard, e.defenceTotal)}</b></div>
+          <div className="stat"><span>{t('Defence')}</span><b>{open ? e.defenceTotal : total(defenceFace, armor + e.defenceSkill + e.guard, e.defenceTotal)}</b></div>
         </div>
       </div>
       <div className="clash-foot">
       {!settled && <p className="check-f clash-hint">{t('Attack minus defence is the damage.')}</p>}
       <p className="check-f clash-out">
         {beat.onYou && <Icon name="heart" size={14} fill />}
-        {hit ? <>{e.attackTotal} − {e.defenceTotal} = <b>{t('{n} damage', { n: e.damage })}</b></> : <T text="{attack} against {defence}: <b>no damage</b>" vars={{ attack: e.attackTotal, defence: e.defenceTotal }} />}
+        {e.harmless
+          ? <T text={e.landed ? '{attack} against {defence}: <b>it lands, and does no harm</b>' : '{attack} against {defence}: <b>it misses</b>'} vars={{ attack: e.attackTotal, defence: e.defenceTotal }} />
+          : hit ? <>{e.attackTotal} − {e.defenceTotal} = <b>{t('{n} damage', { n: e.damage })}</b></> : <T text="{attack} against {defence}: <b>no damage</b>" vars={{ attack: e.attackTotal, defence: e.defenceTotal }} />}
+        {/* Decision 126: the test against a hold, and harm that frees someone held. */}
+        {e.hold ? ` · ${e.hold.held ? (e.harmless ? t('{target} is held for {n} turns (rolled {die})', { target: beat.target, n: e.hold.held, die: e.hold.die }) : t('{target} loses the next action (rolled {die})', { target: beat.target, die: e.hold.die })) : t('{target} resists (rolled {die})', { target: beat.target, die: e.hold.die })}` : ''}
+        {e.freed ? ` · ${t('{target} is free again', { target: beat.target })}` : ''}
         {' · '}
         {beat.onYou
           ? <T text="hit points {before} → <b>{after}</b>" vars={{ before: e.hpBefore, after: e.hpAfter }} />
@@ -169,6 +191,9 @@ export function ClashCard({ beat, table = STILL }: { beat: Extract<Beat, { type:
             ? <T text="{target} is now <cond>{label}</cond>" vars={{ target: beat.target, label: condition, cond: (inner) => <b className={`cond ${condClass(e.targetCondition)}`}>{inner}</b> }} />
             : <T text="{target} is <cond>{label}</cond>" vars={{ target: beat.target, label: condition, cond: (inner) => <b className={`cond ${condClass(e.targetCondition)}`}>{inner}</b> }} />}{e.membersLost > 0 ? ` · ${t('{n} down', { n: e.membersLost })}` : ''}</>}
       </p>
+      {(e.pierced || e.precise || e.slow) ? (
+        <p className="check-f">{[e.pierced ? t('Piercing: Armor −{n}', { n: e.pierced }) : '', e.precise ? t('Precise: Skill −{n}', { n: e.precise }) : '', e.slow ? t('Slow: Skill +{n}', { n: e.slow }) : ''].filter(Boolean).join(' · ')}</p>
+      ) : null}
       </div>
     </section>
   );
@@ -269,10 +294,15 @@ export function TurnView({ turn, story, shown, table, latest = false, freshFirst
   let order = 0;
   let orderFirst = 0;
   let dice = 0;
+  // Story beats and the engine's are keyed apart: when a fight round's paragraphs arrive and are placed among
+  // its cards (decision 125), the cards keep their keys, and a die in the air is not thrown again.
+  let storyKeys = 0;
+  let engineKeys = 0;
   return (
     <>
       {turn.beats.map((b, i) => {
-        // Nothing is shown ahead of the dice: a card waits for the throw before it, and the telling for them all.
+        const k = b.type === 'narration' || b.type === 'say' ? `s${storyKeys++}` : `e${engineKeys++}`;
+        // Nothing is shown ahead of the dice: a card waits for the throw before it, and the telling for what comes before it.
         const at = hasDice(b) ? dice++ : -1;
         const stands = table && at >= 0 ? cardThrow(table.table, at) : null;
         if (table && (at >= 0 ? !stands : b.type !== 'action' && !isTold(table.table, dice))) return null;
@@ -287,23 +317,23 @@ export function TurnView({ turn, story, shown, table, latest = false, freshFirst
         switch (b.type) {
           case 'action':
             return (
-              <article key={i} className={`act${arriving ? ' pop' : ''}`} aria-label={t('Your action')} data-anchor>
+              <article key={k} className={`act${arriving ? ' pop' : ''}`} aria-label={t('Your action')} data-anchor>
                 <header className="act-h">{story.protagonist.name} <span className="you">{t('You')}</span>{b.to && people[b.to] && <span className="t-2" style={{ fontWeight: 400 }}>{t('to {name}', { name: people[b.to]!.name })}</span>}</header>
                 <p>{b.text}</p>
                 {b.clarified && <p className="act-f"><Icon name="help" size={14} /><T text="Asked what you meant · <b>{what}</b>" vars={{ what: b.clarified }} /></p>}
               </article>
             );
-          case 'check': return <CheckCard key={i} result={b.result} opposedBy={b.opposedBy ? people[b.opposedBy] ?? null : null} table={thrown} />;
-          case 'attack': return <ClashCard key={i} beat={b} table={thrown} />;
-          case 'narration': return [line, <p key={i} className={`narr${fresh !== undefined ? ' is-fresh' : ''}${pick ? ' is-pick' : ''}${pick?.at === i ? ' is-picked' : ''}`} style={freshStyle} onClick={pick ? pickOnly(() => pick.on(i, b.text, null)) : undefined}>{b.text}</p>, pick?.at === i ? <div key={`bar-${i}`}>{pick.bar}</div> : null];
+          case 'check': return <CheckCard key={k} result={b.result} opposedBy={b.opposedBy ? people[b.opposedBy] ?? null : null} table={thrown} />;
+          case 'attack': return <ClashCard key={k} beat={b} table={thrown} />;
+          case 'narration': return <Fragment key={k}>{line}<p className={`narr${fresh !== undefined ? ' is-fresh' : ''}${pick ? ' is-pick' : ''}${pick?.at === i ? ' is-picked' : ''}`} style={freshStyle} onClick={pick ? pickOnly(() => pick.on(i, b.text, null)) : undefined}>{b.text}</p>{pick?.at === i ? <div>{pick.bar}</div> : null}</Fragment>;
           case 'say': {
             const you = isProtagonistLine(b, story.protagonist.name);
             const name = lineName(b, story.protagonist.name);
             const by = b.who && b.who !== 'you' ? b.who : null;
-            return [line, <Say key={i} person={by ? people[by] ?? null : null} you={you} name={name} manner={b.manner} text={b.text} segs={b.segs} fresh={fresh} picked={pick?.at === i} onPick={pick ? () => pick.on(i, `${name}: “${b.text}”`, by, b.text) : undefined} />, pick?.at === i ? <div key={`bar-${i}`}>{pick.bar}</div> : null];
+            return <Fragment key={k}>{line}<Say person={by ? people[by] ?? null : null} you={you} name={name} manner={b.manner} text={b.text} segs={b.segs} fresh={fresh} picked={pick?.at === i} onPick={pick ? () => pick.on(i, `${name}: “${b.text}”`, by, b.text) : undefined} />{pick?.at === i ? <div>{pick.bar}</div> : null}</Fragment>;
           }
-          case 'notes': return <div key={i} className={fresh !== undefined ? 'is-fresh' : undefined} style={freshStyle}><Notes notes={b.notes} people={people} /></div>;
-          case 'scene': return <h2 key={i} className="scene">{b.title}</h2>;
+          case 'notes': return <div key={k} className={fresh !== undefined ? 'is-fresh' : undefined} style={freshStyle}><Notes notes={b.notes} people={people} /></div>;
+          case 'scene': return <h2 key={k} className="scene">{b.title}</h2>;
         }
       })}
     </>

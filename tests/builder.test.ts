@@ -714,7 +714,7 @@ describe('a character for the world', () => {
       strength: 9, skill: 5, resistance: 5, armor: -2, firepower: 2.6,
       paths: [{ path: 'fire', level: 5 }, { path: 'fire', level: 2 }, { path: 'void', level: 3 }],
       skills: ['Athletics', 'Athletics', 'Juggling', 'Crime'],
-      advantages: ['Tough', 'Flight', 'Ally', 'Wealth', 'Good Name: for honesty, in Ashford'],
+      advantages: ['Tough', 'Time Travel', 'Ally', 'Wealth', 'Good Name: for honesty, in Ashford'],
       disadvantages: ['Bad Name: for thieving, in Ashford', 'Curious', 'Curious', 'Hunted: by everyone', 'Wanted: for murder, in Garrow Keep', 'Frail'],
       abilities: ['fireball_of_doom', 'featherstep'],
       carrying: [{ name: 'Sword', text: 'Sharp.' }, { name: 'sword', text: 'Another.' }, { name: '', text: 'Nameless.' }, { name: 'Rope', text: 'x'.repeat(500) }],
@@ -730,7 +730,7 @@ describe('a character for the world', () => {
     expect(p.draft.abilities).toEqual([]);
     expect(p.draft.skills.every((s) => ['Athletics', 'Crime'].includes(s))).toBe(true);
     expect(p.changes.join(' ')).toMatch(/Strength was set to 5/);
-    expect(p.changes.join(' ')).toMatch(/“Flight” was dropped/);
+    expect(p.changes.join(' ')).toMatch(/“Time Travel” was dropped/);
     expect(p.carrying.map((c) => c.name)).toEqual(['Sword', 'Rope']);
     expect(p.carrying[1]!.text.length).toBeLessThanOrEqual(110);
     // Nothing at all still gives a sheet to start from.

@@ -9,9 +9,9 @@ import { Icon } from '../ui';
 /** The kinds of thing a power can do in a fight, as the player reads them. */
 export const KIND_INFO: Record<GiftKind, { name: string; text: string }> = {
   damage: { name: m('Damage'), text: m('Hurts someone, with no defence roll.') },
-  guard: { name: m('Guard'), text: m('Adds to your defence until your next turn.') },
-  stagger: { name: m('Stagger'), text: m('Someone loses their next action. It takes tier 2.') },
-  dazzle: { name: m('Dazzle'), text: m('Takes away from someone’s next attack.') },
+  guard: { name: m('Guard'), text: m('Adds to your defence for the rest of the fight. Guards do not add up: the stronger holds.') },
+  stagger: { name: m('Stagger'), text: m('Someone loses their next action, and until then only their Armor defends them. It takes tier 2.') },
+  dazzle: { name: m('Dazzle'), text: m('Takes away from someone’s attacks for the rest of the fight. The stronger holds.') },
   heal: { name: m('Heal'), text: m('Gives you hit points back.') },
   copy: { name: m('Copy'), text: m('Takes on the power of someone near you, until the scene ends. A test each time.') },
   steal: { name: m('Steal'), text: m('Takes someone’s power from them, and you hold it until the scene ends. A test each time.') },
@@ -21,9 +21,9 @@ export const KIND_INFO: Record<GiftKind, { name: string; text: string }> = {
 /** What an effect does in a fight, in words, with the number the rules give it. */
 export function fightLine(c: CombatEffect): string {
   switch (c.type) {
-    case 'guard': return t('+{value} to your defence until your next turn', { value: c.value });
-    case 'stagger': return t('the target loses its next action');
-    case 'dazzle': return t('the target’s next attack is at −{value}', { value: c.value });
+    case 'guard': return t('+{value} to your defence for the rest of the fight', { value: c.value });
+    case 'stagger': return t('the target loses its next action, and only Armor defends it until then');
+    case 'dazzle': return t('the target attacks at −{value} for the rest of the fight', { value: c.value });
     case 'damage': return t('{value} damage that ignores defence', { value: c.value });
     case 'heal': return t('{value} hit points restored', { value: c.value });
     case 'seal': return tn(c.turns, 'the target cannot use a power on their next turn', 'the target cannot use a power for {n} turns');

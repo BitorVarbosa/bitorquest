@@ -35,7 +35,7 @@ describe('the catalogue of advantages and drawbacks', () => {
     expect(drawbacks.length).toBeGreaterThanOrEqual(18);
     expect(new Set(TRAIT_LIST.map((t) => t.name.toLowerCase())).size).toBe(TRAIT_LIST.length);
     for (const t of TRAIT_LIST) {
-      expect([1, 2], t.name).toContain(t.points);
+      expect([1, 2, 3, 4], t.name).toContain(t.points);
       expect(t.summary.length, t.name).toBeGreaterThan(10);
       expect(t.text.length, t.name).toBeGreaterThan(40);
       expect(t.summary, t.name).not.toMatch(/—/);
@@ -145,7 +145,7 @@ describe('making a character', () => {
     expect(c.problems).toEqual([]);
     expect(c.ok).toBe(true);
     expect(c).toMatchObject({ base: 10, drawbackPoints: 5, drawbackLimit: 5, fromDrawbacks: 5, budget: 15, spent: 15, left: 0, hp: 10, energy: 10, abilityRoom: 2 });
-    expect(c.parts).toEqual({ attributes: 7, paths: 2, gift: 0, skills: 4, advantages: 2, ancestry: 0 });
+    expect(c.parts).toEqual({ attributes: 7, paths: 2, gift: 0, skills: 4, advantages: 2, attacks: 0, ancestry: 0 });
     const s = sheetOf(aren(), RULES);
     expect(s).toMatchObject({ strength: 1, skill: 3, resistance: 2, hp: 10, energy: 10, paths: { air: 1, light: 1 }, abilities: ['featherstep', 'glimmer'] });
   });
@@ -186,7 +186,7 @@ describe('making a character', () => {
     expect(texts(aren({ paths: { air: 4 }, abilities: [], attributes: { strength: 1, skill: 1, resistance: 2, armor: 1, firepower: 0 } }))).toContain('Air cannot start higher than 3 in this world.');
     expect(texts(aren(), { ...RULES, powers: 'off' })).toContain('This world has no powers: paths stay at 0.');
     expect(texts(aren({ skills: ['Manipulation', 'Manipulation'] }))).toContain('Manipulation is listed twice.');
-    expect(texts(aren({ advantages: ['Quick Reflexes', 'Flight'] }))).toContain('“Flight” is not an advantage the game knows.');
+    expect(texts(aren({ advantages: ['Quick Reflexes', 'Time Travel'] }))).toContain('“Time Travel” is not an advantage the game knows.');
     expect(texts(aren({ advantages: ['Quick Reflexes', 'Patron'] }))).toContain('Patron needs to say more: which organisation.');
     expect(texts(aren({ advantages: ['Quick Reflexes', 'Quick Reflexes'] }))).toContain('Quick Reflexes is listed twice.');
     expect(texts(aren({ disadvantages: ['Hunted: the baron’s agents', 'Quick Reflexes'] }))).toContain('“Quick Reflexes” is not a drawback the game knows.');
@@ -243,7 +243,7 @@ describe('repairing a character someone else proposed', () => {
       attributes: { strength: 9, skill: 3, resistance: -2, armor: 1.4 as number, firepower: Number.NaN },
       paths: { air: 5, dark: 1 },
       skills: ['Manipulation', 'Swordplay' as never, 'Manipulation'],
-      advantages: ['Quick Reflexes', 'Flight', 'Patron', 'Tough'],
+      advantages: ['Quick Reflexes', 'Time Travel', 'Patron', 'Tough'],
       disadvantages: ['Curious', 'Frail', 'Doomed'],
       abilities: ['featherstep', 'stormcall', 'dread', 'nonsense'],
       ancestry: 'dragon',
@@ -257,13 +257,13 @@ describe('repairing a character someone else proposed', () => {
     expect(draft.attributes.firepower).toBe(0);
     expect(draft.paths.air ?? 0).toBeLessThanOrEqual(3);
     expect(draft.skills).not.toContain('Swordplay');
-    expect(draft.advantages).not.toContain('Flight');
+    expect(draft.advantages).not.toContain('Time Travel');
     expect(draft.advantages).not.toContain('Patron'); // it did not say which
     expect(draft.advantages.includes('Tough') && draft.disadvantages.includes('Frail')).toBe(false);
     expect(draft.disadvantages).not.toContain('Doomed');
     expect(draft.abilities).not.toContain('stormcall');
     expect(draft.abilities).not.toContain('nonsense');
-    expect(changes.join(' ')).toMatch(/“Flight” was dropped/);
+    expect(changes.join(' ')).toMatch(/“Time Travel” was dropped/);
     expect(changes.join(' ')).toMatch(/fit the points/);
   });
 

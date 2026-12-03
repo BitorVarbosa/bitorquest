@@ -278,6 +278,22 @@ function Group({ title, count, children }: { title: string; count: number; child
   );
 }
 
+/** What lasts on a fighter now (decision 125): a guard for the fight, a dazzle on them for the fight, defenceless after a stagger. */
+function lastingMarks(f: Combatant): string {
+  return [
+    f.shield ? t('+{n} defence', { n: f.shield }) : '',
+    f.hindered ? t('attacks at −{n}', { n: f.hindered }) : '',
+    // Decision 126: what moves of one's own and drawbacks leave behind.
+    ...Object.entries(f.raised ?? {}).map(([k, n]) => (n ? t('+{n} {stat}', { n, stat: t(k[0]!.toUpperCase() + k.slice(1)) }) : '')),
+    f.charged ? t('shot charged') : '',
+    f.focus ? t('gathering') : '',
+    f.held ? t('held still') : '',
+    f.fury === 'raging' ? t('in a fury') : '',
+    f.ammo !== undefined ? t('{n} shots', { n: f.ammo }) : '',
+    f.defenceless ? t('defenceless') : '',
+  ].filter(Boolean).join(' · ');
+}
+
 function FightPanel({ combat, story }: { combat: Combat; story: Story }) {
   const { yours, theirs } = fightersForDisplay(combat);
   const acting = combat.awaiting === 'action';
@@ -293,7 +309,7 @@ function FightPanel({ combat, story }: { combat: Combat; story: Story }) {
           </span>
           <div className="person-id">
             <div className="person-name">{f.name}{f.countMax > 1 ? ` ×${f.countMax}` : ''} {f.isProtagonist && <span className="you">{t('You')}</span>}</div>
-            <div className="person-role">{f.isProtagonist ? t('{hp}/{max} hit points', { hp: story.protagonist.sheet.hp, max: maxHp(story.protagonist.sheet) }) : !f.fights ? t('Stays out of the fight') : f.side === 'you' ? t('Fights beside you') : t('Against you')}</div>
+            <div className="person-role">{f.isProtagonist ? t('{hp}/{max} hit points', { hp: story.protagonist.sheet.hp, max: maxHp(story.protagonist.sheet) }) : !f.fights ? t('Stays out of the fight') : f.side === 'you' ? t('Fights beside you') : t('Against you')}{lastingMarks(f) ? ` · ${lastingMarks(f)}` : ''}</div>
           </div>
           <div className="bond">
             <span className={`cond ${condClass(label)}`}>{f.isProtagonist && acting ? t('Your turn') : condText(label)}</span>

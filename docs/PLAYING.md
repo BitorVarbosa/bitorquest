@@ -94,6 +94,11 @@ spending reaches the limit you set. Building a world of your own costs a few cen
    change any part. Choose **how strong you start** first, on the same screen: the world's level is
    only the usual one, and the proposal is made for the points you chose. Under your numbers, the sheet
    says how you would fare one against one with a weak, an able and a dangerous fighter of this world.
+   Among the advantages, **Make a special attack** gives you an attack of your own, up to three: its
+   name and what it looks like are yours and change nothing in the rules, which see only what it adds
+   (+2 Strength or Firepower for one blow, for energy) and what you add to it, each with its price:
+   wide, slow, paralysing, piercing, dangerous, near death, powerful or precise. A slash of fire and a
+   thunder touch with the same choices are the same attack.
    A story cannot begin without your character's age: if you
    start from an empty sheet, type it in. If someone starts the story at your side,
    **Who travels with you** lets you say how they look, their age, height, build and temperament, and
@@ -215,6 +220,20 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
     nobody dies in it, and if you go down you lose the bout, nothing worse. Fighting to kill breaks it.
   - **From hiding**, your first blow lands before anyone moves, if you get close unseen; it is a
     blow like any other, and they defend as usual. Seen coming, the fight starts as any other.
+  - **Told turn by turn.** Your action and everyone else's are one request to the narrator, told in
+    short parts: each card's paragraph appears once its dice have landed, never ahead of them.
+  - **What lasts.** A guard or a dazzle you spend a turn on lasts until the fight ends (two of a kind
+    do not add up: the stronger holds). A stagger costs its target their next action, and until then
+    only their Armor defends them. **Defend** still lasts until your next turn.
+  - **Moves** of your own, under **Moves** beside Attack: your special attacks, and what your
+    advantages give you: several blows or shots in one turn (Multiple Attack, Multiple Shot, 1 energy
+    each), holding someone still (Paralysis, 2 energy or more: a turn for each), and a turn spent
+    gathering yourself, open to any blow, that pays off at your next turn if nothing hurts you first:
+    +2 to a characteristic for the fight (Hidden Power), a shot with Firepower doubled (Charged Shot),
+    or every hit point back near death (Last Reserves). Others work by themselves: Regeneration,
+    Magic Resistance, Harmless Appearance (a free first blow against people who never fought you),
+    Immortal (death is only a defeat). Drawbacks bite too: Fury (hurt, you may lose your head and only
+    attack), Weak Point, Limited Ammo, Vengeful Power, Tormented, Blind.
 - **Hazards.** A test against something that can hurt you by itself, a fall, fire, a trap or poison,
   costs hit points when it goes wrong: a die, or three for something serious, less your Armor when you
   were dodging or forcing your way, half in the Story style. A hazard never takes your last hit point.
@@ -264,7 +283,7 @@ is under way. With Claude as the narrator, Anthropic's usage policies apply what
   given is added to your purse and your bag.
 - **Efforts that add up.** A chase, a search, a heist or a debate takes several tests: enough
   successes win it, too many failures lose it. A track above the text box shows how far it has got.
-- **Experience** comes at the end of each scene. Ten points raise an attribute, a path or the rank
+- **Experience** comes at the end of each scene. Ten points raise an attribute, a path, a special attack or the rank
   of your power; one point, and a test, learns an ability you have been shown; one point keeps a new
   use of your power as a move.
 

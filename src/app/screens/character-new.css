@@ -71,6 +71,9 @@ textarea.cn-auto{field-sizing:content;min-height:84px}
 .cn-detail{display:grid;gap:6px;padding:0 14px 14px 49px;background:var(--c-accent-tint)}
 .cn-detail .input{min-height:44px;background:var(--c-card)}
 .cn-add{flex:none;align-self:flex-start;padding:0 var(--sp-4)}
+/* Adding an advantage, and making a special attack (decision 126), side by side where they fit. */
+.cn-adds{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.cn-specials{margin-top:var(--sp-2)}
 
 /* Skills: chips that wrap, then what the chosen ones cover */
 .cn-chips{flex-wrap:wrap;gap:0 6px;overflow:visible}

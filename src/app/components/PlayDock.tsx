@@ -1,7 +1,7 @@
 // The dock under the story: the dice while they wait to be thrown, Continue while there is more to
 // read, otherwise the input. In a fight it holds the actions of a turn instead.
 import { useEffect, useRef, useState } from 'react';
-import { conditionLabel, isUp, type Combat, type Combatant, type Power, abilityById, abilityCost, abilityName, abilityText, commandOf, libraryFor, powersOf } from '../../engine';
+import { FIGHT_STATS, HIDDEN_MAX, SPECIAL_MOD_NAME, canStagger, conditionLabel, isUp, nearDeathIn, raisedTotal, type Combat, type Combatant, type Power, type Strike, abilityById, abilityCost, abilityName, abilityText, commandOf, libraryFor, powersOf } from '../../engine';
 import { fightersForDisplay, type Session } from '../../game/session';
 import type { Person, Story } from '../../game/types';
 import { t } from '../../i18n';
@@ -127,6 +127,12 @@ function targetLabel(f: Combatant): string {
   return f.countMax > 1 ? `${f.name} ×${f.count}` : f.name;
 }
 
+/** What a special attack does, in the rules' words (decision 126): what it adds, and what was added to it. */
+function strikeLine(s: Strike): string {
+  const adds = s.base === 'firepower' ? t('+{n} Firepower for this blow', { n: s.bonus }) : t('+{n} Strength for this blow', { n: s.bonus });
+  return [adds, ...s.mods.map((m) => t(SPECIAL_MOD_NAME[m]))].join(' · ');
+}
+
 /** The actions of a turn in a fight. However many opponents there are, this stays the same height. */
 function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   const story = session.story;
@@ -158,6 +164,17 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
   const items = p.items.filter((i) => i.kind === 'consumable' && i.heal && i.qty > 0);
   const busy = session.busy;
   const killing = combat.aim === 'kill' && !combat.bout;
+  // Moves of one's own (decision 126): special attacks, several blows, holding someone still, gathering oneself. None is a
+  // power, so a seal does not stop them. In a fury there is only attacking.
+  const strikes = hero?.strikes ?? [];
+  const flurries = hero?.flurry ?? [];
+  const focuses = hero?.focuses ?? [];
+  const hasMoves = strikes.length + flurries.length + focuses.length > 0 || !!hero?.paralysis;
+  const raging = hero?.fury === 'raging';
+  const drain = hero?.drain ?? 1;
+  const near = !!hero && nearDeathIn(hero);
+  const flavour = (id: string) => p.sheet.attacks?.find((a) => a.id === id)?.text.trim();
+  const furyNote = raging ? t('In a fury: until the fight ends you can only attack.') : undefined;
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     row.current?.querySelector('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -181,7 +198,7 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
       <div className="cmds">
         <div className="cmd-row">
           <button className="btn btn-primary" disabled={busy || !target} onClick={() => { if (!target) return; const bought = crit && destiny >= 1; setCrit(false); void session.combatAct({ type: 'attack', target: target.id, ...(bought ? { crit: true } : {}) }); }}>
-            <Icon name="sword" size={18} />{t('Attack')} <span className="cmd-n">{crit && destiny >= 1 ? t('· critical') : hero?.ranged ? t('· at range') : t('· short blade')}</span>
+            <Icon name="sword" size={18} />{t('Attack')} <span className="cmd-n">{crit && destiny >= 1 ? t('· critical') : raging ? t('· in a fury') : hero?.charged ? t('· charged shot') : hero?.ranged ? t('· at range') : t('· up close')}{hero?.ammo !== undefined && (hero.ranged || hero.charged) && !raging ? ` ${t('· {n} shots', { n: hero.ammo })}` : ''}</span>
           </button>
           {destiny >= 1 && (
             <button className="btn btn-crit" aria-pressed={crit} disabled={busy} onClick={() => setCrit(!crit)}
@@ -190,15 +207,15 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
               <Icon name="gem" size={18} fill={crit} />
             </button>
           )}
-          <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'defend' })}><Icon name="shield" size={18} />{t('Defend')}</button>
+          <button className="btn" disabled={busy || raging} title={furyNote} onClick={() => void session.combatAct({ type: 'defend' })}><Icon name="shield" size={18} />{t('Defend')}</button>
         </div>
         <div className="cmd-row">
           {/* Sealed by someone's power: no power can be used until the seal has passed. */}
-          {sealed > 0
+          {sealed > 0 && !hasMoves
             ? <button className="btn" disabled><Icon name="lock" size={18} />{t('Sealed')}</button>
-            : <button className="btn" disabled={busy || abilities.length === 0} onClick={() => setSheet('ability')}><Icon name="spark" size={18} />{t('Ability')}</button>}
-          <button className="btn" disabled={busy || items.length === 0} onClick={() => setSheet('item')}><Icon name="flask" size={18} />{t('Item')}</button>
-          <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'flee' })}><Icon name="arrow" size={18} />{t('Get away')}</button>
+            : <button className="btn" disabled={busy || raging || (abilities.length === 0 && !hasMoves)} title={furyNote} onClick={() => setSheet('ability')}><Icon name="spark" size={18} />{hasMoves ? t('Moves') : t('Ability')}</button>}
+          <button className="btn" disabled={busy || raging || items.length === 0} title={furyNote} onClick={() => setSheet('item')}><Icon name="flask" size={18} />{t('Item')}</button>
+          <button className="btn" disabled={busy || raging} title={furyNote} onClick={() => void session.combatAct({ type: 'flee' })}><Icon name="arrow" size={18} />{t('Get away')}</button>
         </div>
         {/* What your side fights for (decision 113), kept for the fight and told to the narrator when it changes; and giving up. */}
         <div className="cmd-row aim">
@@ -206,7 +223,7 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
             <button aria-pressed={!killing} disabled={busy} onClick={() => session.setAim('spare')}>{combat.bout ? t('A bout') : t('Down, not dead')}</button>
             <button aria-pressed={killing} disabled={busy} onClick={() => (combat.bout ? setSheet('break') : session.setAim('kill'))}>{t('To the death')}</button>
           </div>
-          <button className="btn" disabled={busy} onClick={() => void session.combatAct({ type: 'yield' })}><Icon name="flag" size={18} />{t('Yield')}</button>
+          <button className="btn" disabled={busy || raging} title={furyNote} onClick={() => void session.combatAct({ type: 'yield' })}><Icon name="flag" size={18} />{t('Yield')}</button>
         </div>
       </div>
       <form className="field is-plain" onSubmit={(e) => { e.preventDefault(); const line = text.trim(); if (line && !busy) { setText(''); void session.submit(line, null); } }}>
@@ -215,12 +232,88 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
       </form>
 
       {sheet === 'ability' && (
-        <Modal title={t('Abilities · {n} energy', { n: energy })} onClose={() => setSheet(null)}>
+        <Modal title={hasMoves ? t('Moves · {n} energy', { n: energy }) : t('Abilities · {n} energy', { n: energy })} onClose={() => setSheet(null)}>
           <div className="card card-flush pick">
+            {hasMoves && abilities.length > 0 && <div className="pick-h">{t('Your moves')}</div>}
+            {strikes.map((s) => {
+              const cost = s.cost * drain;
+              const wide = s.mods.includes('wide');
+              const why = s.mods.includes('near_death') && !near ? t('Only near death.') : s.base === 'firepower' && hero?.ammo === 0 ? t('No shots left.') : energy < cost ? t('Not enough energy.') : !wide && !target ? t('No one to aim at.') : '';
+              const words = flavour(s.id);
+              return (
+                <button key={s.id} className="row" disabled={busy || !!why} onClick={() => { setSheet(null); const bought = crit && destiny >= 1; setCrit(false); void session.combatAct({ type: 'special', strike: s.id, target: target?.id ?? '', ...(bought ? { crit: true } : {}) }); }}>
+                  <span className="grow">
+                    <span className="row-t">{s.name}</span>
+                    {words && <span className="row-s">{words}</span>}
+                    <span className="row-s">{strikeLine(s)}.{wide ? ` ${t('On every opponent.')}` : target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{why ? ` ${why}` : ''}</span>
+                  </span>
+                  <span className="row-end"><Icon name="bolt" size={14} fill />{cost}</span>
+                </button>
+              );
+            })}
+            {flurries.map((base) => {
+              const most = Math.min(hero?.skill ?? 0, Math.floor(energy / drain), base === 'firepower' && hero?.ammo !== undefined ? hero.ammo : Infinity);
+              const counts = Array.from({ length: Math.max(0, Math.min(hero?.skill ?? 0, 6) - 1) }, (_, i) => i + 2);
+              return (
+                <div key={`f-${base}`} className="row pick-move">
+                  <span className="grow">
+                    <span className="row-t">{base === 'firepower' ? t('Multiple Shot') : t('Multiple Attack')}</span>
+                    <span className="row-s">{base === 'firepower' ? t('Several shots this turn, each rolled on its own: {n} energy a shot.', { n: drain }) : t('Several blows this turn, each rolled on its own: {n} energy a blow.', { n: drain })}{target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{counts.length === 0 ? ` ${t('It takes Skill 2 or more.')}` : ''}</span>
+                    {counts.length > 0 && (
+                      <span className="seg" role="group" aria-label={base === 'firepower' ? t('How many shots') : t('How many blows')}>
+                        {counts.map((n) => <button key={n} type="button" disabled={busy || !target || n > most} onClick={() => { setSheet(null); void session.combatAct({ type: 'flurry', base, blows: n, target: target!.id }); }}>×{n}</button>)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+            {hero?.paralysis && (
+              <div className="row pick-move">
+                <span className="grow">
+                  <span className="row-t">{t('Paralysis')}</span>
+                  <span className="row-s">{t('A blow that does no harm: if it lands, the target tests Resistance or is held still, defenceless, a turn for each energy. Any harm frees them.')}{target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{target && !canStagger(target) ? ` ${t('{target} cannot lose another action so soon.', { target: targetLabel(target) })}` : ''}</span>
+                  <span className="seg" role="group" aria-label={t('How many turns')}>
+                    {[2, 3, 4, 5].map((n) => <button key={n} type="button" disabled={busy || !target || !canStagger(target) || n * drain > energy} onClick={() => { setSheet(null); void session.combatAct({ type: 'paralyse', target: target!.id, energy: n }); }}>{t('{n} turns', { n })}</button>)}
+                  </span>
+                </span>
+              </div>
+            )}
+            {focuses.includes('hidden') && (
+              <div className="row pick-move">
+                <span className="grow">
+                  <span className="row-t">{t('Hidden Power')} <span className="t-2"><Icon name="bolt" size={12} fill />{drain}</span></span>
+                  <span className="row-s">{t('Spend this turn gathering yourself, open to any blow: if nothing hurts you before your next turn, what you choose rises by 2 for the rest of the fight.')}{raisedTotal(hero!) >= HIDDEN_MAX ? ` ${t('It has given all it has for this fight.')}` : ''}</span>
+                  <span className="seg" role="group" aria-label={t('What it raises')}>
+                    {FIGHT_STATS.map((k) => <button key={k} type="button" disabled={busy || drain > energy || raisedTotal(hero!) >= HIDDEN_MAX} onClick={() => { setSheet(null); void session.combatAct({ type: 'focus', kind: 'hidden', stat: k }); }}>{t(k[0]!.toUpperCase() + k.slice(1))}</button>)}
+                  </span>
+                </span>
+              </div>
+            )}
+            {focuses.filter((k) => k !== 'hidden').map((k) => {
+              const cost = 2 * drain;
+              const why = k === 'rally' && !near ? t('Only near death.') : k === 'charge' && hero?.charged ? t('Your shot is already charged.') : k === 'charge' && hero?.ammo === 0 ? t('No shots left.') : energy < cost ? t('Not enough energy.') : '';
+              return (
+                <button key={k} className="row" disabled={busy || !!why} onClick={() => { setSheet(null); void session.combatAct({ type: 'focus', kind: k }); }}>
+                  <span className="grow">
+                    <span className="row-t">{k === 'charge' ? t('Charged Shot') : t('Last Reserves')}</span>
+                    <span className="row-s">{k === 'charge' ? t('Spend this turn charging, open to any blow: if nothing hurts you before your next turn, your next shot goes with Firepower doubled.') : t('Spend this turn gathering yourself, open to any blow: if nothing hurts you before your next turn, every hit point comes back.')}{why ? ` ${why}` : ''}</span>
+                  </span>
+                  <span className="row-end"><Icon name="bolt" size={14} fill />{cost}</span>
+                </button>
+              );
+            })}
+            {hasMoves && abilities.length > 0 && <div className="pick-h">{t('Abilities')}</div>}
             {abilities.map((ab, i) => {
               const needs = ab!.combat!.needsTarget;
-              const cost = hero?.costs?.[ab!.id] ?? abilityCost(ab!, mode);
-              const cannot = energy < cost || (needs && !target);
+              const cost = (hero?.costs?.[ab!.id] ?? abilityCost(ab!, mode)) * drain;
+              // What would add nothing to what already lasts (decision 125), or cannot be done to this target yet, is not offered, and says why.
+              const fx = ab!.combat!;
+              const held = fx.type === 'guard' && (hero?.shield ?? 0) >= fx.value ? t('You already have +{n} to your defence for this fight.', { n: hero?.shield ?? 0 })
+                : fx.type === 'dazzle' && target && (target.hindered ?? 0) >= fx.value ? t('{target} already attacks at −{n} for this fight.', { target: targetLabel(target), n: target.hindered ?? 0 })
+                  : fx.type === 'stagger' && target && !canStagger(target) ? t('{target} cannot lose another action so soon.', { target: targetLabel(target) })
+                    : null;
+              const cannot = busy || sealed > 0 || energy < cost || (needs && !target) || !!held;
               // A move of one's own power is the player's words, and an ability the world named is the world's: shown as written, never looked up.
               const words = abilityText(ab!);
               const does = fightLine(ab!.combat!);
@@ -232,7 +325,7 @@ function FightDock({ session, combat }: { session: Session; combat: Combat }) {
                     <span className="row-t">{abilityName(ab!)}</span>
                     {words && <span className="row-s">{words}</span>}
                     {/* What it does here, in the rules' own words: a player's line for a move need not say. */}
-                    <span className="row-s">{does[0]!.toUpperCase() + does.slice(1)}.{needs && target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{energy < cost ? ` ${t('Not enough energy.')}` : ''}</span>
+                    <span className="row-s">{does[0]!.toUpperCase() + does.slice(1)}.{needs && target ? ` ${t('On {target}.', { target: targetLabel(target) })}` : ''}{sealed > 0 ? ` ${t('Your powers are sealed for now.')}` : held ? ` ${held}` : energy < cost ? ` ${t('Not enough energy.')}` : ''}</span>
                   </span>
                   <span className="row-end"><Icon name="bolt" size={14} fill />{cost}</span>
                 </button>,

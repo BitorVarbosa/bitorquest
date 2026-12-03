@@ -453,11 +453,13 @@ export function protagonistCard(story: Story, full = false): string {
   // nothing. A budget of their own, drawbacks first: a long sheet never costs the story its pressure.
   const traits = storyTraits(s);
   const traitLine = clip([traits.drawbacks.length ? `Drawbacks ${traits.drawbacks.join('; ')}.` : '', traits.advantages.length ? `Advantages ${traits.advantages.join('; ')}.` : ''].filter(Boolean).join(' '), BUDGET.traits);
+  // Special attacks (decision 126): their names and what they look like, which the narrator shows when one is used.
+  const specials = (s.attacks ?? []).length ? clip(`Special attacks ${(s.attacks ?? []).map((a) => (a.text.trim() ? `${a.name} (${a.text.trim()})` : a.name)).join('; ')}.`, BUDGET.traits) : '';
   // The purse, in the world's own money. A world without money says so once, in the narrator's contract.
   const purse = hasMoney(story.world) ? clip(`Purse ${purseWords(story)}.`, BUDGET.purse) : '';
   // Their power scale, when it is not the ordinary (decision 112): cards say others' only where it differs from this.
   const scale = p.scale && p.scale !== 'ordinary' ? `Scale: ${SCALE_NAME[p.scale]}.` : '';
-  return [sheet, about, traitLine, scale, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), wearingLine(p), carryingLine(story), purse].filter(Boolean).join(' ');
+  return [sheet, about, traitLine, specials, scale, clip(standingLine(story), BUDGET.standing), bodyLine(story, p, looksText(p, full)), looksLine(p, full), wearingLine(p), carryingLine(story), purse].filter(Boolean).join(' ');
 }
 
 /** Where a power the protagonist holds came from, for the narrator. */

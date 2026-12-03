@@ -1,6 +1,7 @@
 // Character arithmetic: point costs at creation, experience, rest.
 import { GIFT_RANK_MAX, OWN_POWER, powerById, withPower } from './gift';
 import { ATTRIBUTES, PATHS, has, maxEnergy, maxHp, type Attribute, type Path, type Sheet } from './types';
+import { SPECIAL_LEVEL_MAX } from './specials';
 
 export const POWER_LEVELS = {
   novice: { points: 5, disadvantages: 3 },
@@ -72,14 +73,30 @@ export function raiseGift(sheet: Sheet, id: string = OWN_POWER): Sheet {
   return held ? withPower(sheet, id, { ...held.gift, rank: held.gift.rank + 1 }) : sheet;
 }
 
+/** Raising a special attack a level (decision 126) costs what an attribute does: a point of the source's, ten of experience. */
+export function canRaiseSpecial(sheet: Sheet, id: string, xp: number): RaiseBlocked | 'none' | null {
+  const a = sheet.attacks?.find((x) => x.id === id);
+  if (!a) return 'none';
+  if (a.level >= SPECIAL_LEVEL_MAX) return 'max';
+  return xp < XP_PER_LEVEL ? 'xp' : null;
+}
+
+export function raiseSpecial(sheet: Sheet, id: string): Sheet {
+  return { ...sheet, attacks: (sheet.attacks ?? []).map((a) => (a.id === id ? { ...a, level: a.level + 1 } : a)) };
+}
+
 /** What it costs a character with no gift to awaken one, in a world of gifts: it starts at rank 1 with no moves. */
 export const XP_TO_AWAKEN = XP_PER_LEVEL;
 
-/** A night's rest restores everything; a short rest restores a point of each per hour, two for a Fast Healer. */
+/**
+ * A night's rest restores everything; a short rest restores a point of each per hour, two for a Fast Healer. With
+ * Regeneration (decision 126) an hour brings back every hit point.
+ */
 export function rest(sheet: Sheet, minutes: number): Sheet {
   if (minutes >= 6 * 60) return { ...sheet, hp: maxHp(sheet), energy: maxEnergy(sheet) };
   const gain = Math.floor(minutes / 60) * (has(sheet.advantages, 'fast healer') ? 2 : 1);
-  return { ...sheet, hp: Math.min(maxHp(sheet), sheet.hp + gain), energy: Math.min(maxEnergy(sheet), sheet.energy + gain) };
+  const healed = minutes >= 60 && has(sheet.advantages, 'regeneration') ? maxHp(sheet) : Math.min(maxHp(sheet), sheet.hp + gain);
+  return { ...sheet, hp: healed, energy: Math.min(maxEnergy(sheet), sheet.energy + gain) };
 }
 
 /** Experience is awarded by rule at the end of a scene. The narrator cannot hand it out. */

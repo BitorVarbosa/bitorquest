@@ -284,9 +284,18 @@ function mockNarration(h: MockHints): string {
     else paras.push('Nothing comes that you were not ready for. On the last morning the light is clear and the place feels like somewhere you have lived.');
     flags.push(`time: ${minutes}`);
   } else if (h.fight) {
-    // The engine's account of the round, minus the bookkeeping, with a line of colour in front.
-    const blows = h.fight.filter((l) => !l.startsWith('Order of action') && !l.startsWith('The fight is over') && !/is down\.$/.test(l) && !l.includes('Describe the fall'));
-    paras.push(`${pickFrom(['It is fast and ugly, all elbows and breath.', 'Boots scrape on stone and somebody is shouting.', 'For a few heartbeats nothing exists but the reach of an arm.'], n)} ${blows.slice(0, 3).join(' ')}`);
+    // The engine's account of the round, minus the bookkeeping, with a line of colour in front: a paragraph
+    // for each part the engine marked, begun with its mark (decision 125), or one for the round.
+    const blow = (l: string) => !l.startsWith('Order of action') && !l.startsWith('The fight is over') && !/is down\.$/.test(l) && !l.includes('Describe the fall');
+    const parts: { mark: string; blows: string[] }[] = [];
+    for (const l of h.fight) {
+      const m = /^\[(\d{1,2})\]\s*/.exec(l);
+      if (m || !parts.length) parts.push({ mark: m ? `[${m[1]}] ` : '', blows: [] });
+      const line = m ? l.slice(m[0].length) : l;
+      if (blow(line)) parts[parts.length - 1]!.blows.push(line);
+    }
+    const colour = pickFrom(['It is fast and ugly, all elbows and breath.', 'Boots scrape on stone and somebody is shouting.', 'For a few heartbeats nothing exists but the reach of an arm.'], n);
+    parts.forEach((p, i) => paras.push(`${p.mark}${i === 0 ? `${colour} ` : ''}${p.blows.slice(0, 3).join(' ')}`.trim()));
     if (h.fightOver === 'won') paras.push('And then it is over. The quiet afterwards is louder than the fight was.');
     if (h.fightOver === 'fled') paras.push('You are clear of them, breathing hard, with the sound of it falling away behind you.');
     if (h.fightOver === 'lost') paras.push('The ground comes up to meet you, and the rest happens somewhere far away.');

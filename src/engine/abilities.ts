@@ -22,10 +22,12 @@ import { t } from '../i18n';
 import { GIFT_RANK_MAX, OWN_POWER, STAGGER_FROM_TIER, fightEffect, movesOf, powerById, powersOf } from './gift';
 import { EFFECT_KINDS, PATHS, has, pathName, traitKey, type Difficulty, type EffectKind, type Path, type PowersMode, type Sheet } from './types';
 
+// A guard or a dazzle someone spends a turn on lasts until the fight ends, the stronger holding; one that comes with a
+// blow (someone's own power) lasts a turn. `lasting` marks an effect as it was applied, for the telling (decision 125).
 export type CombatEffect =
-  | { type: 'guard'; value: number } // + value to your defence until your next turn
-  | { type: 'stagger' } // the target loses its next action
-  | { type: 'dazzle'; value: number } // - value to the target's next attack
+  | { type: 'guard'; value: number; lasting?: true } // + value to your defence
+  | { type: 'stagger' } // the target loses its next action, and is defenceless until then
+  | { type: 'dazzle'; value: number; lasting?: true } // - value to the target's attacks
   | { type: 'damage'; value: number } // direct damage, ignores defence
   | { type: 'heal'; value: number }
   | { type: 'seal'; turns: number }; // the target's powers are stopped for that many of their turns (only someone else's power does this)
@@ -318,8 +320,9 @@ export const EXTREME_COST = [0, 1, 3, 6, 10] as const;
 /** In the Extreme mode no single use may cost more than this many times the character's Skill. */
 export const EXTREME_SKILL_FACTOR = 5;
 
-/** The schools a character owns (Extreme mode). */
+/** The schools a character owns (Extreme mode): every one for the Arcane (decision 126). */
 export function schoolsOf(sheet: Pick<Sheet, 'advantages'>): SchoolId[] {
+  if (has(sheet.advantages, 'arcane')) return [...SCHOOL_IDS];
   return SCHOOL_IDS.filter((id) => has(sheet.advantages, SCHOOLS[id].name.toLowerCase()));
 }
 const schoolFor = (path: Path): SchoolId => SCHOOL_IDS.find((id) => SCHOOLS[id].paths.includes(path))!;

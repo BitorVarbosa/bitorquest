@@ -8,6 +8,7 @@ import {
   ATTRIBUTES, GIFT_AT_START, GIFT_RANK_MAX, GIFT_RANK_START, GIFT_TEXT, PATHS, POWER_LEVELS, SKILLS, SKILL_INFO, STARTING_TIER, abilitiesOf, ancestryCost, ancestryOf, blankDraft, check, fightEffect, has, nextMoveId, traitsFor,
   isEffectKind, levelName, sheetOf, traitDef, traitDetail, traitInfo,
   BASE_LIBRARY, abilityName, abilityText, schoolOfTrait, traitLabel, type Library,
+  SPECIALS_MAX, SPECIAL_MODS, SPECIAL_MOD_INFO, SPECIAL_MOD_NAME, nextSpecialId, specialPoints, specialSummary, type SpecialAttack, type SpecialMod,
   type Ability, type Ancestry, type Attribute, type CharacterCheck, type CharacterDraft, type CreationRules, type Gift, type GiftMove, type Path, type PowersMode, type ProblemArea, type Sheet,
   type PowerLevel, type SkillName, type TableStyle, type TraitDef, type TraitKind,
 } from '../../engine';
@@ -93,6 +94,63 @@ function LevelChoice({ value, world, onChange, id }: { value: PowerLevel; world:
 }
 /** The same with the number in bold. */
 const pointsB = (n: number): ReactNode => rich(tn(n, '<b>{n}</b> point', '<b>{n}</b> points'));
+const signed = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
+
+/**
+ * Making or changing a special attack (decision 126). It is worked on here and kept only on Done: its name and what it
+ * looks like are the player's, and what is added to it shows its price as it is chosen.
+ */
+function SpecialBuilder({ start, onSave, onRemove, onClose }: { start: SpecialAttack; onSave: (a: SpecialAttack) => void; onRemove?: () => void; onClose: () => void }) {
+  const [a, setA] = useState<SpecialAttack>(start);
+  const toggle = (mod: SpecialMod) => setA((x) => ({ ...x, mods: x.mods.includes(mod) ? x.mods.filter((y) => y !== mod) : [...x.mods, mod] }));
+  const setBase = (base: SpecialAttack['base']) => setA((x) => ({ ...x, base, mods: base === 'firepower' ? x.mods : x.mods.filter((y) => !SPECIAL_MOD_INFO[y].firepower) }));
+  const ok = a.name.trim().length > 0;
+  return (
+    <Modal title={onRemove ? t('Special attack') : t('A new special attack')} onClose={onClose} foot={<>
+      {onRemove && <button type="button" className="btn" onClick={onRemove}>{t('Remove')}</button>}
+      <button type="button" className="btn btn-primary" disabled={!ok} onClick={() => onSave({ ...a, name: a.name.trim(), text: a.text.trim() })}>{t('Done')}</button>
+    </>}>
+      <p className="t-sm t-2">{t('Your own attack: +2 to Strength or Firepower for one blow, for energy. What it looks like is yours and changes nothing in the rules; the narrator shows it when you use it.')}</p>
+      <div className="stack">
+        <div className="f">
+          <label className="label" htmlFor="sa-name">{t('Name')}</label>
+          <input className={`input${ok ? '' : ' is-bad'}`} id="sa-name" type="text" value={a.name} maxLength={40} autoComplete="off" placeholder={t('Thunder Touch')} onChange={(e) => setA({ ...a, name: e.target.value })} />
+        </div>
+        <div className="f">
+          <label className="label" htmlFor="sa-text">{t('What it looks like')}</label>
+          <input className="input" id="sa-text" type="text" value={a.text} maxLength={160} autoComplete="off" placeholder={t('A palm strike that cracks like thunder')} onChange={(e) => setA({ ...a, text: e.target.value })} />
+        </div>
+        <div className="f">
+          <span className="label" id="sa-base">{t('Made with')}</span>
+          <div className="seg" role="group" aria-labelledby="sa-base">
+            <button type="button" aria-pressed={a.base === 'strength'} onClick={() => setBase('strength')}>{t('Strength')}</button>
+            <button type="button" aria-pressed={a.base === 'firepower'} onClick={() => setBase('firepower')}>{t('Firepower')}</button>
+          </div>
+        </div>
+      </div>
+      <section className="sec">
+        <div className="sec-h"><h3>{t('What is added to it')}</h3><span className="t-xs t-2">{t('Each changes the blow and its price.')}</span></div>
+        <div className="card card-flush">
+          {SPECIAL_MODS.map((mod) => {
+            const info = SPECIAL_MOD_INFO[mod];
+            const on = a.mods.includes(mod);
+            const blocked = info.firepower && a.base !== 'firepower' ? t('Only for an attack made with Firepower.')
+              : (mod === 'slow' && a.mods.includes('precise')) || (mod === 'precise' && a.mods.includes('slow')) ? t('It cannot be both slow and precise.') : null;
+            return (
+              <button key={mod} type="button" className="row cn-trait cn-opt-b" aria-pressed={on} disabled={!!blocked && !on} onClick={() => toggle(mod)}>
+                <span className="cn-box" aria-hidden="true"><Icon name="check" size={14} strong /></span>
+                <span className="grow"><span className="row-t">{t(SPECIAL_MOD_NAME[mod])}</span><span className="row-s">{blocked ?? t(info.does)}</span></span>
+                <span className="row-end"><span className="tag">{t('{n} pts', { n: signed(info.points) })}</span>{info.energy !== 0 && <span className="tag"><Icon name="bolt" size={12} fill />{signed(info.energy)}</span>}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      <p className="help"><b>{specialSummary(a)}</b>. {rich(tn(specialPoints(a), 'It costs <b>{n}</b> point.', 'It costs <b>{n}</b> points.'))} {t('Experience raises it later, a level at a time: +2 more, and an energy more a use.')}</p>
+    </Modal>
+  );
+}
 const defName = (written: string): string => traitDef(written)?.name.toLowerCase() ?? '';
 /** A trait as written on a sheet: only the part before the colon is the rules' own text; the detail is the player's. */
 /** A trait as written on the sheet, in the interface language; a school of power by the world's name for it (decision 123). */
@@ -402,6 +460,10 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
     if (def.detail) { setFresh(`${def.kind}:${listOf(draft, def.kind).length}`); setAdding(null); }
   };
   const describeTrait = (kind: TraitKind, index: number, def: TraitDef, detail: string) => set((d) => { listOf(d, kind)[index] = detail.trim() ? `${def.name}: ${detail}` : def.name; });
+  // Special attacks (decision 126): the one being made or changed, by its place in the list (the end for a new one).
+  const [specialAt, setSpecialAt] = useState<number | null>(null);
+  const saveSpecial = (i: number, a: SpecialAttack) => { set((d) => { const list = d.attacks ?? (d.attacks = []); list[i] = { ...a, id: list[i]?.id ?? nextSpecialId(list), level: 1 }; }); setSpecialAt(null); };
+  const removeSpecial = (i: number) => { set((d) => { d.attacks?.splice(i, 1); if (d.attacks?.length === 0) delete d.attacks; }); setSpecialAt(null); };
 
   const begin = async (plain = false) => {
     // Pressing Begin ends any typing, as a phone may not leave the field first: a height that cannot be
@@ -804,10 +866,27 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
                     })}
                   </div>
                 )}
-                {!editing && own.length === 0 && given.length === 0 && <p className="help">{adv ? t('None.') : t('None. Drawbacks give points back, and give the story something to use.')}</p>}
+                {/* Special attacks (decision 126): bought as advantages are, each made by the player. */}
+                {adv && (draft.attacks?.length ?? 0) > 0 && (
+                  <div className="card card-flush cn-specials">
+                    {draft.attacks!.map((a, i) => {
+                      const inner = <>
+                        <span className="grow"><span className="row-t">{a.name}</span>{a.text && <span className="row-s">{a.text}</span>}<span className="row-s t-accent">{specialSummary(a)}</span></span>
+                        <span className="row-end"><span className="tag">{pointsB(specialPoints({ level: 1, mods: a.mods }))}</span></span>
+                      </>;
+                      return editing
+                        ? <button key={a.id} type="button" className="row cn-trait" aria-label={t('Change {name}', { name: a.name })} onClick={() => setSpecialAt(i)}>{inner}</button>
+                        : <div key={a.id} className="row cn-trait">{inner}</div>;
+                    })}
+                  </div>
+                )}
+                {!editing && own.length === 0 && given.length === 0 && !(adv && draft.attacks?.length) && <p className="help">{adv ? t('None.') : t('None. Drawbacks give points back, and give the story something to use.')}</p>}
                 {issues(adv ? 'advantages' : 'disadvantages')}
                 {editing && (
-                  <button type="button" className="btn cn-add" onClick={() => setAdding(kind)}><Icon name="plus" size={18} />{adv ? t('Add an advantage') : t('Add a drawback')}</button>
+                  <div className="cn-adds">
+                    <button type="button" className="btn cn-add" onClick={() => setAdding(kind)}><Icon name="plus" size={18} />{adv ? t('Add an advantage') : t('Add a drawback')}</button>
+                    {adv && (draft.attacks?.length ?? 0) < SPECIALS_MAX && <button type="button" className="btn cn-add" onClick={() => setSpecialAt(draft.attacks?.length ?? 0)}><Icon name="sword" size={18} />{t('Make a special attack')}</button>}
+                  </div>
                 )}
                 {editing && !adv && c.drawbackPoints >= c.drawbackLimit && (
                   <p className="help">{t('A {level} gets back {limit} points at most. You are at the limit: one more drawback would add to the story, not to the budget.', { level: t(levelName(rules.level)), limit: c.drawbackLimit })}</p>
@@ -870,6 +949,12 @@ function Maker({ template, auto }: { template: WorldTemplate; auto: string | nul
         </div>
       </div>
 
+      {specialAt !== null && (
+        <SpecialBuilder
+          start={draft.attacks?.[specialAt] ?? { id: '', name: '', text: '', base: draft.attributes.firepower > draft.attributes.strength ? 'firepower' : 'strength', level: 1, mods: [] }}
+          onSave={(a) => saveSpecial(specialAt, a)} onRemove={draft.attacks?.[specialAt] ? () => removeSpecial(specialAt) : undefined} onClose={() => setSpecialAt(null)}
+        />
+      )}
       {adding && (
         <TraitPicker
           powers={rules.powers} lib={lib} kind={adding} draft={draft} ancestry={ancestry} c={c} level={t(levelName(rules.level))}
@@ -1104,8 +1189,9 @@ function TraitPicker({ kind, powers, lib, draft, ancestry, c, level, onAdd, onRe
   const held = new Set([...draft.advantages, ...draft.disadvantages, ...ancestry.advantages, ...ancestry.disadvantages].map(defName));
   const hl = (inner: ReactNode) => <b className="cn-b">{inner}</b>;
   const groups: { title: string; note: string; list: TraitDef[] }[] = [
-    { title: m('Schools of power'), note: m('Powers in this world. Each is every ability of its paths.'), list: traitsFor(kind, powers).filter((d) => !!d.only) },
-    { title: m('Changes a number'), note: m('Applied by the rules, every time.'), list: traitsFor(kind, powers).filter((d) => !d.only && d.how === 'rules') },
+    { title: m('Schools of power'), note: m('Powers in this world. Each is every ability of its paths.'), list: traitsFor(kind, powers).filter((d) => d.only === 'extreme') },
+    { title: m('In a fight'), note: m('Moves of your own, or what bites when you fight. Applied by the rules.'), list: traitsFor(kind, powers).filter((d) => d.how === 'rules' && d.fight) },
+    { title: m('Changes a number'), note: m('Applied by the rules, every time.'), list: traitsFor(kind, powers).filter((d) => d.only !== 'extreme' && d.how === 'rules' && !d.fight) },
     { title: m('Played by the narrator'), note: m('A fact about you that the story uses.'), list: traitsFor(kind, powers).filter((d) => d.how === 'story') },
   ].filter((g) => g.list.length > 0);
   return (

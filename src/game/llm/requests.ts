@@ -29,7 +29,7 @@ import { resolveSpeaker } from '../speakers';
 import type { Person, Scene, Story } from '../types';
 import { modelInfo, serviceOf } from './models';
 import { NARRATION_WORDS, SCRIBE_SYSTEM, asideNote, formatReminder, narratorContract, refereeSystem, worldCore } from './prompts';
-import { parseReply } from './parse';
+import { parseReply, withoutMarks } from './parse';
 import { EpilogueOut, ScribeOut, refereeOutFor } from './schemas';
 import type { LlmRequest, MessageParams, MockHints } from './transport';
 
@@ -58,8 +58,9 @@ export function transcriptChars(scene: Scene): number {
  * A narrator's reply as every later request of its scene gives it back: in the contract's shape when an
  * open model strayed from it (Turn.shaped), else exactly as received. Story turns and asides use the same
  * text, so they share their cached beginning.
+ * The marks of a fight round's parts (decision 125) are not given back: they were for placing its paragraphs.
  */
-export const replayed = (t: { reply: string; shaped?: string }): string => t.shaped ?? t.reply;
+export const replayed = (t: { reply: string; shaped?: string }): string => withoutMarks(t.shaped ?? t.reply);
 
 type Msg = Anthropic.MessageParam;
 // Always the same shape (one text block), with or without a cache marker, so that moving the marker

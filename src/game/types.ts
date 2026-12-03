@@ -126,6 +126,8 @@ export interface Relic {
 export interface Person {
   id: string;
   name: string;
+  /** Has fought the protagonist, and knows better than to underestimate them (Harmless Appearance, decision 126). */
+  fought?: true;
   /** For narrow places on screen: "Roth". */
   short: string;
   role: string;

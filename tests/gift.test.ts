@@ -923,7 +923,7 @@ describe('a gift in a fight', () => {
     const energy = heroIn(s).energy!;
     await s.combatAct({ type: 'ability', ability: 'g2' });
     expect(heroIn(s).energy).toBe(energy - 2);
-    expect(notesOf(s.story)).toContain('Balloon · +3 to defence until your next turn');
+    expect(notesOf(s.story)).toContain('Balloon · +3 to defence until the fight ends');
     heroIn(s).energy = 0;
     const asked = h.requests.length;
     await s.combatAct({ type: 'ability', ability: 'g1', target: 'company_guards' });

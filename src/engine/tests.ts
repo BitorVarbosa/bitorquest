@@ -64,9 +64,14 @@ export function testTarget(sheet: Sheet, spec: TestSpec): { target: number; hasS
   const row = !spec.skill ? 'raw' : hasSkill ? 'skilled' : 'unskilled';
   const step = LADDER[row][spec.difficulty];
   if (step === 'auto') return { target: 6, hasSkill, auto: 'success' };
-  // Two traits make a kind of test one point easier: Keen Senses for noticing, Iron Will for holding out.
-  const trait = (spec.skill === 'Investigation' && has(sheet.advantages, 'keen senses') ? 1 : 0)
-    + (spec.attribute === 'resistance' && has(sheet.advantages, 'iron will') ? 1 : 0);
+  // Traits that make a kind of test a point easier or harder: Keen Senses for noticing, Iron Will for holding out; Genius
+  // for anything done with a skill one has; Blind and Deaf for noticing (decision 126).
+  const noticing = spec.skill === 'Investigation';
+  const trait = (noticing && has(sheet.advantages, 'keen senses') ? 1 : 0)
+    + (spec.attribute === 'resistance' && has(sheet.advantages, 'iron will') ? 1 : 0)
+    + (hasSkill && has(sheet.advantages, 'genius') ? 1 : 0)
+    - (noticing && has(sheet.disadvantages, 'blind') ? 1 : 0)
+    - (noticing && has(sheet.disadvantages, 'deaf') ? 1 : 0);
   const target = sheet[spec.attribute] + step + trait + (spec.modifier ?? 0);
   return { target, hasSkill, auto: target <= 0 ? 'impossible' : null };
 }
