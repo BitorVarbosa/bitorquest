@@ -2,6 +2,7 @@
 // The reply is plain text (cheap to produce, natural to stream). Parsing is forgiving: a line the
 // engine does not understand is ignored, never an error.
 import { BOND_TIERS, type BondTier } from '../../engine';
+import { humanizeTag } from '../speakers';
 import { repairSpeech, splitSpeech, type SpeechContext } from './speech';
 
 /**
@@ -59,14 +60,68 @@ export interface ParsedReply {
  * the facts after it on the same line ("=== time: 0 bond: …"). The story never needs one.
  */
 const SEPARATOR = /={3,}/;
-/** A spoken line: "@tag (manner): words". The manner may run long ("(and now he is careful, because this is his own trade)"). */
-const SAY = /^@\s*([^:(\n]{1,40}?)\s*(?:\(([^)\n]{0,160})\))?\s*:\s*([\s\S]+)$/;
+/**
+ * A spoken line: "@tag (manner): words". The manner may run long ("(and now he is careful, because this is his
+ * own trade)"). A tag holds no dash or quotation mark: in "@kayne — you say it quietly: …" the tag is "kayne".
+ */
+const SAY = /^@\s*([^:(\n"“”—–]{1,40}?)\s*(?:\(([^)\n]{0,160})\))?\s*:\s*([\s\S]+)$/;
+/**
+ * A spoken line with something other than the contract's colon after its tag: a dash, a comma, or nothing
+ * ("@mab — "Words."", "@mab (low) "Words."", "@Lantern seller – "Two coppers.""). Checked further in lineOf.
+ */
+const LOOSE_SAY = /^@\s*([^\s@:(),;"“”—–][^@:(),;"“”—–\n]{0,39}?)\s*(?:\(([^)\n]{0,160})\)\s*)?([—–,]+\s*|-\s+)?(?=["“])/u;
+/** The tag a model opened a paragraph of narration with (decision 127): "@kayne — you say it to Nib…", "@nib, he…", "@nib nods." */
+const TAG_LEAD = /^@\s*([\p{L}\p{N}_](?:[\p{L}\p{N}_.'’-]*[\p{L}\p{N}_])?)\s*(?:\([^)\n]{0,160}\)\s*)?([—–,;:]+|-(?=\s))?\s*/u;
+/** Words a tag never holds: they begin a sentence ("@kayne you say "…""). */
+const NOT_IN_TAG = /(?:^|\s)(?:you|your|você|voce)(?![\p{L}])/iu;
+/** "you", "your" and the like at the start of words: the sentence is about the protagonist. */
+const YOU_LEAD = /^(?:you|your|você|voce|seu|sua|tu|teu|tua)(?![\p{L}])/iu;
 
-/** A speaker tag without the markdown bold some models put around it ("**@mira:**", "@**mira** (low):"). */
+/** Some words with their first letter in capitals. */
+const capitalised = (s: string): string => s.replace(/^(["“‘'(]*)(\p{Ll})/u, (_m, q: string, c: string) => q + c.toUpperCase());
+
+/**
+ * Words after a tag that are narration, not a line (decision 127): no quotation marks, and a first word in
+ * lower case ("@kayne: you say it to Nib and he…"). Spoken words begin in capitals or with their marks.
+ */
+const narrated = (words: string): boolean => !/["“”]/.test(words) && /^\p{Ll}/u.test(words.trim());
+
+/** A paragraph's tag, manner and words when it is a spoken line: the contract's shape, or a tag with a dash, a comma or nothing before the words. */
+function lineOf(para: string): { tag: string; manner: string | null; words: string } | null {
+  const say = SAY.exec(para);
+  if (say) return { tag: say[1]!.trim(), manner: say[2]?.replace(/\s+/g, ' ').trim() || null, words: say[3]! };
+  const loose = LOOSE_SAY.exec(para);
+  if (!loose) return null;
+  const tag = loose[1]!.trim();
+  // A tag of several words only before a dash or a comma ("@Lantern seller — "…""): before the words
+  // themselves, "@kayne nods "Fine."" is a sentence. Never one with "you" in it.
+  const words = tag.split(/\s+/).length;
+  if (words > 4 || (words > 1 && !loose[3]) || NOT_IN_TAG.test(tag)) return null;
+  return { tag, manner: loose[2]?.replace(/\s+/g, ' ').trim() || null, words: para.slice(loose[0].length) };
+}
+
+/**
+ * A paragraph of narration a model opened with a tag, as a reader should see it (decision 127). After a dash,
+ * a comma or a colon, or before "you" or a capital, the tag only said whom the words are for (one model wrote
+ * "@kayne — you say it to Nib…", the way a game master on a chat server addresses a player): it goes. Run
+ * straight into a verb ("@nib nods."), it is who the sentence is about: their name stays, without the "@".
+ */
+function withoutTag(para: string): string {
+  const m = TAG_LEAD.exec(para);
+  if (!m) return para;
+  const rest = para.slice(m[0].length);
+  if (!rest.trim()) return '';
+  if (m[2] || YOU_LEAD.test(rest) || !/^\p{Ll}/u.test(rest)) return capitalised(rest);
+  return `${humanizeTag(m[1]!)} ${rest}`;
+}
+
+/** A speaker tag without the markdown bold some models put around it ("**@mira:**", "@**mira** (low):", "**@kayne** —"). */
 function plainTag(para: string): string {
   if (!/^\*{1,2}@|^@[^:\n]*\*/.test(para)) return para;
   const m = /^([^:\n]{1,220}):\**/.exec(para);
-  return m ? `${m[1]!.replace(/\*/g, '').trim()}:${para.slice(m[0].length)}` : para;
+  if (m) return `${m[1]!.replace(/\*/g, '').trim()}:${para.slice(m[0].length)}`;
+  // No colon: the bold around the tag alone.
+  return para.replace(/^\*{1,2}@\**([^*\n]{1,40}?)\*{1,2}/, '@$1').replace(/^@\*{1,2}([^*\n]{1,40}?)\*{1,2}/, '@$1');
 }
 
 /** The keys of the facts the narrator writes after the story (the contract in prompts.ts lists them). */
@@ -127,6 +182,9 @@ export function speechParts(text: string, segs?: string[]): { spoken: boolean; t
   return list.map((t, i) => ({ spoken: i % 2 === 0, text: t })).filter((x) => x.text);
 }
 
+/** What is said aloud in a spoken line, without its gestures. */
+export const spokenOf = (line: { text: string; segs?: string[] }): string => speechParts(line.text, line.segs).filter((x) => x.spoken).map((x) => x.text).join(' ');
+
 /** The paragraphs of a story text: blank lines between them, and every spoken line, and every part of a fight round, starts one of its own. */
 const paragraphsOf = (text: string): string[] => text.split(/\n\s*\n|\n(?=\*{0,2}@)|\n(?=\*{0,2}\[\d{1,2}\])/).map((p) => p.trim()).filter(Boolean);
 
@@ -165,20 +223,24 @@ export function parseStory(text: string, ctx?: SpeechContext): StoryPart[] {
     const lead = MARK_LEAD.exec(para);
     let mark = lead ? Number(lead[1]) : pending;
     pending = undefined;
-    const body = lead ? para.slice(lead[0].length) : para;
+    const body = plainTag(lead ? para.slice(lead[0].length) : para);
     if (!body.trim()) { pending = mark; continue; }
-    const say = SAY.exec(plainTag(body));
-    if (say) {
-      // A mark written after the speaker's tag ("@stitch: [2] …") marks the line all the same.
-      const inner = MARK_LEAD.exec(say[3]!);
+    const say = lineOf(body);
+    // A mark written after the speaker's tag ("@stitch: [2] …") marks the line all the same.
+    const inner = say ? MARK_LEAD.exec(say.words) : null;
+    const whole = say ? (inner ? say.words.slice(inner[0].length) : say.words).replace(/\s*\n\s*/g, ' ').trim() : '';
+    if (say && !narrated(whole)) {
       if (inner) mark ??= Number(inner[1]);
-      const whole = (inner ? say[3]!.slice(inner[0].length) : say[3]!).replace(/\s*\n\s*/g, ' ').trim();
       const line = whole.replace(/^[“"]\s*/, '').replace(/\s*[”"]$/, '');
       const segs = splitSpeech(whole);
       // The manner is kept whole; the bubble shortens a long one when it draws it.
-      parts.push({ type: 'say', tag: say[1]!.trim(), manner: say[2]?.replace(/\s+/g, ' ').trim() || null, text: line, ...(segs.length > 1 ? { segs } : {}), ...(mark !== undefined ? { mark } : {}) });
+      parts.push({ type: 'say', tag: say.tag, manner: say.manner, text: line, ...(segs.length > 1 ? { segs } : {}), ...(mark !== undefined ? { mark } : {}) });
     } else {
-      for (const piece of atMarks(body.replace(/\s*\n\s*/g, ' '), mark)) parts.push({ type: 'narration', text: piece.text, ...(piece.mark !== undefined ? { mark: piece.mark } : {}) });
+      // Narration a model opened with a tag is told without it (decision 127); with nothing after it, there is nothing to tell.
+      if (say && inner) mark ??= Number(inner[1]);
+      const text = say ? capitalised(whole) : withoutTag(body);
+      if (!text.trim()) { pending = mark; continue; }
+      for (const piece of atMarks(text.replace(/\s*\n\s*/g, ' '), mark)) parts.push({ type: 'narration', text: piece.text, ...(piece.mark !== undefined ? { mark: piece.mark } : {}) });
     }
   }
   return ctx ? repairSpeech(parts, ctx) : parts;

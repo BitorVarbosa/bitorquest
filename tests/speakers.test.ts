@@ -1,6 +1,6 @@
 // Speaker tags as open models write them: every one names the right person, the protagonist, or reads as a name.
 import { describe, expect, it } from 'vitest';
-import { humanizeTag, lineName, resolveSpeaker, shownName } from '../src/game/speakers';
+import { humanizeTag, lineName, lineSpeaker, pronounIn, pronounOf, resolveSpeaker, selfNamed, shownName, speakerNamedIn, speechPronouns } from '../src/game/speakers';
 import { newStory } from '../src/game/story';
 import type { Person, Story } from '../src/game/types';
 import { glassRoadSeed } from '../src/packs/lanternCoast';
@@ -103,5 +103,66 @@ describe('speaker tags', () => {
     expect(lineName({ who: '', name: 'Aren' }, 'Aren')).toBe('Aren');
     expect(lineName({ who: '', name: 'mirall_quillhaven' }, 'Aren')).toBe('Mirall Quillhaven');
     expect(lineName({ who: 'mira', name: 'Mira' }, 'Aren')).toBe('Mira');
+  });
+});
+
+describe('whose line it is (decision 127)', () => {
+  /** The owner's scene: Corin Corder, a carter, lies in the road; his widow had no card when she first spoke. */
+  const withCorin = (): Story => {
+    const s = story();
+    s.world.people.corin_corder = { ...structuredClone(s.world.people.roth!), id: 'corin_corder', name: 'Corin Corder', short: 'Corin', aliases: [], role: 'Carter', placeId: 'lantern_market' };
+    return s;
+  };
+  const ROAD = [...MARKET, 'corin_corder'];
+
+  it('knows "she" and "he" from a card and looks, when they say', () => {
+    const s = story();
+    expect(pronounOf(s.world.people.roth!)).toBe('he'); // "…in his glove"
+    expect(pronounOf(s.world.people.kessa!)).toBe('she'); // "her hair pinned tight"
+    expect(pronounOf(s.world.people.lantern_seller!)).toBe('she'); // "An old woman with a stall…"
+    expect(pronounOf(s.world.people.mira!)).toBeNull(); // her card never says
+    expect(pronounOf(s.world.people.watchmen!)).toBeNull(); // a group
+    // Nouns are often about someone else; pronouns are nearly always the person's own.
+    expect(pronounIn('He calls every woman "my lady".')).toBeNull();
+    expect(pronounIn('Mab’s husband, a carter. He drinks.')).toBe('he');
+    // Both, nearly as often: unknown, and a "she" or a "he" may be them.
+    expect(pronounIn('Mab’s husband. He drinks, and she worries.')).toBeNull();
+    expect(pronounIn('Ela cuida da loja sozinha desde que o marido morreu.')).toBe('she');
+  });
+
+  it('gives the reading of speech "she" and "he" under every name a person goes by, and never a name two people share unless both agree', () => {
+    const s = withCorin();
+    const map = speechPronouns(ROAD.map((id) => s.world.people[id]!));
+    expect(map).toMatchObject({ roth: 'he', 'captain roth': 'he', 'corin corder': 'he', corin: 'he', 'lantern seller': 'she' });
+    expect(map.mira).toBeUndefined();
+    const twin = { ...structuredClone(s.world.people.kessa!), id: 'corin_vell', name: 'Corin Vell', short: 'Corin' };
+    expect(speechPronouns([s.world.people.corin_corder!, twin]).corin).toBeUndefined();
+  });
+
+  it('reads the name a speaker gives themselves, only when it is beyond doubt', () => {
+    expect(selfNamed('Mab. That\'s my name. He was Corin.')).toBe('Mab');
+    expect(selfNamed('Yes, Mab. That\'s my name.')).toBe('Mab');
+    expect(selfNamed('It\'s Mab. That\'s my name.')).toBe('Mab');
+    expect(selfNamed('My name is Mab Corder.')).toBe('Mab Corder');
+    expect(selfNamed('Name\'s Mab.')).toBe('Mab');
+    expect(selfNamed('They call me Red.')).toBe('Red');
+    expect(selfNamed('Meu nome é Ana de Sá.')).toBe('Ana de Sá');
+    expect(selfNamed('Me chamo Ana.')).toBe('Ana');
+    for (const no of ['Yes. That\'s my name.', 'I\'m Mab.', 'Call me Mab.', 'I\'m Fine, thank you.', 'He was Corin.', 'My name is not yours to know.']) expect(selfNamed(no)).toBeNull();
+  });
+
+  it('gives a line to the name its words give, only when they also speak of the tagged person as someone else', () => {
+    const s = withCorin();
+    const corin = s.world.people.corin_corder!;
+    expect(speakerNamedIn('Mab. That\'s my name. He was Corin.', corin)).toBe('Mab');
+    expect(speakerNamedIn('Mab. That\'s my name.', corin)).toBeNull(); // someone may give a false name
+    expect(speakerNamedIn('He was Corin.', corin)).toBeNull(); // anyone may say a name
+    expect(speakerNamedIn('Corin. That\'s my name, and Corin Corder is my father\'s.', corin)).toBeNull(); // his own
+    // A label for a name nobody has; a person of the story for one they have.
+    expect(lineSpeaker(s, 'corin_corder', 'Mab. That\'s my name. He was Corin.', ROAD)).toEqual({ kind: 'label', name: 'Mab' });
+    expect(lineSpeaker(s, 'corin_corder', 'My name is Roth, and Corin knows it.', ROAD)).toMatchObject({ kind: 'person', person: { id: 'roth' } });
+    expect(lineSpeaker(s, 'corin_corder', 'Stand where you are.', ROAD)).toMatchObject({ kind: 'person', person: { id: 'corin_corder' } });
+    // Never the protagonist: their words are the player's.
+    expect(lineSpeaker(s, 'corin_corder', 'My name is Aren. Corin knows it.', ROAD)).toEqual({ kind: 'label', name: 'Aren' });
   });
 });

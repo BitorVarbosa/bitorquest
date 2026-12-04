@@ -139,6 +139,146 @@ export function speechNames(people: readonly Person[]): string[] {
   return [...out].filter((n) => n.length >= 2);
 }
 
+/** How the story speaks of one person: "she" or "he". */
+export type Gendered = 'she' | 'he';
+
+/**
+ * Words that say a person is spoken of as "she" or as "he", in the two languages stories are told in (folded:
+ * no accents): pronouns, and words for people that only one of the two can be. Words often about someone else
+ * on a card are left out ("calls everyone sir", "swears by the gods", "counts every coin"), as is "avó"/"avô",
+ * one word once folded.
+ */
+const SHE_WORDS = new Set(('she her hers herself woman girl lady wife widow mother daughter sister aunt niece grandmother granddaughter '
+  + 'queen princess duchess baroness countess empress priestess nun abbess matron landlady hostess heiress sorceress maiden '
+  + 'ela dela nela mulher menina garota moca esposa viuva mae filha irma tia sobrinha neta rainha princesa duquesa baronesa '
+  + 'condessa imperatriz sacerdotisa freira dona donzela').split(' '));
+const HE_WORDS = new Set(('he him his himself man boy lad gentleman husband widower father son brother uncle nephew grandfather grandson '
+  + 'king prince duke baron emperor priest monk abbot landlord heir sorcerer wizard '
+  + 'ele dele nele homem menino garoto rapaz moco marido viuvo pai filho irmao tio sobrinho neto rei principe duque barao '
+  + 'conde imperador sacerdote padre monge dono').split(' '));
+/** Pronouns count twice: a card says "he" of its person, while its nouns may be about anyone ("Calls every woman 'my lady'"). */
+const PRONOUN_WORDS = new Set('she her hers herself he him his himself ela dela nela ele dele nele'.split(' '));
+
+/**
+ * Whether some words speak of a "she" or a "he": the one with at least twice the weight of the other, else
+ * null. On a person's card the pronouns are nearly always their own; the nouns help when there are none ("An
+ * old woman with a stall of paper lanterns").
+ */
+export function pronounIn(text: string): Gendered | null {
+  let she = 0;
+  let he = 0;
+  for (const w of fold(text).split(' ')) {
+    const weight = PRONOUN_WORDS.has(w) ? 2 : 1;
+    if (SHE_WORDS.has(w)) she += weight;
+    else if (HE_WORDS.has(w)) he += weight;
+  }
+  if (she > 0 && she >= 2 * he) return 'she';
+  if (he > 0 && he >= 2 * she) return 'he';
+  return null;
+}
+
+/** Whether a person is spoken of as "she" or "he", from their card and looks; null when these do not say, and for a group. */
+export function pronounOf(p: Pick<Person, 'card' | 'role' | 'count'> & Partial<Pick<Person, 'look' | 'appearance'>>): Gendered | null {
+  if (p.count !== 1) return null;
+  return pronounIn([p.look, p.appearance, p.card, p.role].filter(Boolean).join(' '));
+}
+
+/**
+ * "She" or "he" for the people here, under every name the reading of speech may call them by (speechNames)
+ * and their id, folded. A name two people share is left out unless both are spoken of the same way.
+ */
+export function speechPronouns(people: readonly Person[]): Record<string, Gendered> {
+  const seen = new Map<string, Set<Gendered | null>>();
+  for (const p of people) {
+    const g = pronounOf(p);
+    for (const n of [p.id, ...speechNames([p])]) {
+      const k = fold(n);
+      if (k) seen.set(k, (seen.get(k) ?? new Set()).add(g));
+    }
+  }
+  const out: Record<string, Gendered> = {};
+  for (const [k, gs] of seen) {
+    const [only] = [...gs];
+    if (gs.size === 1 && only) out[k] = only;
+  }
+  return out;
+}
+
+/** A name as a line gives it: up to three words in capitals ("Mab", "Corin Corder", "Ana de Sá"). */
+const NAME = String.raw`\p{Lu}[\p{L}'’-]*(?:\s+(?:(?:de|da|do|dos|das|of|van|von)\s+)?\p{Lu}[\p{L}'’-]*){0,2}`;
+/**
+ * How a speaker gives their own name, beyond doubt: "My name is Mab", "Name's Mab", "Mab. That's my name.",
+ * "They call me Mab", "Meu nome é Mab", "Me chamo Mab". Not "I'm Mab" or "Call me Mab": a title, a nickname,
+ * a joke ("I'm Fine") come that way too.
+ */
+const SELF_NAMED = [
+  String.raw`\b[Mm]y name(?:['’]s| is)\s+(${NAME})`,
+  String.raw`(?:^|[.!?…]\s+|\s)(?:[Tt]he )?[Nn]ame['’]s\s+(${NAME})`,
+  String.raw`(?:^|[.,!?…—–]\s*)(${NAME})[.,!…—–]*\s+(?:[Tt]hat['’]s|[Tt]hat is|[Ii]t['’]s|[Ii]t is|[Ii]s)\s+my name\b`,
+  String.raw`\b(?:I['’]m|I am) called\s+(${NAME})`,
+  String.raw`\b(?:[Tt]hey|[Pp]eople|[Ff]olk|[Ee]veryone) calls? me\s+(${NAME})`,
+  String.raw`\b[Mm]eu nome é\s+(${NAME})`,
+  String.raw`\b(?:[Ee]u )?[Mm]e chamo\s+(${NAME})`,
+  String.raw`\b[Mm]e chamam de\s+(${NAME})`,
+  String.raw`(?:^|[.,!?…—–]\s*)(${NAME})[.,!…—–]*\s+(?:[ÉéEe]sse|[Ee]ste|[Éé]) (?:é )?(?:o )?meu nome\b`,
+].map((s) => new RegExp(s, 'u'));
+/** Words in capitals that open a sentence without being a name: "Yes. That's my name.", "It's Mab. That's my name." */
+const NOT_NAMES = new Set(("yes no well that this it it's that's i'm so oh ah aye nay sure right fine okay ok and but or the a an "
+  + 'sim nao bem isso isto e mas ou entao').split(' '));
+
+/** The name a spoken line gives its own speaker, or null. */
+export function selfNamed(words: string): string | null {
+  for (const re of SELF_NAMED) {
+    const m = re.exec(words);
+    // Without the words in capitals that open a sentence: "It's Mab" is Mab.
+    const parts = (m?.[1] ?? '').trim().split(/\s+/).filter(Boolean);
+    while (parts.length && NOT_NAMES.has(fold(parts[0]!))) parts.shift();
+    if (parts.length) return parts.join(' ');
+  }
+  return null;
+}
+
+/** The first word of a person's names that is not a title: "Corin" for Corin Corder, "Roth" for Captain Roth. */
+function firstNames(p: Person): Set<string> {
+  const out = new Set<string>();
+  for (const n of [p.name, p.short, ...(p.aliases ?? [])]) {
+    const w = fold(n ?? '').replace(ARTICLE, '').split(' ').filter((x) => x && !TITLES.has(x));
+    if (w[0]) out.add(w[0]);
+  }
+  return out;
+}
+
+/**
+ * The name of whoever really speaks a line given to a person, when its own words show it is not theirs
+ * (decision 127): it gives its speaker another name, and speaks of the person by name as someone else ("Mab.
+ * That's my name. He was Corin.", tagged for Corin Corder). One without the other is not enough: someone may
+ * give a false name, and anyone may say a name. Null when the line may well be theirs.
+ */
+export function speakerNamedIn(words: string, p: Person): string | null {
+  const named = selfNamed(words);
+  if (!named) return null;
+  const mine = firstNames(p);
+  const given = fold(named).replace(ARTICLE, '').split(' ').filter((x) => x && !TITLES.has(x));
+  if (!given.length || given.some((w) => mine.has(w))) return null;
+  const rest = ` ${fold(words.split(named).join(' '))} `;
+  return [...mine].some((n) => n.length >= 3 && rest.includes(` ${n} `)) ? named : null;
+}
+
+/**
+ * Who speaks a line: whoever its tag names (resolveSpeaker), unless its own words show it is someone else's
+ * (speakerNamedIn): then whoever they name, a person of the story or a label. `words`: what is said aloud in
+ * the line, without its gestures.
+ */
+export function lineSpeaker(story: Story, tag: string, words: string, here: readonly string[] = []): Speaker {
+  const s = resolveSpeaker(story, tag, here);
+  if (s.kind !== 'person') return s;
+  const named = speakerNamedIn(words, s.person);
+  if (!named) return s;
+  const other = resolveSpeaker(story, named, here);
+  // Never the protagonist: their words are the player's.
+  return other.kind === 'you' ? { kind: 'label', name: humanizeTag(named) } : other;
+}
+
 /**
  * Whether a spoken line is the protagonist's: marked so (who "you"), or, on a line kept before lines were
  * resolved (who empty), tagged "you" or with the protagonist's name.

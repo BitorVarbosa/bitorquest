@@ -98,3 +98,45 @@ describe('the line between story and facts', () => {
     expect(storyTextSoFar('You wait.\n\nMore.\n===\ntime: 1')).toBe('You wait.\n\nMore.');
   });
 });
+
+/** Parts written compactly: "N: text" for narration, "tag (manner): text" for a line. */
+const shown = (reply: string): string[] => parseReply(reply).parts.map((p) => (p.type === 'say' ? `${p.tag}${p.manner ? ` (${p.manner})` : ''}: ${p.text}` : `N: ${p.text}`));
+
+describe('a tag that opens no spoken line (decision 127)', () => {
+  it('reads the owner’s screenshot: narration a model opened with the player’s tag, as a game master on a chat server would', () => {
+    // DeepSeek V4.1 Flash Uncensored on Venice, 2026-12-04: shown with "@kayne —" at the head of the paragraph.
+    expect(shown('@kayne — you say it to Nib and he comes off the verge at once and puts a hand on Mab\'s arm. She lets it happen and does not take her eyes off you.')).toEqual([
+      'N: You say it to Nib and he comes off the verge at once and puts a hand on Mab\'s arm. She lets it happen and does not take her eyes off you.',
+    ]);
+    for (const reply of ['@kayne – you say it to Nib.', '@kayne - you say it to Nib.', '@kayne, you say it to Nib.', '**@kayne** — you say it to Nib.', '@kayne you say it to Nib.', '@kayne: you say it to Nib.']) {
+      expect(shown(reply)).toEqual(['N: You say it to Nib.']);
+    }
+  });
+
+  it('keeps the name of someone a tag runs straight into, and drops a tag with nothing after it', () => {
+    expect(shown('@nib nods and steps back.')).toEqual(['N: Nib nods and steps back.']);
+    expect(shown('@corin_corder sways on his feet.')).toEqual(['N: Corin Corder sways on his feet.']);
+    expect(shown('@kayne\n\nYou wait.')).toEqual(['N: You wait.']);
+  });
+
+  it('reads a spoken line with a dash, a comma or nothing in place of the colon', () => {
+    expect(shown('@nib — "Easy now."')).toEqual(['nib: Easy now.']);
+    expect(shown('@nib, "Easy now."')).toEqual(['nib: Easy now.']);
+    expect(shown('@nib "Easy now."')).toEqual(['nib: Easy now.']);
+    expect(shown('@mab (quiet, cracked) — "Mab. That\'s my name."')).toEqual(['mab (quiet, cracked): Mab. That\'s my name.']);
+    expect(shown('@Lantern seller – “Two coppers.”')).toEqual(['Lantern seller: Two coppers.']);
+  });
+
+  it('never takes the start of a sentence for a tag', () => {
+    // Before, "kayne — you say it quietly" was the tag of a spoken line, and made someone of that name.
+    expect(shown('@kayne — you say it quietly: "Hold her."')).toEqual(['N: You say it quietly: "Hold her."']);
+    expect(shown('@kayne you say "Hold her."')).toEqual(['N: You say "Hold her."']);
+    expect(shown('@kayne nods "Fine."')).toEqual(['N: Kayne nods "Fine."']);
+  });
+
+  it('keeps every line written as the contract asks as it was', () => {
+    expect(shown('@mira (low): "He\'s checking couriers."\n\n@Lantern seller: “Two coppers.”\n\n@roth: *shrugs*')).toEqual([
+      'mira (low): He\'s checking couriers.', 'Lantern seller: Two coppers.', 'roth: *shrugs*',
+    ]);
+  });
+});

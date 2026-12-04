@@ -178,3 +178,41 @@ describe('speech written as prose', () => {
     expect(parseReply(reply, ctx()).parts).toEqual(parseReply(reply).parts);
   });
 });
+
+describe('"she" and "he" (decision 127)', () => {
+  /** As the session gives it (speechPronouns): Roth's card says "his glove"; Mira's never says. Corin Corder is a carter whose card says "he". */
+  const PRONOUNS = { roth: 'he', 'captain roth': 'he', tobin: 'he', 'corin corder': 'he', corin: 'he' } as const;
+  const gctx = (lastSpeaker: string | null = null): SpeechContext => ({ ...ctx(lastSpeaker), names: [...NAMES, 'Corin Corder', 'Corin'], pronouns: PRONOUNS });
+
+  it('never gives a woman’s first words to the man who spoke last (the owner’s screenshot, DeepSeek on Venice)', () => {
+    const text = 'You say it flat, and you tell her the hatchet.\n\n'
+      + 'She looks down at the man in the ruts a long while. Then she sets the hatchet on the boards, blade turned from her, and puts both hands on her knees.\n\n'
+      + '"Mab. That\'s my name. He was Corin," she says, quiet, cracked.';
+    // Before, the line was his, under his name. Now it is left as written.
+    expect(show(parseStory(text, gctx('corin_corder'))).at(-1)).toBe('N: "Mab. That\'s my name. He was Corin," she says, quiet, cracked.');
+    // When nothing says he is a "he", it is his as before: the session then reads the line's own words (speakers.ts, lineSpeaker).
+    expect(show(parseStory(text, ctx('corin_corder'))).at(-1)).toBe('?corin_corder (quiet, cracked): “Mab. That\'s my name. He was Corin.”');
+  });
+
+  it('gives "she" only to someone it can be, and "they" to anyone', () => {
+    expect(show(parseStory('Tobin shrugs. "Fine," she says.', gctx()))).toEqual(['N: Tobin shrugs. "Fine," she says.']);
+    expect(show(parseStory('Tobin shrugs. "Fine," he says.', gctx()))).toEqual(['N: Tobin shrugs.', 'Tobin: “Fine.”']);
+    expect(show(parseStory('Tobin shrugs. "Fine," they say.', gctx()))).toEqual(['N: Tobin shrugs.', 'Tobin: “Fine.”']);
+    // Someone nothing is known of may be either.
+    expect(show(parseStory('Mira shrugs. "Fine," she says.', gctx()))).toEqual(['N: Mira shrugs.', 'Mira: “Fine.”']);
+    // A noun phrase says it by itself.
+    const man = 'The young man in the alleyway eyes you warily. "I might know something," she says.';
+    expect(show(parseStory(man, gctx()))).toEqual([`N: ${man}`]);
+    // As before, for whoever spoke last.
+    expect(show(parseStory('"Stand where you are," he says.', gctx('corin_corder')))).toEqual(['?corin_corder: “Stand where you are.”']);
+    expect(show(parseStory('"Stand where you are," she says.', gctx('corin_corder')))).toEqual(['N: "Stand where you are," she says.']);
+  });
+
+  it('reads a "he" between a woman’s words as someone else: two speakers, left as written', () => {
+    const pronouns = { ...PRONOUNS, mira: 'she' } as const;
+    expect(show(parseStory('Mira leans in. "Busy." He shrugs. "Nobody here."', { ...gctx(), pronouns }))).toEqual(['N: Mira leans in. "Busy." He shrugs. "Nobody here."']);
+    expect(show(parseStory('Mira leans in. "Busy." She shrugs. "Nobody here."', { ...gctx(), pronouns }))).toEqual(['N: Mira leans in.', 'Mira: “Busy.” (She shrugs.) “Nobody here.”']);
+    // After her last words, his gesture is narration, not hers.
+    expect(show(parseStory('Mira leans in. "Busy." He shrugs.', { ...gctx(), pronouns }))).toEqual(['N: Mira leans in.', 'Mira: “Busy.”', 'N: He shrugs.']);
+  });
+});

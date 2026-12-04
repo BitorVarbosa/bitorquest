@@ -172,15 +172,18 @@ Bond lines are for acts that mattered to that person, most turns have none. Tier
  * wrote speech as plain prose in nineteen lines of twenty); said last, it is what they read last. It is
  * added to the newest engine note only and never kept in the scene, so the beginning of every request
  * stays the same and the cache keeps hitting. The example tag is the id of someone in the scene (a made-up
- * name could be copied as a speaker). It never offers a tag for the protagonist: naming one led a model to
- * write words the player never gave; and it says so, because that same model often did anyway.
+ * name could be copied as a speaker), and it says whose it is (decision 127): bare, it could be copied for
+ * someone with no id, and a woman's first words came out under a man's name. It never offers a tag for the
+ * protagonist: naming one led a model to write words the player never gave; and it says so, because that
+ * same model often did anyway. Nor is narration tagged: one model opened it with "@kayne —", as a game master
+ * on a chat server addresses a player.
  */
 export function formatReminder(story: Story, scene: { placeId: string; cast: string[] }): string {
   const someone = scene.cast.map((id) => story.world.people[id]).find((p) => p && p.count === 1 && !p.away && p.tier !== 'extra');
   // With nobody named here, no example at all: a made-up id would be copied as a speaker.
-  const like = someone ? `, like @${someone.id}: "Words."` : ': their id from the packet';
+  const like = someone ? `, like @${someone.id}: "Words." for ${someone.name}` : ': their id from the packet';
   // Decision 113: an open model read the start of a fight as something to tell; said last, the fight line is read last.
-  return `FORMAT: every line someone speaks aloud is a paragraph of its own that starts with the speaker's tag${like} (a plain label for a bystander). Never put spoken words inside a narration paragraph. Never write words for ${story.protagonist.name} that the player did not give. End with a line of === and then the facts, one to a line. When ${story.protagonist.name} is about to strike or be struck, stop before the blow lands and add fight: with the ids.`;
+  return `FORMAT: every line someone speaks aloud is a paragraph of its own that starts with the speaker's own tag${like} (a plain label for anyone with no id). Narration has no tag. Never put spoken words inside a narration paragraph. Never write words for ${story.protagonist.name} that the player did not give. End with a line of === and then the facts, one to a line. When ${story.protagonist.name} is about to strike or be struck, stop before the blow lands and add fight: with the ids.`;
 }
 
 /** system[1]: the world. Changes rarely. */

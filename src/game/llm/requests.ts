@@ -25,11 +25,11 @@ import { ADULT, ageIn, ageNumberIn, ageOf, boundIn, cleanAge, isMinor, isNumberW
 import { lawsForBuilder, lawsForReferee, lawsOf } from '../laws';
 import { SCALE_NAME, stepOf } from '../scales';
 import { amountLabel, hasMoney, moneyOf, purseOf } from '../money';
-import { resolveSpeaker } from '../speakers';
+import { resolveSpeaker, speakerNamedIn } from '../speakers';
 import type { Person, Scene, Story } from '../types';
 import { modelInfo, serviceOf } from './models';
 import { NARRATION_WORDS, SCRIBE_SYSTEM, asideNote, formatReminder, narratorContract, refereeSystem, worldCore } from './prompts';
-import { parseReply, withoutMarks } from './parse';
+import { parseReply, spokenOf, withoutMarks } from './parse';
 import { EpilogueOut, ScribeOut, refereeOutFor } from './schemas';
 import type { LlmRequest, MessageParams, MockHints } from './transport';
 
@@ -306,8 +306,14 @@ export function scribeRequest(
     // "you". Any other tag stays as the model wrote it: the scribe is never shown an id it has no PEOPLE
     // entry for (nor, under LOOKS, an age), such as that of someone elsewhere whose first name a stranger
     // shares. A tag that keeps to the format (an id from the scene, or "you") is written as it always was.
-    const tagOf = (tag: string) => { const s = resolveSpeaker(story, tag, scene.cast); return s.kind === 'person' && scene.cast.includes(s.person.id) ? s.person.id : s.kind === 'you' ? 'you' : tag; };
-    lines.push(parseReply(t.reply).parts.map((x) => (x.type === 'say' ? `${tagOf(x.tag)}: "${x.text}"` : x.text)).join('\n'));
+    // A line whose own words show it is someone else's (decision 127) goes under the name they give.
+    const idOf = (tag: string) => { const s = resolveSpeaker(story, tag, scene.cast); return s.kind === 'person' && scene.cast.includes(s.person.id) ? s.person.id : s.kind === 'you' ? 'you' : tag; };
+    const tagOf = (x: { tag: string; text: string; segs?: string[] }) => {
+      const s = resolveSpeaker(story, x.tag, scene.cast);
+      const other = s.kind === 'person' ? speakerNamedIn(spokenOf(x), s.person) : null;
+      return idOf(other ?? x.tag);
+    };
+    lines.push(parseReply(t.reply).parts.map((x) => (x.type === 'say' ? `${tagOf(x)}: "${x.text}"` : x.text)).join('\n'));
   }
   // What is in motion where the scene was played, and still going: the scribe says if the protagonist held any of it back.
   const moving = frontsAt(story, scene.placeId).filter((f) => !f.stopped && f.stage < f.stages.length);

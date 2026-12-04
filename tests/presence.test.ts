@@ -614,3 +614,77 @@ describe('Claude', () => {
     expect(JSON.stringify(msgs)).not.toContain('FORMAT:');
   });
 });
+
+describe('lines given to the wrong person, and tags left in narration (decision 127)', () => {
+  /** The owner's scene (DeepSeek V4.1 Flash on Venice): Corin Corder, a carter of the world, lies in the road; his widow has no card yet. */
+  const addCorin = (h: H, card: string) => {
+    const { story, scene } = h.session;
+    story.world.people.corin_corder = {
+      ...structuredClone(story.world.people.roth!), id: 'corin_corder', name: 'Corin Corder', short: 'Corin', aliases: [], role: 'Carter', tier: 'recurring',
+      card, look: 'broad, sunburnt, a carter’s leather apron', appearance: '', placeId: scene.placeId, met: true,
+    };
+    scene.cast.push('corin_corder');
+  };
+  const HE = 'A carter who hauls salt on the north road. He counts every coin twice.';
+  const narrationOf = (h: H) => (h.session.lastTurn?.beats ?? []).filter((b) => b.type === 'narration').map((b) => (b as { text: string }).text);
+
+  it('shows a woman’s first words, tagged with a man’s id, under the name she gives, and makes her someone to talk to', async () => {
+    const h = harness({ models: OPEN });
+    addCorin(h, HE);
+    h.narrator.push('She looks down at the man in the ruts a long while.\n\n@corin_corder (quiet, cracked): "Mab. That\'s my name. He was Corin."\n===\ntime: 1');
+    await h.session.submit('I ask her who he was.');
+    const [line] = says(h);
+    expect(line).toMatchObject({ name: 'Mab', manner: 'quiet, cracked' });
+    expect(here(h)).toContain(line!.who);
+    // The model is shown the line under her name from now on.
+    expect(h.session.lastTurn!.shaped).toContain(`@${line!.who} (quiet, cracked): "Mab. That's my name. He was Corin."`);
+    // And so is the scribe, which never records it as his.
+    h.narrator.push('Night falls over the road.\n===\ntime: 30\nend: scene');
+    await h.session.submit('I wait with her.');
+    expect(scribeText(h)).toContain('Mab: "Mab. That\'s my name. He was Corin."');
+    expect(scribeText(h)).not.toContain('corin_corder: "Mab');
+  });
+
+  it('is told whose the example tag is, and that narration has none', async () => {
+    const h = harness({ models: OPEN });
+    await h.session.submit('I look around.');
+    expect(lastNote(h)).toMatch(/starts with the speaker's own tag, like @mira: "Words\." for Mira \(a plain label for anyone with no id\)\. Narration has no tag\./);
+  });
+
+  it('never gives a woman’s first words, written as prose, to the man who spoke last', async () => {
+    const h = harness({ models: OPEN });
+    addCorin(h, HE);
+    const s = h.session;
+    h.narrator.push('@corin_corder: "Stand where you are."\n===\ntime: 1');
+    await s.submit('I look around.');
+    h.narrator.push('She looks down at the man in the ruts a long while.\n\n"I knew him," she says, quiet, cracked.\n===\ntime: 1');
+    await s.submit('I ask her who he was.');
+    expect(says(h)).toEqual([]);
+    expect(narrationOf(h).at(-1)).toBe('"I knew him," she says, quiet, cracked.');
+  });
+
+  it('shows such a line under the name it gives when nothing says whether he is a "he"', async () => {
+    const h = harness({ models: OPEN });
+    addCorin(h, 'A carter who hauls salt on the north road.');
+    const s = h.session;
+    h.narrator.push('@corin_corder: "Stand where you are."\n===\ntime: 1');
+    await s.submit('I look around.');
+    h.narrator.push('She looks down at the man in the ruts.\n\n"Mab. That\'s my name. He was Corin," she says, quiet, cracked.\n===\ntime: 1');
+    await s.submit('I ask her name.');
+    // Her "she" was only a guess, so nobody is made for it; the line is hers by name.
+    expect(says(h).map((b) => [b.who, b.name])).toEqual([['', 'Mab']]);
+  });
+
+  it('shows narration a model opened with the player’s tag without it, names people tagged inside it, and is shown it so', async () => {
+    const h = harness({ models: OPEN });
+    h.narrator.push('@aren — you say it to Tobin and he steps in at once. You nod at @tobin, and @mira watches the gate.\n===\ntime: 1');
+    await h.session.submit('I tell Tobin to keep watch.', 'tobin');
+    const told = 'You say it to Tobin and he steps in at once. You nod at Tobin, and Mira watches the gate.';
+    expect(narrationOf(h)).toEqual([told]);
+    expect(h.session.lastTurn!.shaped).toBe(`${told}\n===\ntime: 1`);
+    // An "@" that names nobody of the story is the story's own: a handle on a screen.
+    h.narrator.push('The board by the door reads: posted by @nightowl99.\n===\ntime: 1');
+    await h.session.submit('I read the board.');
+    expect(narrationOf(h)).toEqual(['The board by the door reads: posted by @nightowl99.']);
+  });
+});

@@ -11,6 +11,10 @@
 //
 // A speaker comes out as a tag in the words of the text: "you" for the protagonist, or a name or a label
 // ("Mira", "Keth", "Watchman", "stall keeper"). The session resolves tags to people (speakers.ts).
+//
+// "She" and "he" are only ever someone the story speaks of that way, when it is known (decision 127): played
+// on Venice, a woman's first words, "…," she says, went to the man who had spoken last, under his name.
+import { fold, pronounIn, type Gendered } from '../speakers';
 import type { StoryPart } from './parse';
 
 /**
@@ -74,10 +78,18 @@ export interface SpeechContext {
   you?: string[];
   /** Words for the people here beyond the usual ones ("stallholder", "watchmen"): their roles and groups' names. */
   nouns?: string[];
+  /**
+   * Whether the story speaks of someone as "she" or "he", by any name or id they may be tagged with, folded
+   * (speakers.ts, speechPronouns): "she says" is never someone known as "he". Absent: nobody is known.
+   */
+  pronouns?: Record<string, Gendered>;
 }
 
+/** A pronoun that may stand for a speaker: "she", "he", or "they" (anyone). */
+type Pronoun = Gendered | 'they';
+
 /** Who a clause is about. A noun phrase ("the old woman", "the door") is `np`: a person only when its words say so. */
-type Who = { kind: 'you' } | { kind: 'pronoun' } | { kind: 'name'; tag: string; np?: boolean } | { kind: 'thing' };
+type Who = { kind: 'you' } | { kind: 'pronoun'; word: Pronoun } | { kind: 'name'; tag: string; np?: boolean } | { kind: 'thing' };
 
 /** Words for people, so that "the old woman" can speak and "the door" cannot. */
 const PERSON_NOUNS = new Set(('woman man girl boy child kid lady gentleman stranger guard keeper seller vendor merchant trader porter cook '
@@ -115,6 +127,11 @@ const VERBS: Record<SpeechContext['lang'], string> = {
     + 'balbuciou gagueja gaguejou geme gemeu',
 };
 const PRONOUN: Record<SpeechContext['lang'], RegExp> = { en: /^(?:she|he|they)\b/i, pt: /^(?:ela|ele|elas|eles)(?![\p{L}])/iu };
+/** Which pronoun a word is: "elas" and "eles" are "they". */
+const pronounWord = (w: string): Pronoun => {
+  const f = w.toLowerCase();
+  return f === 'she' || f === 'ela' ? 'she' : f === 'he' || f === 'ele' ? 'he' : 'they';
+};
 const SOMEONE: Record<SpeechContext['lang'], RegExp> = { en: /^(someone|somebody|everyone|everybody)\b/i, pt: /^(alguém|alguem|todos|todas)(?![\p{L}])/iu };
 /** Verbs of speech that say how the words are said: kept as the line's manner when its attribution is taken out. */
 const MANNER_VERBS = new Set(('whisper whispers whispered mutter mutters muttered murmur murmurs murmured shout shouts shouted snap snaps snapped '
@@ -170,6 +187,21 @@ interface Reader {
   you: Set<string>;
   /** Words for people: the usual ones and the roles and groups of the people here. */
   nouns: Set<string>;
+  /** "She" or "he" by name, folded. */
+  pronouns: Record<string, Gendered>;
+}
+
+/** Whether the story speaks of whoever a tag names as "she" or "he": as the people here are known, or by the words of a noun phrase ("the old woman"). */
+function genderOf(r: Reader, tag: string): Gendered | null {
+  const k = fold(tag);
+  return (Object.hasOwn(r.pronouns, k) ? r.pronouns[k] : undefined) ?? pronounIn(tag);
+}
+
+/** Whether a pronoun may stand for whoever a tag names: "they" for anyone, "she" for anyone not known as "he". */
+function fits(r: Reader, tag: string, word: Pronoun): boolean {
+  if (word === 'they') return true;
+  const g = genderOf(r, tag);
+  return !g || g === word;
 }
 
 const foldWord = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
@@ -204,6 +236,7 @@ function readerFor(ctx: SpeechContext): Reader {
     said: new Set(contentWords(ctx.said ?? '')),
     you: new Set((ctx.you ?? []).map((n) => foldWord(n).trim()).filter(Boolean)),
     nouns: new Set([...PERSON_NOUNS, ...(ctx.nouns ?? []).map((n) => singularOf(foldWord(n)))]),
+    pronouns: ctx.pronouns ?? {},
   };
 }
 
@@ -241,7 +274,8 @@ function subjectOf(r: Reader, clause: string, strict: boolean): Who | null {
   const t = clause.trim().replace(/^[,;:—–-]\s*/, '').replace(LEADING_CLAUSE[r.lang], '');
   if (!t) return null;
   if (YOU[r.lang].test(t)) return { kind: 'you' };
-  if (PRONOUN[r.lang].test(t)) return { kind: 'pronoun' };
+  const pronoun = PRONOUN[r.lang].exec(t);
+  if (pronoun) return { kind: 'pronoun', word: pronounWord(pronoun[0]) };
   // Someone the text does not name: "someone shouts", "alguém grita". A label, never anyone in particular.
   const someone = SOMEONE[r.lang].exec(t);
   if (someone) return { kind: 'name', tag: someone[1]![0]!.toUpperCase() + someone[1]!.slice(1).toLowerCase() };
@@ -396,11 +430,11 @@ function splitGesture(r: Reader, gesture: string, tag: string): { kept: string; 
     const s = parts[i]!;
     const attributed = attributionAfter(r, s);
     // An attribution stays only when it is this line's ("she says", "Mira says"); one naming someone else opens the next line.
-    if (attributed && (attributed.kind === 'pronoun' || (attributed.kind === 'you' ? tag === 'you' : attributed.kind === 'name' && same(attributed.tag, tag)))) continue;
+    if (attributed && ((attributed.kind === 'pronoun' && fits(r, tag, attributed.word)) || (attributed.kind === 'you' ? tag === 'you' : attributed.kind === 'name' && same(attributed.tag, tag)))) continue;
     if (attributed) break;
     if (i === 0 && s.length <= 120) {
       const who = subjectOf(r, s, true);
-      if (/^\p{Ll}/u.test(s) || who?.kind === 'pronoun' || (who?.kind === 'name' && same(who.tag, tag)) || (who?.kind === 'you' && tag === 'you')) continue;
+      if (/^\p{Ll}/u.test(s) || (who?.kind === 'pronoun' && fits(r, tag, who.word)) || (who?.kind === 'name' && same(who.tag, tag)) || (who?.kind === 'you' && tag === 'you')) continue;
     }
     break;
   }
@@ -459,20 +493,21 @@ function repairParagraph(r: Reader, text: string, focusIn: Focus): { parts: Stor
   /**
    * Who "she" (or "he", "ela"…) is, or null when that is unclear. Never the protagonist. As an attribution
    * ("…," she says) the lead's last sentence counts; as the subject of that sentence ("He glances at Mira.
-   * "…"") the people it acts on are not who "he" is, and only the sentences before it count.
+   * "…"") the people it acts on are not who "he" is, and only the sentences before it count. Never someone
+   * the story speaks of the other way: a "she" is not a man the story calls "he".
    */
-  const pronounSpeaker = (attribution: boolean): { tag: string; guess: boolean } | null => {
+  const pronounSpeaker = (attribution: boolean, word: Pronoun): { tag: string; guess: boolean } | null => {
     const found = antecedent(leadSentences.length - (attribution ? 1 : 2));
-    if (found !== undefined) return found;
+    if (found !== undefined) return found && fits(r, found.tag, word) ? found : null;
     // A lead about a thing ("The door bangs open. "Run!" she shouts"): someone new, unnamed. Left as written.
     if (attribution && leadSubject && !isPerson(r, leadSubject)) return null;
-    return focus.tag ? { tag: focus.tag, guess: focus.fromContext } : null;
+    return focus.tag && fits(r, focus.tag, word) ? { tag: focus.tag, guess: focus.fromContext } : null;
   };
   /** The speaker an attribution or a subject names. A noun phrase speaks only when it is a person ("the old woman", not "the door"). */
   const speakerOf = (who: Who | null, named: boolean): { tag: string; guess: boolean } | null => {
     if (!who || who.kind === 'thing') return null;
     if (who.kind === 'you') return { tag: 'you', guess: false };
-    if (who.kind === 'pronoun') return pronounSpeaker(true);
+    if (who.kind === 'pronoun') return pronounSpeaker(true, who.word);
     // Named by a verb of speech ("the guard says"), any noun phrase is a speaker; as a mere subject, only a person.
     return named || isPerson(r, who) ? { tag: who.tag, guess: false } : null;
   };
@@ -482,11 +517,11 @@ function repairParagraph(r: Reader, text: string, focusIn: Focus): { parts: Stor
   if ([byAfter, byBefore, leadSubject].some((w) => w?.kind === 'thing')) return null;
   // An attribution decides alone; with none, the subject of the lead does.
   const attributed = byAfter ?? byBefore;
-  let found = attributed ? speakerOf(attributed, true) : leadSubject && !pronoun(leadSubject) ? speakerOf(leadSubject, false) : leadSubject ? pronounSpeaker(false) : null;
+  let found = attributed ? speakerOf(attributed, true) : leadSubject && !pronoun(leadSubject) ? speakerOf(leadSubject, false) : leadSubject?.kind === 'pronoun' ? pronounSpeaker(false, leadSubject.word) : null;
   // No lead: the paragraph opens with the words, and the action after them is the speaker's ("…" She taps the page.).
   if (!found && !lead && !attributed) {
     const actor = subjectOf(r, sentences(gestureAt(firstSpoken + 1))[0] ?? '', true);
-    if (actor?.kind === 'pronoun' && focus.tag) found = { tag: focus.tag, guess: focus.fromContext };
+    if (actor?.kind === 'pronoun' && focus.tag && fits(r, focus.tag, actor.word)) found = { tag: focus.tag, guess: focus.fromContext };
     else if (actor?.kind === 'name' && isPerson(r, actor)) found = { tag: actor.tag, guess: false };
     // Words with nobody named that repeat what the player typed are the protagonist's ("We leave at dawn.").
     else if (!actor && items.filter((x) => x.spoken).every((x) => echoesPlayer(r, x.text))) found = { tag: 'you', guess: false };
@@ -494,8 +529,8 @@ function repairParagraph(r: Reader, text: string, focusIn: Focus): { parts: Stor
   if (!found) return null; // nobody can be named: left as it was
   const tag = found.tag;
   // Between the words, a named person or the protagonist acting is someone else; unnamed passers-by ("A few
-  // fish-sellers push past you.") are only the scene.
-  const mine = (who: Who | null): boolean => !who || who.kind === 'thing' || (who.kind === 'pronoun' ? tag !== 'you' : who.kind === 'you' ? tag === 'you' : who.np || same(who.tag, tag));
+  // fish-sellers push past you.") are only the scene. So is a "he" in a woman's line: someone else.
+  const mine = (who: Who | null): boolean => !who || who.kind === 'thing' || (who.kind === 'pronoun' ? tag !== 'you' && fits(r, tag, who.word) : who.kind === 'you' ? tag === 'you' : who.np || same(who.tag, tag));
   // One speaker to a paragraph: an attribution, or someone else acting, between the words ("Tobin shakes his
   // head.", "She shrugs." after your words) means two speakers, too unsure to tell apart.
   for (let k = firstSpoken + 1; k < items.length; k += 2) {

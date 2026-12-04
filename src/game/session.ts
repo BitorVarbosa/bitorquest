@@ -31,9 +31,9 @@ import { advanceFronts, frontOpen, setBack, stopFront } from './fronts';
 import { PARTY, applyFate, canJoin, joinParty, lapseSeeds, leaveParty, movePerson, sendAway, tell, walkingOut } from './whereabouts';
 import { expandRequest, type ExpandOut } from './llm/architect';
 import { costOf, serviceOf, type Service } from './llm/models';
-import { PASSAGE_MIN_CHARS, canonicalReply, firstPassageSoFar, flatText, parseReply, storyParagraphs, storyTextSoFar, type Flags, type StoryPart } from './llm/parse';
+import { PASSAGE_MIN_CHARS, canonicalReply, firstPassageSoFar, flatText, parseReply, spokenOf, storyParagraphs, storyTextSoFar, type Flags, type StoryPart } from './llm/parse';
 import type { SpeechContext } from './llm/speech';
-import { fold, isProtagonistLine, resolveSpeaker, speechNames } from './speakers';
+import { fold, humanizeTag, isProtagonistLine, lineSpeaker, resolveSpeaker, speechNames, speechPronouns } from './speakers';
 import { SCENE_MAX_CHARS, asideRequest, epilogueRequest, narratorRequest, refereeRequest, replayed, scribeRequest, toldNext, transcriptChars, type ModelChoice } from './llm/requests';
 import type { EpilogueOut, RefereeOut, ScribeOut } from './llm/schemas';
 import { LlmError, type LlmErrorDetail, type LlmResponse, type MockHints, type Role, type Transport } from './llm/transport';
@@ -420,10 +420,26 @@ export class Session {
   private storyBeats(parts: StoryPart[]): Beat[] {
     const here = castOf(this.story, this.scene.placeId);
     return parts.map((part): Beat => {
-      if (part.type !== 'say') return { type: 'narration', text: part.text, ...(part.lead ? { lead: true as const } : {}) };
-      const s = resolveSpeaker(this.story, part.tag, here);
+      if (part.type !== 'say') return { type: 'narration', text: this.withoutMentions(part.text, here), ...(part.lead ? { lead: true as const } : {}) };
+      // Under the name its own words give, when they show it is not the tagged person's (decision 127).
+      const s = lineSpeaker(this.story, part.tag, spokenOf(part), here);
       const [who, name] = s.kind === 'person' ? [s.person.id, s.person.name] : s.kind === 'you' ? [YOU, this.story.protagonist.name] : ['', s.name];
       return { type: 'say', who, name, manner: part.manner, text: part.text, ...(part.segs ? { segs: part.segs } : {}) };
+    });
+  }
+
+  /**
+   * Narration with a speaker tag left inside it ("You nod at @nib.") as a reader would write it (decision 127):
+   * the person's name, or the protagonist's as the tag has it. Only a tag that surely names someone of the
+   * story: any other "@" (a handle on a screen) is the story's own.
+   */
+  private withoutMentions(text: string, here: readonly string[]): string {
+    if (!text.includes('@')) return text;
+    return text.replace(/(^|[\s(\[“"‘'—–])@([\p{L}\p{N}_](?:[\p{L}\p{N}_-]*[\p{L}\p{N}_])?)/gu, (all, lead: string, tag: string) => {
+      const s = resolveSpeaker(this.story, tag, here);
+      if (s.kind === 'you') return `${lead}${/^(?:you|voc[eê]|tu)$/i.test(tag) ? tag : humanizeTag(tag)}`;
+      if (s.kind !== 'person' || !s.strong) return all;
+      return `${lead}${fold(tag) === fold(s.person.short) ? s.person.short : s.person.name}`;
     });
   }
 
@@ -450,7 +466,10 @@ export class Session {
     }
     // Words for the people here beyond the usual ones: their roles and the names of their groups.
     const nouns = here.flatMap((p) => `${p.role} ${p.count > 1 ? p.name : ''}`.toLowerCase().split(/[^\p{L}]+/u)).filter((w) => w.length >= 4);
-    return { lang: this.lang, names, lastSpeaker, said: input.text, you: [you, you.split(/\s+/)[0] ?? ''].filter(Boolean), nouns };
+    // Who the story speaks of as "she" or "he" (decision 127), whoever spoke last included: a "she" is never a man.
+    const last = lastSpeaker ? this.person(lastSpeaker) : undefined;
+    const pronouns = speechPronouns(last && !here.includes(last) ? [...here, last] : here);
+    return { lang: this.lang, names, lastSpeaker, said: input.text, you: [you, you.split(/\s+/)[0] ?? ''].filter(Boolean), nouns, pronouns };
   }
 
   /**
@@ -489,7 +508,7 @@ export class Session {
     parts.forEach((part, i) => {
       const b = telling[i];
       if (part.type !== 'say' || b?.type !== 'say' || b.who === YOU || part.guess) return;
-      const s = resolveSpeaker(story, part.tag, [...here, ...behind]);
+      const s = lineSpeaker(story, part.tag, spokenOf(part), [...here, ...behind]);
       if (s.kind === 'person') {
         // Someone made a line or two earlier in this same reply: the later lines are theirs too.
         if (!b.who) { b.who = s.person.id; b.name = s.person.name; }
@@ -3328,7 +3347,9 @@ export class Session {
       const canon = serviceOf(this.deps.models().narrator) === 'anthropic' ? null
         : canonicalReply(parsed.parts.map((p, i) => {
           const b = telling[i];
-          return p.type === 'say' && b?.type === 'say' ? { ...p, tag: b.who === YOU ? 'you' : b.who || b.name } : p;
+          if (p.type === 'say' && b?.type === 'say') return { ...p, tag: b.who === YOU ? 'you' : b.who || b.name };
+          // Narration as it is shown, without tags left in it (decision 127).
+          return p.type === 'narration' && b?.type === 'narration' ? { ...p, text: b.text } : p;
         }), reply, new Set(scene.turns.flatMap((t) => storyParagraphs(replayed(t)))));
       const shaped = canon && flatText(canon) !== flatText(reply) ? canon : null;
       const notes: Note[] = [];
